@@ -5,6 +5,9 @@ public static class AuthConstants
     /// <summary>The authorization policy for Admin-only endpoints: <c>[Authorize(Policy = AdminPolicy)]</c>.</summary>
     public const string AdminPolicy = "Admin";
 
+    /// <summary>The longest password accepted. Hashing has to read all of it, so it is capped.</summary>
+    public const int MaxPasswordLength = 128;
+
     /// <summary>Failed sign-ins in a row that lock the account.</summary>
     public const int MaxFailedLogins = 5;
 

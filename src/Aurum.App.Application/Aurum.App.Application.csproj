@@ -21,6 +21,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The session handlers use the password service and the session store directly, as the price
+         handlers use Pricing (D-20). -->
+    <ProjectReference Include="..\Aurum.App.Infrastructure.Auth\Aurum.App.Infrastructure.Auth.csproj" />
     <ProjectReference Include="..\Aurum.App.Infrastructure.Data\Aurum.App.Infrastructure.Data.csproj" />
     <!-- The price handlers read the cache, circuits and quota ledger directly (D-20). -->
     <ProjectReference Include="..\Aurum.App.Infrastructure.Pricing\Aurum.App.Infrastructure.Pricing.csproj" />

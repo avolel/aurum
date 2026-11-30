@@ -39,23 +39,61 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetByUserNameAsync_DifferentCaseAndSpaces_FindsUser()
+    public async Task GetByUserNameForUpdateAsync_DifferentCaseAndSpaces_FindsUser()
     {
         await SeedAsync(NewUser("Admin"));
         await using var db = fixture.CreateDbContext();
 
-        var user = await new UserRepository(db).GetByUserNameAsync("  aDMIN ", Ct);
+        var user = await new UserRepository(db).GetByUserNameForUpdateAsync("  aDMIN ", Ct);
 
         Assert.NotNull(user);
         Assert.Equal("Admin", user.UserName);
     }
 
     [Fact]
-    public async Task GetByUserNameAsync_UnknownName_ReturnsNull()
+    public async Task GetByUserNameForUpdateAsync_UnknownName_ReturnsNull()
     {
         await using var db = fixture.CreateDbContext();
 
-        Assert.Null(await new UserRepository(db).GetByUserNameAsync("nobody", Ct));
+        Assert.Null(await new UserRepository(db).GetByUserNameForUpdateAsync("nobody", Ct));
+    }
+
+    [Fact]
+    public async Task GetByUserNameForUpdateAsync_ChangedUser_SavesWithoutAttach()
+    {
+        // Sign-in changes the failure count on the user it loads, so it must come back tracked.
+        var id = await SeedAsync(NewUser("alice"));
+
+        await using (var db = fixture.CreateDbContext())
+        {
+            var user = await new UserRepository(db).GetByUserNameForUpdateAsync("alice", Ct);
+            user!.FailedLoginCount = 2;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await using var check = fixture.CreateDbContext();
+        Assert.Equal(2, (await check.Users.AsNoTracking().SingleAsync(u => u.Id == id, Ct)).FailedLoginCount);
+    }
+
+    [Fact]
+    public async Task GetByUserNameForUpdateAsync_InOpenTransaction_OtherWriterWaitsForCommit()
+    {
+        // The guarantee sign-in relies on: a lock command's UPDATE can't land until sign-in commits.
+        var id = await SeedAsync(NewUser("alice"));
+        await using var signIn = fixture.CreateDbContext();
+        await using var transaction = await signIn.Database.BeginTransactionAsync(Ct);
+        await new UserRepository(signIn).GetByUserNameForUpdateAsync("alice", Ct);
+
+        await using var lockCommand = fixture.CreateDbContext();
+        var update = lockCommand.Users.Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.Status, UserStatuses.Locked), Ct);
+
+        // Long enough for an unblocked UPDATE on a one-row table to finish many times over.
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        Assert.False(update.IsCompleted, "The UPDATE ran while the row should have been locked.");
+
+        await transaction.CommitAsync(Ct);
+        Assert.Equal(1, await update.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]

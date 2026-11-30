@@ -18,8 +18,11 @@ Postgres with TimescaleDB and pgvector (`timescale/timescaledb-ha:pg17`, D-3).
   and cuts or skips values to fit, because one value that is too long fails the whole feed's save.
 - `users.NormalizedUserName` has a unique index and is what every lookup matches, so two names that
   differ only in case are one account. Set it with `User.NormalizeUserName`; `UserRepository`
-  normalizes the names it is given. Its `GetById`/`GetByUserName` return **tracked** users, because
-  every caller changes the user it loads; the other reads use `AsNoTracking()`.
+  normalizes the names it is given. Its `GetById`/`GetByUserNameForUpdate` return **tracked** users,
+  because every caller changes the user it loads; the other reads use `AsNoTracking()`.
+  **`GetByUserNameForUpdate` is `SELECT … FOR UPDATE`**: sign-in holds the row until it commits, so
+  a lock or deactivate of the same user waits and then ends the new session. That only works if
+  those commands change the row **before** calling `RevokeAllAsync`.
 - `AurumDbContext` takes `TimeProvider` as a **required** constructor parameter; see the Pricing
   CLAUDE.md for why. Raw SQL bypasses `ApplyAuditFields`, so pass `CreatedAt`/`UpdatedAt` there.
 
