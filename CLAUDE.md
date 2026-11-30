@@ -37,7 +37,7 @@ dotnet ef migrations script --idempotent --project src/Aurum.App.Infrastructure.
 
 ## Architecture
 
-Seven projects. The layer table in `docs/best-practices-api.md` is the contract.
+Eight projects. The layer table in `docs/best-practices-api.md` is the contract.
 
 ```
 src/
@@ -51,6 +51,8 @@ src/
 ├── Aurum.App.Infrastructure.AI/       Ollama/ — IOllamaClient (one request at a time), its settings,
 │                                      Answers/ (the answer records), PromptTemplate (ops/prompts/) and
 │                                      OllamaStartupCheck (D-30)
+├── Aurum.App.Infrastructure.Auth/     Passwords/ — PasswordService (ASP.NET's PasswordHasher);
+│                                      Sessions/ — RedisSessionStore, sessions keyed by token hash
 ├── Aurum.App.Logging/                 IAppLogService<T>, its queue and drain, IRequestContextAccessor (D-24)
 ├── Aurum.App.Application/             Common/CQRS, Common/Behaviors, Prices/
 ├── Aurum.Api/                         Program.cs (every registration), Controllers/, Hubs/ (SignalR)
@@ -96,7 +98,8 @@ original module seam and its reversal** — read it before registering anything 
   `LatestQuoteCache`, `DeltaEngine`, `FailoverPriceFeed`, `FredImporter`, `MacroPollingService`,
   `NewsImporter` and `NewsPollingService`. Nothing outside the module should
   resolve them, so don't make them public to satisfy wiring. `Infrastructure.AI` does the same for
-  `OllamaOptionsValidator`, `OllamaClient` and `OllamaStartupCheck` (D-30).
+  `OllamaOptionsValidator`, `OllamaClient` and `OllamaStartupCheck` (D-30), and
+  `Infrastructure.Auth` for `PasswordService` and `RedisSessionStore`.
 - **`SourceCircuitStore` is public** so the `/sources` endpoint can call `SnapshotAll()` (D-20), but
   its constructor and `For()` stay internal. The container only calls public constructors, so
   `Program.cs` registers it with a factory lambda.

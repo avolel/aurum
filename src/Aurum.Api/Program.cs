@@ -4,6 +4,8 @@ using Aurum.Api.Hubs;
 using Aurum.App.Logging;
 using Aurum.App.Application.Common.Behaviors;
 using Aurum.App.Infrastructure.AI.Ollama;
+using Aurum.App.Infrastructure.Auth.Passwords;
+using Aurum.App.Infrastructure.Auth.Sessions;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
@@ -68,6 +70,12 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
     options.AbortOnConnectFail = false;
     return ConnectionMultiplexer.Connect(options);
 });
+
+// ── Auth ──────────────────────────────────────────────────────────────────────────────────────
+
+// Singletons: neither holds request state, and the store shares the one multiplexer.
+builder.Services.AddSingleton<IPasswordService, PasswordService>();
+builder.Services.AddSingleton<ISessionStore, RedisSessionStore>();
 
 // ── CQRS ──────────────────────────────────────────────────────────────────────────────────────
 

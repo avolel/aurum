@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- PasswordHasher<T> ships in the shared framework, so no Identity package is needed. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Same 2.x pin as Aurum.Api: the Redis health check is built against 2.7.4. -->
+    <PackageReference Include="StackExchange.Redis" Version="2.12.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Data for the User type PasswordHasher is keyed on. No Logging reference: nothing here logs yet. -->
+    <ProjectReference Include="../Aurum.App.Infrastructure.Data/Aurum.App.Infrastructure.Data.csproj" />
+    <ProjectReference Include="../Aurum.App.SharedKernel/Aurum.App.SharedKernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>Aurum.Api.Tests</_Parameter1>
+    </AssemblyAttribute>
+
+    <!-- Program.cs has to name the internal types it registers (D-5). -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>Aurum.Api</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>
