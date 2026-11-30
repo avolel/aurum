@@ -137,6 +137,23 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task RevokeOthersAsync_ThreeSessions_KeepsOnlyTheNamedOne()
+    {
+        var kept = await _store.CreateAsync(Alice, UserRoles.User);
+        var other = await _store.CreateAsync(Alice, UserRoles.User);
+        var another = await _store.CreateAsync(Alice, UserRoles.User);
+        var bobs = await _store.CreateAsync(Bob, UserRoles.User);
+
+        await _store.RevokeOthersAsync(Alice, kept.SessionHash);
+
+        Assert.NotNull(await _store.GetAndSlideAsync(kept.Token));
+        Assert.Null(await _store.GetAndSlideAsync(other.Token));
+        Assert.Null(await _store.GetAndSlideAsync(another.Token));
+        Assert.Equal([kept.SessionHash], (await Db.SetMembersAsync(RedisSessionStore.UserSessionsKey(Alice))).Select(h => h.ToString()));
+        Assert.NotNull(await _store.GetAndSlideAsync(bobs.Token));
+    }
+
+    [Fact]
     public async Task RevokeAllAsync_UserWithNoSessions_DoesNothing()
     {
         await _store.RevokeAllAsync(Alice);

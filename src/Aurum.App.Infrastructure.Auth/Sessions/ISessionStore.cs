@@ -17,6 +17,9 @@ public interface ISessionStore
 
     /// <summary>Ends every session the user has: lock, deactivate and password changes.</summary>
     Task RevokeAllAsync(long userId, CancellationToken ct = default);
+
+    /// <summary>Ends every session the user has but <paramref name="keepSessionHash"/>: changing your own password.</summary>
+    Task RevokeOthersAsync(long userId, string keepSessionHash, CancellationToken ct = default);
 }
 
 /// <param name="Token">Goes to the client in the sign-in reply and nowhere else.</param>

@@ -107,14 +107,14 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetByIdAsync_ChangedUser_SavesWithoutAttach()
+    public async Task GetByIdForUpdateAsync_ChangedUser_SavesWithoutAttach()
     {
         // Sign-in and the status command change the user they load, so it must come back tracked.
         var id = await SeedAsync(NewUser("alice"));
 
         await using (var db = fixture.CreateDbContext())
         {
-            var user = await new UserRepository(db).GetByIdAsync(id, Ct);
+            var user = await new UserRepository(db).GetByIdForUpdateAsync(id, Ct);
             user!.FailedLoginCount = 3;
             await db.SaveChangesAsync(Ct);
         }
@@ -124,11 +124,51 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetByIdAsync_UnknownId_ReturnsNull()
+    public async Task GetByIdForUpdateAsync_UnknownId_ReturnsNull()
     {
         await using var db = fixture.CreateDbContext();
 
-        Assert.Null(await new UserRepository(db).GetByIdAsync(-1, Ct));
+        Assert.Null(await new UserRepository(db).GetByIdForUpdateAsync(-1, Ct));
+    }
+
+    [Fact]
+    public async Task GetByIdForUpdateAsync_InOpenTransaction_OtherWriterWaitsForCommit()
+    {
+        // Lock, deactivate and password changes rely on this: a sign-in's UPDATE waits for their commit.
+        var id = await SeedAsync(NewUser("alice"));
+        await using var command = fixture.CreateDbContext();
+        await using var transaction = await command.Database.BeginTransactionAsync(Ct);
+        await new UserRepository(command).GetByIdForUpdateAsync(id, Ct);
+
+        await using var signIn = fixture.CreateDbContext();
+        var update = signIn.Users.Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.FailedLoginCount, 0), Ct);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        Assert.False(update.IsCompleted, "The UPDATE ran while the row should have been locked.");
+
+        await transaction.CommitAsync(Ct);
+        Assert.Equal(1, await update.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task LockUserAdministrationAsync_HeldByOpenTransaction_SecondTakerWaitsForCommit()
+    {
+        // Register and status changes rely on this to run their check-then-write one at a time.
+        await using var first = fixture.CreateDbContext();
+        await using var firstTransaction = await first.Database.BeginTransactionAsync(Ct);
+        await new UserRepository(first).LockUserAdministrationAsync(Ct);
+
+        await using var second = fixture.CreateDbContext();
+        await using var secondTransaction = await second.Database.BeginTransactionAsync(Ct);
+        var secondLock = new UserRepository(second).LockUserAdministrationAsync(Ct);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        Assert.False(secondLock.IsCompleted, "The second transaction took the lock while the first held it.");
+
+        await firstTransaction.CommitAsync(Ct);
+        await secondLock.WaitAsync(TimeSpan.FromSeconds(10));
+        await secondTransaction.CommitAsync(Ct);
     }
 
     [Fact]

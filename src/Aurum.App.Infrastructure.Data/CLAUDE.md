@@ -18,11 +18,17 @@ Postgres with TimescaleDB and pgvector (`timescale/timescaledb-ha:pg17`, D-3).
   and cuts or skips values to fit, because one value that is too long fails the whole feed's save.
 - `users.NormalizedUserName` has a unique index and is what every lookup matches, so two names that
   differ only in case are one account. Set it with `User.NormalizeUserName`; `UserRepository`
-  normalizes the names it is given. Its `GetById`/`GetByUserNameForUpdate` return **tracked** users,
-  because every caller changes the user it loads; the other reads use `AsNoTracking()`.
-  **`GetByUserNameForUpdate` is `SELECT … FOR UPDATE`**: sign-in holds the row until it commits, so
-  a lock or deactivate of the same user waits and then ends the new session. That only works if
-  those commands change the row **before** calling `RevokeAllAsync`.
+  normalizes the names it is given.
+- **Both user reads that return an entity are `SELECT … FOR UPDATE`** (`GetByIdForUpdate`,
+  `GetByUserNameForUpdate`): tracked, with the row locked until the transaction ends. Sign-in holds
+  it while it creates a session, so a lock, deactivate or password change of the same user waits,
+  then ends that session. **A command that ends sessions must load its user this way before calling
+  `RevokeAllAsync`**: `TransactionBehavior` saves the change only after the handler returns, so
+  changing the entity first is not enough. The other reads use `AsNoTracking()`.
+- **`LockUserAdministrationAsync` is a transaction-scoped Postgres advisory lock**
+  (`pg_advisory_xact_lock`). Register and set-status take it first, then any row, always in that
+  order, so their checks (is the table empty, is this the last active Admin) can't interleave and
+  two of them can't deadlock.
 - `AurumDbContext` takes `TimeProvider` as a **required** constructor parameter; see the Pricing
   CLAUDE.md for why. Raw SQL bypasses `ApplyAuditFields`, so pass `CreatedAt`/`UpdatedAt` there.
 

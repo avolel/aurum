@@ -71,13 +71,19 @@ internal sealed class RedisSessionStore(IConnectionMultiplexer redis, TimeProvid
         await transaction.ExecuteAsync();
     }
 
-    public async Task RevokeAllAsync(long userId, CancellationToken ct = default)
+    public Task RevokeAllAsync(long userId, CancellationToken ct = default) =>
+        RevokeAllExceptAsync(userId, keepSessionHash: null, ct);
+
+    public Task RevokeOthersAsync(long userId, string keepSessionHash, CancellationToken ct = default) =>
+        RevokeAllExceptAsync(userId, keepSessionHash, ct);
+
+    private async Task RevokeAllExceptAsync(long userId, string? keepSessionHash, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
         var db = redis.GetDatabase();
         var userSessions = UserSessionsKey(userId);
-        var hashes = await db.SetMembersAsync(userSessions);
+        var hashes = (await db.SetMembersAsync(userSessions)).Where(h => h != keepSessionHash).ToArray();
         if (hashes.Length == 0)
         {
             return;

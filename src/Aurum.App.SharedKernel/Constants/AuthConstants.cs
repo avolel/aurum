@@ -5,6 +5,9 @@ public static class AuthConstants
     /// <summary>The authorization policy for Admin-only endpoints: <c>[Authorize(Policy = AdminPolicy)]</c>.</summary>
     public const string AdminPolicy = "Admin";
 
+    /// <summary>The shortest new password accepted. Sign-in doesn't check it, so an old shorter one still works.</summary>
+    public const int MinPasswordLength = 12;
+
     /// <summary>The longest password accepted. Hashing has to read all of it, so it is capped.</summary>
     public const int MaxPasswordLength = 128;
 

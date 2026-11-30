@@ -8,21 +8,27 @@ namespace Aurum.App.Infrastructure.Data.Repositories.Users;
 /// The user reads and writes the session and user commands need. Names are matched by
 /// <see cref="User.NormalizeUserName"/>, so callers pass the name as typed.
 /// </summary>
+/// <remarks>
+/// The <c>ForUpdate</c> reads return a tracked user and keep its row locked until the caller's
+/// transaction ends. That is what stops a sign-in racing a lock, deactivate or password change: the
+/// second to reach the row waits for the first to commit. A command that ends sessions must load
+/// its user this way <b>before</b> calling <c>RevokeAllAsync</c>; its changes are saved only after
+/// it returns, so the lock is what covers the gap. Without a transaction the lock is released at once.
+/// </remarks>
 public interface IUserRepository
 {
-    /// <summary>Tracked, because every caller changes the user it loads. Null if no such id.</summary>
-    Task<User?> GetByIdAsync(long id, CancellationToken ct = default);
+    /// <summary>Locked (see remarks). Null if no such id.</summary>
+    Task<User?> GetByIdForUpdateAsync(long id, CancellationToken ct = default);
+
+    /// <summary>Locked (see remarks). Null if no such name.</summary>
+    Task<User?> GetByUserNameForUpdateAsync(string userName, CancellationToken ct = default);
 
     /// <summary>
-    /// Tracked, and the row stays locked (<c>FOR UPDATE</c>) until the caller's transaction ends.
-    /// Null if no such name.
+    /// Waits until no other transaction holds the user-administration lock, then holds it until this
+    /// one ends. Register and status changes take it first, so their check-then-write steps (is the
+    /// table empty, is this the last active Admin) can't interleave.
     /// </summary>
-    /// <remarks>
-    /// The lock is what stops a sign-in racing a lock or deactivate: whichever writes the row second
-    /// waits for the first to commit, so it sees the other's result. Without a transaction it is
-    /// released at once.
-    /// </remarks>
-    Task<User?> GetByUserNameForUpdateAsync(string userName, CancellationToken ct = default);
+    Task LockUserAdministrationAsync(CancellationToken ct = default);
 
     Task<bool> UserNameExistsAsync(string userName, CancellationToken ct = default);
 
@@ -39,19 +45,26 @@ public interface IUserRepository
 /// <inheritdoc />
 public sealed class UserRepository(AurumDbContext db) : IUserRepository
 {
-    public Task<User?> GetByIdAsync(long id, CancellationToken ct = default) =>
-        db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+    // Any fixed number, unique among the app's advisory locks (this is the only one).
+    private const long UserAdministrationLockKey = 4_207_310_001;
+
+    // Not composed with FirstOrDefault: EF would wrap the query, and the lock belongs on this SELECT.
+    public async Task<User?> GetByIdForUpdateAsync(long id, CancellationToken ct = default) =>
+        (await db.Users.FromSql($"""SELECT * FROM users WHERE "Id" = {id} FOR UPDATE""").ToListAsync(ct))
+        .SingleOrDefault();
 
     public async Task<User?> GetByUserNameForUpdateAsync(string userName, CancellationToken ct = default)
     {
         var normalized = User.NormalizeUserName(userName);
-
-        // Not composed with FirstOrDefault: EF would wrap the query, and the lock belongs on this SELECT.
-        var rows = await db.Users
-            .FromSql($"""SELECT * FROM users WHERE "NormalizedUserName" = {normalized} FOR UPDATE""")
-            .ToListAsync(ct);
-        return rows.SingleOrDefault();
+        return (await db.Users
+                .FromSql($"""SELECT * FROM users WHERE "NormalizedUserName" = {normalized} FOR UPDATE""")
+                .ToListAsync(ct))
+            .SingleOrDefault();
     }
+
+    // Transaction-scoped: released at commit or rollback, so a failed command can't leave it held.
+    public Task LockUserAdministrationAsync(CancellationToken ct = default) =>
+        db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({UserAdministrationLockKey})", ct);
 
     public Task<bool> UserNameExistsAsync(string userName, CancellationToken ct = default)
     {
