@@ -16,6 +16,10 @@ Postgres with TimescaleDB and pgvector (`timescale/timescaledb-ha:pg17`, D-3).
 - `news_articles.Url` has a unique index and is the only duplicate check (D-29). Its column lengths
   come from `SharedKernel/Constants/NewsArticleConstants.cs`. `RssClient` reads the same constants
   and cuts or skips values to fit, because one value that is too long fails the whole feed's save.
+- `users.NormalizedUserName` has a unique index and is what every lookup matches, so two names that
+  differ only in case are one account. Set it with `User.NormalizeUserName`; `UserRepository`
+  normalizes the names it is given. Its `GetById`/`GetByUserName` return **tracked** users, because
+  every caller changes the user it loads; the other reads use `AsNoTracking()`.
 - `AurumDbContext` takes `TimeProvider` as a **required** constructor parameter; see the Pricing
   CLAUDE.md for why. Raw SQL bypasses `ApplyAuditFields`, so pass `CreatedAt`/`UpdatedAt` there.
 

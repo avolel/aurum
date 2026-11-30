@@ -6,6 +6,7 @@ using Aurum.App.Application.Common.Behaviors;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Deltas;
@@ -48,6 +49,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 builder.Services.AddDbContext<AurumDbContext>(o => o.UseNpgsql(connectionString));
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+builder.Services.AddScoped<IUserRepository, UserRepository>();
 
 // ── Redis ─────────────────────────────────────────────────────────────────────────────────────
 

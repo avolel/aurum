@@ -2,6 +2,7 @@ using Aurum.App.Infrastructure.Data.Entities.Logging;
 using Aurum.App.Infrastructure.Data.Entities.Macro;
 using Aurum.App.Infrastructure.Data.Entities.News;
 using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.SharedKernel.Constants;
 using Aurum.App.SharedKernel.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
     public DbSet<MacroRelease> MacroReleases => Set<MacroRelease>();
     public DbSet<AppLog> AppLogs => Set<AppLog>();
     public DbSet<NewsArticle> NewsArticles => Set<NewsArticle>();
+    public DbSet<User> Users => Set<User>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -164,6 +166,19 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
             e.HasIndex(x => x.Url).IsUnique();
             // Item 6 searches a time range before a move.
             e.HasIndex(x => x.PublishedAt);
+        });
+
+        b.Entity<User>(e =>
+        {
+            e.ToTable("users");
+            e.Property(x => x.UserName).HasMaxLength(UserConstants.MaxUserNameLength).IsRequired();
+            e.Property(x => x.NormalizedUserName).HasMaxLength(UserConstants.MaxUserNameLength).IsRequired();
+            e.Property(x => x.PasswordHash).HasMaxLength(UserConstants.MaxPasswordHashLength).IsRequired();
+            e.Property(x => x.Role).HasMaxLength(UserConstants.MaxRoleLength).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(UserConstants.MaxStatusLength).IsRequired();
+            // The duplicate check, and the sign-in lookup. A register that loses a race gets a
+            // unique violation here, not a second account.
+            e.HasIndex(x => x.NormalizedUserName).IsUnique();
         });
     }
 
