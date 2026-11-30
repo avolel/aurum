@@ -20,7 +20,7 @@ namespace Aurum.Api.Tests.Infrastructure;
 /// against a 100-request month. With it gone nothing fills the cache: a test that needs a held
 /// price records one into <c>ILatestQuoteCache</c> itself.
 /// </remarks>
-public sealed class AurumApiFactory(PostgresFixture postgres) : WebApplicationFactory<Program>
+public sealed class AurumApiFactory(PostgresFixture postgres, RedisFixture redis) : WebApplicationFactory<Program>
 {
     public static readonly string[] SourceCodes =
         [ApiNinjasSource.SourceCode, GoldApiIoSource.SourceCode, MetalPriceApiSource.SourceCode];
@@ -33,6 +33,7 @@ public sealed class AurumApiFactory(PostgresFixture postgres) : WebApplicationFa
         // UseSetting, not ConfigureAppConfiguration: Program.cs reads the connection string before
         // Build(), and only host settings are visible that early.
         builder.UseSetting("ConnectionStrings:DefaultConnection", postgres.ConnectionString);
+        builder.UseSetting("Redis:ConnectionString", redis.ConnectionString);
 
         // The shipped file leaves every key blank, which fails boot (D-9). Keyed by config key, not code.
         foreach (var configKey in new[] { "GoldApiIo", "ApiNinjas", "MetalpriceApi" })

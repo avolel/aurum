@@ -48,6 +48,19 @@ services:
               count: all
               capabilities: [gpu]
 
+  # Sign-in sessions. No volume: a restart signs everyone out, which is fine for one user.
+  redis:
+    image: redis:7-alpine
+    container_name: aurum-redis
+    restart: "no"
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   api:
     build:
       context: .
@@ -58,6 +71,7 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ASPNETCORE_HTTP_PORTS: "8080"
       ConnectionStrings__DefaultConnection: ${ConnectionStrings__Aurum:?set in .env}
+      Redis__ConnectionString: ${Redis__ConnectionString:-redis:6379}
       Ollama__BaseUrl: ${Ollama__BaseUrl:-http://ollama:11434}
       Ollama__Jobs__Write__Model: ${Ollama__Jobs__Write__Model:-gemma4:12b-it-qat}
       Ollama__Jobs__Check__Model: ${Ollama__Jobs__Check__Model:-gemma4:12b-it-qat}
@@ -79,6 +93,8 @@ services:
       - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       ollama:
         # Healthy means the server answers, so the startup check's first call doesn't fail on a cold container.

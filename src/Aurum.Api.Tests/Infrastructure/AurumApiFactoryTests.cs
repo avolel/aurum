@@ -17,9 +17,9 @@ namespace Aurum.Api.Tests.Infrastructure;
 /// The test host boots from the real <c>Program.cs</c> and cannot reach a price service.
 /// </summary>
 [Collection(PostgresCollection.Name)]
-public sealed class AurumApiFactoryTests(PostgresFixture postgres) : IAsyncLifetime
+public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture redis) : IAsyncLifetime
 {
-    private readonly AurumApiFactory _factory = new(postgres);
+    private readonly AurumApiFactory _factory = new(postgres, redis);
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -74,6 +74,15 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres) : IAsyncLifet
 
         var body = await client.GetFromJsonAsync<JsonElement>("/api/v1/price/live");
         Assert.Equal(4_321.5m, body.GetProperty("data").GetProperty("mid").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Ready_check_reaches_postgres_and_redis()
+    {
+        var response = await _factory.CreateClient().GetAsync("/health/ready");
+
+        // Unhealthy is 503, so a broken Redis wiring fails here, not at the first sign-in.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]

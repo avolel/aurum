@@ -23,6 +23,7 @@ using Microsoft.Extensions.Options;
 using Polly;
 using Polly.Timeout;
 using Serilog;
+using StackExchange.Redis;
 
 // Every service registration in the application lives in this file (D-5).
 
@@ -47,6 +48,24 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 builder.Services.AddDbContext<AurumDbContext>(o => o.UseNpgsql(connectionString));
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+// ── Redis ─────────────────────────────────────────────────────────────────────────────────────
+
+var redisConnectionString = builder.Configuration["Redis:ConnectionString"];
+if (string.IsNullOrWhiteSpace(redisConnectionString))
+{
+    throw new InvalidOperationException("Redis:ConnectionString is not configured.");
+}
+
+// One multiplexer for the process: it is thread-safe and meant to be shared. Connected on first
+// use; abortConnect=false makes a Redis that is down at that moment fail the call that needs it,
+// not the app, and the client keeps reconnecting in the background.
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+{
+    var options = ConfigurationOptions.Parse(redisConnectionString);
+    options.AbortOnConnectFail = false;
+    return ConnectionMultiplexer.Connect(options);
+});
 
 // ── CQRS ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -230,7 +249,9 @@ Program.AddOllama(builder.Services);
 
 // /health is liveness; /health/ready checks dependencies, selected by the "ready" tag.
 builder.Services.AddHealthChecks()
-    .AddNpgSql(connectionString, name: "postgres", tags: ["ready"]);
+    .AddNpgSql(connectionString, name: "postgres", tags: ["ready"])
+    // The app's own multiplexer, so the check tests the connection the app uses, not a second one.
+    .AddRedis(sp => sp.GetRequiredService<IConnectionMultiplexer>(), name: "redis", tags: ["ready"]);
 
 // ── SignalR ───────────────────────────────────────────────────────────────────────────
 builder.Services.AddSignalR();

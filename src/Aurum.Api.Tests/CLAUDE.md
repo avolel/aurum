@@ -100,7 +100,8 @@ them from `PostgresFixture.RecentMinute`, real time cut to the whole minute.
   received as `JsonElement` so assertions check the wire (camelCase, nulls inside the dictionary). It
   does not use `Program.cs`.
 - **`AurumApiFactory`** (`WebApplicationFactory<Program>`) boots the real `Program.cs` against the
-  collection's Postgres. It **removes `PricePollingService`, `MacroPollingService`,
+  collection's Postgres and Redis. `RedisFixture` is a second fixture on `PostgresCollection`, so the
+  whole collection shares one Redis container. It **removes `PricePollingService`, `MacroPollingService`,
   `NewsPollingService` and `OllamaStartupCheck`, replaces every `IPriceSource` with a faulting
   `ScriptedPriceSource`, and replaces `IOllamaClient` with its `Ollama` property, a
   `FakeOllamaClient`**: a timer in a test fires on its own and spends real requests (or calls the

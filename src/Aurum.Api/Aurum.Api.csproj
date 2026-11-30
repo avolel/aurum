@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.0" />
+    <PackageReference Include="AspNetCore.HealthChecks.Redis" Version="9.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
     <!-- Not needed by the commands in CLAUDE.md: AurumDbContextFactory lets dotnet ef skip the
          startup project. Kept so passing src/Aurum.Api as the startup project still works instead
@@ -19,6 +20,9 @@
     </PackageReference>
     <PackageReference Include="Microsoft.OpenApi" Version="2.11.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+    <!-- Pinned to 2.x: AspNetCore.HealthChecks.Redis 9.0.0 is built against 2.7.4, and a 3.x client
+         under it could fail with a missing method at runtime, not at build. -->
+    <PackageReference Include="StackExchange.Redis" Version="2.12.4" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.0" />
   </ItemGroup>
 

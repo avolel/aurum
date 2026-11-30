@@ -99,8 +99,10 @@ public class PostgresFixture : IAsyncLifetime
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 }
 
+// Redis rides on this collection because AurumApiFactory needs both; a separate collection would
+// start a second Postgres.
 [CollectionDefinition(Name)]
-public class PostgresCollection : ICollectionFixture<PostgresFixture>
+public class PostgresCollection : ICollectionFixture<PostgresFixture>, ICollectionFixture<RedisFixture>
 {
     public const string Name = "postgres";
 }
