@@ -86,6 +86,27 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture 
     }
 
     [Fact]
+    public async Task OpenApi_document_is_open_and_offers_the_bearer_scheme()
+    {
+        // Swagger's Authorize button reads this; the document must load before anyone signs in.
+        var response = await _factory.CreateClient().GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var scheme = (await response.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("components").GetProperty("securitySchemes").GetProperty("Bearer");
+        Assert.Equal("http", scheme.GetProperty("type").GetString());
+        Assert.Equal("bearer", scheme.GetProperty("scheme").GetString());
+    }
+
+    [Fact]
+    public async Task Liveness_check_is_open()
+    {
+        var response = await _factory.CreateClient().GetAsync("/health");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Sources_lists_every_configured_source_in_priority_order()
     {
         var body = await _factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/v1/price/sources");

@@ -6,12 +6,14 @@ using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
 using FluentValidation;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Aurum.Api.Controllers;
 
-/// <remarks>No [Authorize]: Phase 1 registers no login method, so it would refuse every call (D-20).</remarks>
+/// <remarks>Open until the sign-in endpoints exist; then [Authorize] replaces [AllowAnonymous] (D-20).</remarks>
 [ApiController]
+[AllowAnonymous]
 [Route("api/v1/macro")]
 [Produces("application/json")]
 public sealed class MacroController(IMediator mediator, IAppLogService<MacroController> appLogService)

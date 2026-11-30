@@ -1,5 +1,6 @@
 using System.Net;
 using Aurum.Api;
+using Aurum.Api.Auth;
 using Aurum.Api.Hubs;
 using Aurum.App.Logging;
 using Aurum.App.Application.Common.Behaviors;
@@ -12,8 +13,11 @@ using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Deltas;
+using Aurum.App.SharedKernel.Constants;
 using FluentValidation;
 using MediatR;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Aurum.App.Infrastructure.Pricing.Jobs;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Aurum.App.Infrastructure.Pricing.News;
@@ -37,7 +41,7 @@ builder.Host.UseSerilog((context, services, config) => config
     .ReadFrom.Services(services)
     .Enrich.FromLogContext());
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(o => o.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddControllers();
 
 // The only clock for every timestamp the app writes (D-7).
@@ -76,6 +80,8 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 // Singletons: neither holds request state, and the store shares the one multiplexer.
 builder.Services.AddSingleton<IPasswordService, PasswordService>();
 builder.Services.AddSingleton<ISessionStore, RedisSessionStore>();
+
+Program.AddSessionAuthentication(builder.Services);
 
 // ── CQRS ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -271,16 +277,22 @@ var app = builder.Build();
 
 app.UseSerilogRequestLogging();
 
+// After the request log, so a 401 or 403 is still logged; before the endpoints, which it protects.
+app.UseAuthentication();
+app.UseAuthorization();
+
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    // The document must load before anyone can sign in through Swagger. The UI is static files, not an endpoint.
+    app.MapOpenApi().AllowAnonymous();
     app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "Aurum API v1"));
 }
 
-app.MapHub<PriceHub>("/hubs/price");
+// Open until the sign-in endpoints exist; then it requires sign-in like everything else (D-20).
+app.MapHub<PriceHub>("/hubs/price").AllowAnonymous();
 app.MapControllers();
-app.MapHealthChecks("/health", new() { Predicate = _ => false });
-app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") });
+app.MapHealthChecks("/health", new() { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
 
 await MigrateAsync(app);
 
@@ -299,6 +311,22 @@ static async Task MigrateAsync(WebApplication app)
 /// </summary>
 public partial class Program
 {
+    /// <summary>
+    /// The <c>Session</c> scheme, the Admin policy, and a fallback policy that requires sign-in on
+    /// every endpoint not marked <c>[AllowAnonymous]</c>, so a new endpoint is closed unless opened
+    /// on purpose. A method so the auth tests drive this setup, not a copy of it.
+    /// </summary>
+    internal static void AddSessionAuthentication(IServiceCollection services)
+    {
+        services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(
+                SessionAuthenticationHandler.SchemeName, configureOptions: null);
+
+        services.AddAuthorizationBuilder()
+            .AddPolicy(AuthConstants.AdminPolicy, p => p.RequireRole(UserRoles.Admin))
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+    }
+
     /// <summary>
     /// The Ollama settings, the named client and its resilience handler, and the singleton client.
     /// A method so the lock and retry tests drive this pipeline, not a copy of it.

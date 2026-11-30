@@ -31,5 +31,10 @@ singleton registered directly in `Program.cs`.
   would be a pass-through handler. D-20 kept it that way.
 - Typed client methods take no `CancellationToken`; `PublishAsync`'s `ct` is unused by the SignalR
   implementation. Group sends only queue into per-connection buffers.
-- Not handled: auth (Phase 1 is open), CORS, events over SignalR, scale-out (groups are in-process;
+- **Mapped with `.AllowAnonymous()` until the sign-in endpoints exist**; the fallback policy would
+  otherwise close it. Once closed, a browser sends its token as `?access_token=`, which
+  `SessionAuthenticationHandler` accepts on `/hubs/*` only. **Keep Serilog's `Microsoft.AspNetCore`
+  override in `appsettings.json` at Warning or above**: at Information the hosting log prints request
+  URLs, token included, to the console. (JSON allows no comment there, so the warning lives here.)
+- Not handled: CORS, events over SignalR, scale-out (groups are in-process;
   needs a backplane), and subscribe/broadcast arrival order (client keeps newer `observedAt`).

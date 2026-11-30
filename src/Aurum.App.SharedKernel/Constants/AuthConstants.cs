@@ -2,6 +2,9 @@ namespace Aurum.App.SharedKernel.Constants;
 
 public static class AuthConstants
 {
+    /// <summary>The authorization policy for Admin-only endpoints: <c>[Authorize(Policy = AdminPolicy)]</c>.</summary>
+    public const string AdminPolicy = "Admin";
+
     /// <summary>Failed sign-ins in a row that lock the account.</summary>
     public const int MaxFailedLogins = 5;
 
