@@ -207,10 +207,11 @@ the queue needs (the move, a status, when it was queued). Item 6 adds the rest.
         script sends one BLS request for both series, so a full morning spends about 155 of the key's
         500 a day. Every log line now has a `source` field (`fred` or `bls`); the 2026-11-10 file has
         none. The summary prints when each provider first had the figure and how long FRED trailed.
-  - [ ] Dry run before 2026-12-04, on another day: `python3 ops/bench/fred_delay.py cpi 2026-09 --now`,
+  - [x] Dry run before 2026-12-04, on another day: `python3 ops/bench/fred_delay.py cpi 2026-09 --now`,
         then Ctrl-C after a few rounds. Both providers should show `present=True` at once. The live
         BLS call has never been run. Test on another day because both runs append to the same dated
-        file.
+        file. Done 2026-11-30: 4 rounds, no errors, both providers present from the first round with
+        the same values (CPI 336.298, core 338.896). Log in `ops/bench/fred_delay-cpi-20261130.jsonl`.
   - [ ] Jobs report: run `python3 ops/bench/fred_delay.py jobs 2026-11` on Friday 2026-12-04, from
         before 08:25 New York time. Write the first minute each provider has the figure into D-22
         (FRED) and D-23 (BLS).
