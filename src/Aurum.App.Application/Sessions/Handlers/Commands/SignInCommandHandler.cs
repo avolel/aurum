@@ -33,6 +33,7 @@ public sealed class SignInCommandHandler(
     public async Task<SessionDto?> Handle(SignInCommand command, CancellationToken ct)
     {
         var user = await users.GetByUserNameForUpdateAsync(command.UserName, ct);
+        // The user may be null if the name is unknown, but the password check still runs to avoid timing attacks.
         if (user is null)
         {
             // Costs the same as a real check, so the reply time doesn't say the name is unknown.
