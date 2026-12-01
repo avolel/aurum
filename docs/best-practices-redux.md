@@ -255,7 +255,9 @@ confirms it.
 > login token, unwrapped the `ApiResponse<T>` wrapper, and showed a "session expired" screen. Neither
 > `apiBaseQuery` nor the plan it pointed to (`scheduling-rtk-query-plan.md`) exists in this
 > repository. The example below is the library's standard shape. Aurum will need the same kind of
-> wrapper, because every answer from the API comes inside `ApiResponse<T>`.
+> wrapper, because every answer from the API comes inside `ApiResponse<T>`, and every address but
+> sign-in and register needs the session token from `POST /api/v1/sessions` (D-31). The live price
+> connection takes the same token as `?access_token=` (SignalR's `accessTokenFactory` does this).
 
 ```typescript
 // services/api.ts
@@ -413,7 +415,7 @@ listenerMiddleware.startListening({
 | React to an action | Listener | First choice |
 | Analytics and logging | A small custom middleware | One job only |
 | Multi-step async work | Listener | Can be cancelled, and can start sub-tasks |
-| Refreshing an expired login token | A wrapper around RTK Query's base setup | Retries the request after refreshing |
+| An expired session (any 401) | A wrapper around RTK Query's base setup | Aurum's API has no refresh tokens (D-31). A 401 means the session ended (8 hours idle, sign-out, a lock or a password change), so clear the token and go to the sign-in screen. Don't retry |
 
 ---
 

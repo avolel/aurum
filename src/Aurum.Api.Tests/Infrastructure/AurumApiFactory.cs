@@ -1,4 +1,7 @@
+using System.Net.Http.Headers;
 using Aurum.App.Infrastructure.AI.Ollama;
+using Aurum.App.Infrastructure.Auth.Sessions;
+using Aurum.App.SharedKernel.Constants;
 using Aurum.App.Infrastructure.Pricing.Jobs;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Microsoft.AspNetCore.Hosting;
@@ -27,6 +30,19 @@ public sealed class AurumApiFactory(PostgresFixture postgres, RedisFixture redis
 
     /// <summary>The host's <see cref="IOllamaClient"/>. A test sets up its answers here.</summary>
     public FakeOllamaClient Ollama { get; } = new();
+
+    /// <summary>
+    /// A client signed in as a User, for tests of protected endpoints that aren't about signing in.
+    /// The session goes straight into the store: the Session handler reads only Redis, so no
+    /// <c>users</c> row is needed.
+    /// </summary>
+    public async Task<HttpClient> CreateSignedInClientAsync()
+    {
+        var session = await Services.GetRequiredService<ISessionStore>().CreateAsync(userId: 1, UserRoles.User);
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
+        return client;
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

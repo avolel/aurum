@@ -1,6 +1,7 @@
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.SharedKernel.Constants;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Aurum.Api.Hubs;
@@ -10,8 +11,10 @@ namespace Aurum.Api.Hubs;
 /// </summary>
 /// <remarks>
 /// Reads the cache and the delta engine directly, not through MediatR: a read-only query would be a
-/// pass-through handler (D-19, kept by D-20).
+/// pass-through handler (D-19, kept by D-20). Sign-in required (D-31); the fallback policy would
+/// require it anyway, and the attribute says so where the hub is read.
 /// </remarks>
+[Authorize]
 public sealed class PriceHub(ILatestQuoteCache cache, IDeltaEngine deltas) : Hub<IPriceClient>
 {
     public static string GroupName(string symbol) => $"price:{symbol}";

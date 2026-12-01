@@ -63,8 +63,14 @@ public sealed class PriceHubTests : IAsyncLifetime
         builder.Services.AddSingleton<IDeltaEngine>(_deltas);
         builder.Services.AddSingleton<IPriceBroadcaster, SignalRPriceBroadcaster>();
 
+        // PriceHub carries [Authorize], and ASP.NET refuses such an endpoint without the authorization
+        // middleware. These tests are about messages, so the hub is opened here; signing in to it is
+        // tested through Program.cs (TokenNeverLoggedTests, EndpointAuthorizationTests).
+        builder.Services.AddAuthorization();
+
         _app = builder.Build();
-        _app.MapHub<PriceHub>(Route);
+        _app.UseAuthorization();
+        _app.MapHub<PriceHub>(Route).AllowAnonymous();
         await _app.StartAsync();
     }
 

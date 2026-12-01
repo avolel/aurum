@@ -62,7 +62,7 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture 
     [Fact]
     public async Task Live_price_is_503_until_a_quote_is_held_then_serves_it()
     {
-        var client = _factory.CreateClient();
+        var client = await _factory.CreateSignedInClientAsync();
 
         var before = await client.GetAsync("/api/v1/price/live");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, before.StatusCode);
@@ -109,7 +109,7 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture 
     [Fact]
     public async Task Sources_lists_every_configured_source_in_priority_order()
     {
-        var body = await _factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/v1/price/sources");
+        var body = await (await _factory.CreateSignedInClientAsync()).GetFromJsonAsync<JsonElement>("/api/v1/price/sources");
 
         var codes = body.GetProperty("data").EnumerateArray().Select(s => s.GetProperty("sourceCode").GetString());
         Assert.Equal(AurumApiFactory.SourceCodes, codes);

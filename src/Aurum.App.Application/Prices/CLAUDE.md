@@ -13,8 +13,8 @@ Aurum.App.Application/Prices/
 Aurum.App.Application/Validation/ValidationErrors.cs   ← ValidationException → ApiResponse.Errors
 ```
 
-Four `GET` actions, all open in Phase 1 (no login method is registered, so `[Authorize]` would refuse
-everything). **None of them calls a price service** — every provider request spends part of a
+Four `GET` actions, all `[Authorize]`: a caller without a session token gets 401 (D-31; Phase 1 left
+them open until sign-in existed). **None of them calls a price service** — every provider request spends part of a
 100-request month, and these can be reloaded freely.
 
 **They needed no new registration.** `Program.cs` already calls `AddControllers()` and

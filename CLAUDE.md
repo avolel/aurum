@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Deeper notes live beside the code they describe and load when you work in that folder:
 `src/Aurum.App.Infrastructure.Pricing/CLAUDE.md` (quota chain, configuration) and its `Cache/`,
 `Deltas/`, `Macro/` and `News/` folders, `src/Aurum.Api/Hubs/`, `src/Aurum.App.Application/Prices/` and `Macro/`,
-`src/Aurum.App.Infrastructure.Data/`, `src/Aurum.App.Infrastructure.AI/` and `src/Aurum.Api.Tests/`. The reasoning behind each rule is in
+`src/Aurum.App.Infrastructure.Data/`, `src/Aurum.App.Infrastructure.AI/`, `src/Aurum.App.Infrastructure.Auth/`
+(sign-in, sessions and the locks that keep them correct) and `src/Aurum.Api.Tests/`. The reasoning behind each rule is in
 `ops/decisions/decisions.md` under the D-number given.
 
 ## Commands
@@ -16,7 +17,7 @@ dotnet test                                               # all tests — needs 
 dotnet test --filter "FullyQualifiedName~QuotaGovernorTests"   # one class
 dotnet test --filter "FullyQualifiedName~ResolvePeriod"        # one test; its class still starts Postgres
 dotnet format                                             # before committing
-docker compose up --build                                 # full stack: postgres, ollama, api
+docker compose up --build                                 # full stack: postgres, redis, ollama, api
 
 # migrations, from the repository root
 dotnet ef migrations add <Name> --project src/Aurum.App.Infrastructure.Data
@@ -52,14 +53,15 @@ src/
 │                                      Answers/ (the answer records), PromptTemplate (ops/prompts/) and
 │                                      OllamaStartupCheck (D-30)
 ├── Aurum.App.Infrastructure.Auth/     Passwords/ — PasswordService (ASP.NET's PasswordHasher);
-│                                      Sessions/ — RedisSessionStore, sessions keyed by token hash
+│                                      Sessions/ — RedisSessionStore, sessions keyed by token hash (D-31)
 ├── Aurum.App.Logging/                 IAppLogService<T>, its queue and drain, IRequestContextAccessor (D-24)
-├── Aurum.App.Application/             Common/CQRS, Common/Behaviors, Prices/
-├── Aurum.Api/                         Program.cs (every registration), Controllers/, Hubs/ (SignalR)
+├── Aurum.App.Application/             Common/CQRS, Common/Behaviors, Prices/, Macro/, Sessions/, Users/
+├── Aurum.Api/                         Program.cs (every registration), Controllers/, Hubs/ (SignalR),
+│                                      Auth/ — the Session scheme, claims, Swagger's Bearer scheme
 └── Aurum.Api.Tests/
 ```
 
-Five things that look wrong without the reason:
+Six things that look wrong without the reason:
 
 - **`Infrastructure.Pricing` is a project the layer table does not list.** Price sources are
   external HTTP clients and the poller is a background job; neither fits "EF Core queries,
@@ -77,7 +79,10 @@ Five things that look wrong without the reason:
   only Logging and SharedKernel and writes nothing to the database. Nothing but `Aurum.Api`
   references it yet; item 6's worker will add a reference from Pricing, which can't loop because AI
   references neither Pricing nor Application.
-- **`Aurum.Api` references all six projects.** It is the composition root and must name every type
+- **`Infrastructure.Auth` is a separate project** (D-31): Redis is an outside system like Ollama.
+  It references only Data (for the `User` type) and SharedKernel. Application references it, as it
+  references Pricing (D-20), because the session and user handlers use it directly.
+- **`Aurum.Api` references all seven other projects.** It is the composition root and must name every type
   it registers. The layer rule still holds for `Controllers/`: a controller reaching past
   `IMediator` into Infrastructure is the violation.
 - **`AutoMapper` is deliberately absent.** Every version, 15.0.1 included, carries the unpatched
@@ -109,6 +114,14 @@ original module seam and its reversal** — read it before registering anything 
   **`Program.AddOllama`** is a member for the same reason: `OllamaClientTests` drives it with only
   the primary handler swapped. It registers `IOllamaClient` as a **singleton** whose lock must be the
   only one in the process; a typed client or a scoped lifetime would give each copy its own lock.
+  **`Program.AddSessionAuthentication`** is a member for the same reason: `SessionAuthenticationHandlerTests`
+  drives it. It sets the `Session` scheme, the `Admin` policy and the **fallback policy that requires
+  sign-in on every endpoint without `[AllowAnonymous]`** (D-31).
+- Redis: one `IConnectionMultiplexer` singleton, connected on first use (`AbortOnConnectFail = false`),
+  shared by `RedisSessionStore` and the `/health/ready` check. `IPasswordService` and `ISessionStore`
+  are singletons; `IUserRepository` is scoped. **StackExchange.Redis is pinned to 2.x**:
+  `AspNetCore.HealthChecks.Redis` 9.0.0 is built against 2.7.4, and a 3.x client under it could fail
+  at runtime, not at build.
 - `services.AddSingleton(typeof(IAppLogService<>), typeof(AppLogService<>))`, all from
   `Aurum.App.Logging` (D-25). **Every log dependency is a singleton**: `IAppLogQueue` (a scoped
   queue drops rows when the request ends), `IRequestContextAccessor` and `TimeProvider`. That is what
@@ -139,8 +152,12 @@ Request → Controller → IMediator.Send() → Pipeline Behaviors → Handler �
 ```
 
 Pipeline: LoggingBehavior → ValidationBehavior → TransactionBehavior (commands only) → Handler.
-The DbContext is `AurumDbContext`. The two features are `Prices` and `Macro`, both queries only
-(see `src/Aurum.App.Application/Prices/CLAUDE.md` and `Macro/CLAUDE.md`). The scheduled work is `PricePollingService`,
+The DbContext is `AurumDbContext`. The features are `Prices` and `Macro`, both queries only
+(see `src/Aurum.App.Application/Prices/CLAUDE.md` and `Macro/CLAUDE.md`), and `Sessions` and `Users`,
+the first with commands (see `src/Aurum.App.Infrastructure.Auth/CLAUDE.md`). Their commands return a
+result for every refusal (`SessionDto?`, `UserCommandOutcome`) instead of throwing, so the
+transaction still commits a failure count; the controller maps each result to a status code.
+The scheduled work is `PricePollingService`,
 `MacroPollingService` and `NewsPollingService`, three `BackgroundService`s outside MediatR, plus
 `OllamaStartupCheck`, which runs once at startup and only logs. News has no endpoint yet (Phase 3). A feature with commands adds `Commands/`,
 `Handlers/Commands/`, a validator per command and `Infrastructure.Data/Repositories/{Feature}/`;
@@ -154,14 +171,22 @@ The DbContext is `AurumDbContext`. The two features are `Prices` and `Macro`, bo
   return `ActionResult<ApiResponse<T>>` and start with `const string action = nameof(...)`.
   `PricesController` is the one to copy.
 - Attributes: `[ApiController]`, `[Authorize]`, `[Route("api/v1/{feature}")]`,
-  `[Produces("application/json")]`. (Phase 1 read endpoints are open — see the Prices CLAUDE.md.)
+  `[Produces("application/json")]`. Admin-only actions add `[Authorize(Policy = AuthConstants.AdminPolicy)]`.
+  **`[AllowAnonymous]` only on purpose**: today sign-in and register. `EndpointAuthorizationTests`
+  holds the list of open endpoints and fails on a new one.
+- **Ids, the session hash and the caller's role come from claims** (`Aurum.Api/Auth/SessionClaims.cs`,
+  `User.FindFirstValue`), never the request body or query string.
+- **No log row carries a password or a token**, and sign-in rows don't carry the user name (a name
+  field often holds a mistyped password). Request records and commands that hold a password override
+  `ToString()`.
 - Every action has try/catch, in this order: `ValidationException` → 400 (when a validator exists);
   `OperationCanceledException when (ct.IsCancellationRequested)` → rethrow; `Exception` →
   `LogErrorAsync(action, ex, ct: CancellationToken.None)` and
   `CreateError(ErrorMessages.UnexpectedErrorMessage)`.
 - **Security-configuration actions log failures only — no success row.** None exist yet; add the
   enforcing test with the first one. Every other action logs success with
-  `LogAsync(LogType.ActionLog, ...)`.
+  `LogAsync(LogType.ActionLog, ...)`. Lock, unlock, deactivate and password changes are **not**
+  security configuration: they log success rows (D-31).
 - Catch `FluentValidation.ValidationException` on any endpoint whose command or query has a
   validator → 400.
 - `CancellationToken ct = default` on every async action. No business logic, DB access, external HTTP or
@@ -207,7 +232,17 @@ Each folder's CLAUDE.md has the full reasoning. These are the ones a change else
 - **`PriceTick.Retention` equals the migration's `INTERVAL '30 days'`.**
 - **Single instance only.** Startup migration, the poller, the event waiting period, SignalR
   groups, `FredImporter` and `NewsImporter` (each its timer's only writer), and the Ollama client's
-  one-request lock all assume one process.
+  one-request lock all assume one process. (The user locks are in Postgres and would hold across copies.)
+- **A session exists in Redis only for an Active user** (D-31). The per-request check reads Redis
+  only, so a lock or deactivate takes effect only because it ends the sessions. **A command that ends
+  sessions loads the user `FOR UPDATE` before calling `RevokeAllAsync`**: `TransactionBehavior` saves
+  after the handler returns, so changing the user first is not enough. Register and set-status take
+  the advisory lock first, then the row.
+- **The raw session token is never stored or logged.** Redis, the `sid` claim and the logs hold its
+  SHA-256 hash; `app_logs.RequestPath` has no query string, which is what keeps the hub's
+  `?access_token=` out. Keep Serilog's `Microsoft.AspNetCore` override at Warning or above: at
+  Information the console log prints request URLs, hub tokens included. `TokenNeverLoggedTests`
+  guards the database side.
 - Compose forwards only the variables listed under `api.environment`; a new `.env` setting without a
   line there never reaches the container.
 

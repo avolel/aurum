@@ -150,6 +150,12 @@ report shows it was looked at and not skipped.
 - A key that ends up somewhere it can be read. `QueryKeyAuthHandler` puts keys in the URL, so check
   whether a request URL can reach `app_logs` through an exception message, a `details:` string or a
   `HttpClient` log line. Do the same for the BLS key in the request body.
+- Session tokens and passwords (D-31). The raw token must exist only in the sign-in reply and in
+  `SessionAuthenticationHandler`; Redis, the `sid` claim and the logs hold its SHA-256 hash. The hub
+  takes the token as `?access_token=`, so `app_logs.RequestPath` must stay the path without the query
+  string, and Serilog's `Microsoft.AspNetCore` override must stay at Warning or above. A command or
+  request record holding a password must override `ToString()`, and its validator must not use
+  `{PropertyValue}`. `TokenNeverLoggedTests` covers the database; nothing covers the console.
 - Error responses. Nothing a client can see carries an exception message, a stack trace, a
   connection string or a key. The controller catch blocks return
   `ErrorMessages.UnexpectedErrorMessage`. Check that each one really does.
@@ -172,10 +178,22 @@ taken over.
 
 **Requests into the app**
 
-- Every endpoint and the SignalR hub (`/hubs/price`) is open by design for Phase 1 (D-20). Do not
-  flag that. Do flag an open endpoint that can spend quota, call `IOllamaClient`, write to the
-  database, or return more than the Phase 1 data. Each of those breaks an invariant in the root
-  `CLAUDE.md`.
+- Sign-in (D-31, `src/Aurum.App.Infrastructure.Auth/CLAUDE.md`). Every endpoint and the SignalR hub
+  require a session token, except sign-in, register (open only while `users` is empty), `/health*`
+  and the OpenAPI document. Flag:
+  - any `[AllowAnonymous]` or `.AllowAnonymous()` not in `EndpointAuthorizationTests`' list;
+  - a controller that takes a user id, role or session from the body or query string instead of the
+    claims;
+  - an Admin-only action without `[Authorize(Policy = AuthConstants.AdminPolicy)]`;
+  - a command that ends sessions without loading its user `FOR UPDATE` first, or register and
+    set-status without the advisory lock taken before the row;
+  - a sign-in reply, message or timing that tells an unknown name from a wrong password, a locked
+    account or a deactivated one.
+
+  Known and accepted, so don't flag them: no rate limit by IP address, so five wrong passwords lock
+  any account; no refresh tokens or multi-factor sign-in; an open WebSocket outlives its session.
+- Do flag an endpoint that can spend quota or call `IOllamaClient` from a web request, even when it
+  requires sign-in. Each of those breaks an invariant in the root `CLAUDE.md`.
 - Paging and query values. A client must not be able to ask for an unlimited page size, a huge date
   range, or a cursor that makes the database scan every row. Check the validators set upper limits.
 - Hub methods a client can call. Check what a client can send, for example a group name, and

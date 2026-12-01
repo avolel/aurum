@@ -60,6 +60,7 @@ When you add a decision, add a line for it here too.
 - [D-28 — The Fed's rate decisions are a hand-kept list in the release calendar](#d-28--the-feds-rate-decisions-are-a-hand-kept-list-in-the-release-calendar)
 - [D-29 — News comes from three RSS feeds, is filtered before it's saved, and is read every 15 minutes](#d-29--news-comes-from-three-rss-feeds-is-filtered-before-its-saved-and-is-read-every-15-minutes)
 - [D-30 — The Ollama client is its own project, sends one request at a time, and accepts only answers of a fixed shape](#d-30--the-ollama-client-is-its-own-project-sends-one-request-at-a-time-and-accepts-only-answers-of-a-fixed-shape)
+- [D-31 — Sign-in uses a random token checked in Redis, and every endpoint needs it unless marked open](#d-31--sign-in-uses-a-random-token-checked-in-redis-and-every-endpoint-needs-it-unless-marked-open)
 
 ## The machine these decisions were made on
 
@@ -199,8 +200,8 @@ Two things that follow from it:
 ## D-5 — How the code is divided up
 
 **REPLACED (2026-09-26). Originally: one project, `Aurum.Api`, with a folder per feature area, and
-each area setting up its own services through one `Add<Module>Module` method. Now: seven projects
-(five until D-24, six until D-30) following the layer table in `docs/best-practices-api.md`, with
+each area setting up its own services through one `Add<Module>Module` method. Now: eight projects
+(five until D-24, six until D-30, seven until D-31) following the layer table in `docs/best-practices-api.md`, with
 every service set up in `src/Aurum.Api/Program.cs`.**
 
 The original reasoning still stands on its own terms, and I've kept it here rather than deleting it.
@@ -236,7 +237,7 @@ broken that project's own "never makes web calls" rule on day one.
 outside program, and holds a background job. D-30 explains why it is a project of its own and not a
 folder in the pricing project.
 
-`Aurum.Api` can see all six other projects, not just the ones the table allows. That's because it's
+`Aurum.Api` can see all seven other projects, not just the ones the table allows. That's because it's
 where everything gets connected together, and it has to be able to name everything it connects. The
 table's rule still applies to the code in `Controllers/`. The thing it actually forbids is a
 controller going around MediatR to reach database or pricing code directly.
@@ -1787,7 +1788,8 @@ sleeps for 250 milliseconds.
 **Known limits.**
 
 - **Anyone can connect.** Logins are out of scope for Phase 1, so `/hubs/price` is open. Item 8's
-  endpoints will be too.
+  endpoints will be too. **Changed by D-31:** the hub now needs a sign-in. A browser sends its token
+  in the address, as `?access_token=`.
 - **No CORS policy.** CORS is the browser rule that blocks a web page from calling a server at another
   address unless the server allows it. The dashboard is a later batch of work and will need one then.
 - **Events are not sent over SignalR.** The todo asks for the price and moves only. Apps will read
@@ -1825,7 +1827,8 @@ a method, not what the app receives.
 - `Aurum.App.Application` refers to `Aurum.App.Infrastructure.Pricing`, so the query handlers can read
   the price cache, the circuit breakers, the request counter and the source settings.
 - `PriceHub` keeps reading the cache and the move engine directly, not through MediatR.
-- The endpoints are open in Phase 1. They have no `[Authorize]`.
+- The endpoints are open in Phase 1. They have no `[Authorize]`. **Changed by D-31:** they now
+  carry `[Authorize]`, and a caller without a sign-in gets 401.
 - Routes start with `/api/v1`, not the `/v1` the Phase 1 todo used.
 - The `price_sources.IsEnabled` column is deleted. The sources endpoint reads "switched on" from
   settings.
@@ -1868,7 +1871,7 @@ price to give.
 
 **Why the endpoints are open.** No login method is registered in Phase 1. `[Authorize]` would turn
 every call away. D-19 already left the hub open for the same reason. The attribute goes on when
-logins arrive.
+logins arrive. It went on with D-31.
 
 **Why `/api/v1`.** CLAUDE.md's controller rule fixes the `api/v1/{feature}` prefix. The todo was
 written before that rule.
@@ -2823,3 +2826,112 @@ Turned down:
 - **Exactly one prompt file per name.** It is simpler, but changing a prompt would mean deleting the
   old one.
 - **Stopping the app when a model is missing.** Explained above.
+
+## D-31 — Sign-in uses a random token checked in Redis, and every endpoint needs it unless marked open
+
+**DECIDED:**
+
+- **Accounts live in a new `users` table.** Each has a name, a password hash, a role (`Admin` or
+  `User`) and a status (`Active`, `Locked` or `Deactivated`). Two names that differ only in case are
+  one account. Users are never deleted. Deactivating one is final.
+- **Passwords are hashed with ASP.NET's own `PasswordHasher`.** It is a deliberately slow hash with a
+  random salt per password, so two users with one password don't share a hash. It ships with
+  ASP.NET, so no new package was needed. New passwords must be 12 to 128 characters.
+- **Signing in returns a token: 32 random bytes, written as text.** The client sends it on every
+  request as `Authorization: Bearer <token>`. The token means nothing by itself. The server looks it
+  up.
+- **Sessions are kept in Redis**, a small in-memory database that runs as its own compose service.
+  Redis stores the token's SHA-256 fingerprint (a one-way hash), never the token. The entry holds the
+  user's id and role, and it ends after 8 hours with no request. Every request restarts those 8
+  hours. A second Redis entry per user lists that user's sessions, so all of them can be ended at
+  once.
+- **Checking a request reads Redis only.** Postgres isn't asked. That works because of one rule: **a
+  session exists only for an Active user.** Locking, deactivating, an Admin setting a password, and
+  the automatic lock all end every session the user has. Changing your own password ends all your
+  other sessions and keeps the one you used.
+- **Every endpoint needs a sign-in unless it is marked open on purpose.** This is ASP.NET's
+  "fallback policy": it applies to every endpoint that says nothing about sign-in. Only four things
+  are open: signing in, registering, the two health checks, and the OpenAPI document in Development.
+  A test lists them and fails when another one appears. The price, events and macro endpoints and the
+  price hub now need a sign-in, which changes D-19 and D-20.
+- **The hub can take the token in its address**, as `?access_token=`, because a browser can't add a
+  header to a WebSocket. The app accepts it there on `/hubs/*` addresses only.
+- **The first account registers itself and becomes an Admin.** After that only an Admin can create
+  accounts, and can make another Admin.
+- **Five wrong passwords in a row lock the account and end its sessions.** An Admin's automatic lock
+  ends after 15 minutes. A normal user stays locked until an Admin unlocks them. A lock set by hand
+  never ends by itself.
+- **Signing in never says why it was refused.** An unknown name, a wrong password, a locked account
+  and a deactivated one all get the same 401 and the same message. For an unknown name the app still
+  hashes the password, and it checks the password before the status, so the time taken doesn't tell
+  them apart either.
+- **The status endpoint won't lock or deactivate the only active Admin.**
+- **A new project, `Aurum.App.Infrastructure.Auth`**, holds the password hashing and the Redis
+  session store. Redis is an outside system, like Ollama (D-30). In `Aurum.App.Infrastructure.Data`
+  it would sit beside the database code it has nothing to do with. In `Aurum.Api` it would put
+  infrastructure into the place that only wires things up. The Application layer uses it directly,
+  as it uses Pricing (D-20).
+
+**Why a random token and not a signed one.** The usual alternative is a JWT (JSON Web Token), a token
+that carries the user's details and a signature, so the server can check it without looking anything
+up. Its weakness is ending it early. A JWT stays good until it expires, so signing out or locking an
+account does nothing until then, unless the server keeps a list of cancelled tokens. That list would
+be one lookup per request again, the thing a JWT was meant to avoid, plus a signing key to guard and
+rotate. A random token checked in Redis costs the same one lookup, and signing out or locking takes
+effect on the very next request.
+
+**Why the locks.** Each of these was a real gap, found while building:
+
+- **A sign-in could leave a session behind for a locked user.** Every command runs inside a database
+  transaction, and its changes are saved only after the handler returns. So "lock the user, then end
+  their sessions" ends the sessions before the lock is saved. A sign-in running at the same moment
+  could still read the user as Active and create a new session in between. The fix is a row lock
+  (`SELECT … FOR UPDATE`). Sign-in and every command that ends sessions lock the user's row first.
+  The second to arrive waits for the first to finish. Either the sign-in finishes first and the lock
+  ends its session, or the sign-in waits and then reads Locked. The plan's fix was to read the status
+  again after creating the session. It doesn't work: the lock isn't saved yet at that point, so the
+  second read still says Active.
+- **Two people registering on an empty table could both become an Admin**, because each sees the
+  table empty. **Two Admins locking each other at once could each see the other as the second
+  Admin**, and leave none. Both are "check, then write" steps. Register and the status change take
+  a Postgres advisory lock first: a named lock that only one transaction holds at a time, released
+  when it ends. They then run one at a time. The plan suggested a stricter transaction setting
+  (serializable). That would have meant changing the transaction step for one command, and turning
+  its "try again" errors into replies.
+
+**Keeping tokens and passwords out of the logs.** The raw token exists in two places only: the
+sign-in reply and the code that checks each request. Everything else holds its fingerprint. The log
+stores a request's path without its query string, which is what keeps the hub's `?access_token=` out
+of the database. No error message repeats what was typed. Commands that hold a password hide it from
+`ToString()`, because C# records print every property. A test runs a whole session and searches
+every column of every log row for the token and the passwords. It was checked against two
+deliberate leaks, logging the query string and removing a `ToString()` override, and failed both
+times. The console is not covered: Serilog's `Microsoft.AspNetCore`
+setting must stay at Warning or above, because at Information it prints request addresses, hub
+tokens included.
+
+**Known limits.**
+
+- **Anyone can lock an account, and sign its owner out, by sending five wrong passwords.** Nothing
+  limits attempts by IP address. I accept that for a build only I use.
+- **The automatic lock can leave no active Admin.** Only the status endpoint checks for the last
+  Admin. An only Admin who is locked automatically is back in after 15 minutes.
+- **A Redis restart signs everyone out.** Redis has no saved copy on disk. For one user that is a
+  second sign-in, not a problem.
+- **If Redis is down, every request that carries a token gets a 500**, and so does a sign-in.
+- **An open WebSocket stays open after its session ends.** The token is checked when the connection
+  opens.
+- Wrong current passwords on "change my password" aren't counted toward a lock.
+- Not built: refresh tokens, multi-factor sign-in, email and password reset by email, and tenants.
+
+Turned down:
+
+- **A JWT.** Explained above.
+- **ASP.NET Identity**, Microsoft's full account system. It brings its own tables, cookies and many
+  features this app doesn't use, for one user. The password hasher from it is used on its own.
+- **Keeping the price endpoints and the hub open.** D-19 and D-20 left them open only because there
+  was no way to sign in yet.
+- **Reading the status again after creating the session.** Explained above.
+- **A serializable transaction for register.** Explained above.
+- **Taking user ids, roles or sessions from the request body.** The client could write anyone's.
+  They come from what the server attached to the request after checking the token.

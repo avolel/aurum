@@ -1,14 +1,21 @@
 # Tests
 
-Tests run against a **real Postgres** via Testcontainers, not an in-memory or SQLite provider —
-hypertables and vector columns behave differently enough that a mock would validate nothing. One
-container per collection (`PostgresCollection`), migrated once; tests share the database and clean up
-their own rows in `InitializeAsync`.
+Tests run against a **real Postgres and a real Redis** via Testcontainers, not an in-memory or SQLite
+provider — hypertables and vector columns behave differently enough that a mock would validate
+nothing. One of each per collection (`PostgresCollection` carries both `PostgresFixture` and
+`RedisFixture`), migrated once; tests share the database and clean up their own rows in
+`InitializeAsync`. Tests that use Redis connect with `allowAdmin=true` and `FLUSHDB` first.
 
-`InternalsVisibleTo` is set on `Infrastructure.Data`, `Infrastructure.Pricing`, `Infrastructure.AI` and `Aurum.Api` so
-tests reach internal seams — `PostgresQuotaGovernor.ResolvePeriod`, `SourceCircuit`,
-`SourceCircuitStore`'s constructor and `For()` (the class itself is public), `FailoverPriceFeed`,
-`Program.AddPriceSource<T>` — without widening any public surface.
+`InternalsVisibleTo` is set on `Infrastructure.Data`, `Infrastructure.Pricing`, `Infrastructure.AI`,
+`Infrastructure.Auth` and `Aurum.Api` so tests reach internal seams — `PostgresQuotaGovernor.ResolvePeriod`,
+`SourceCircuit`, `SourceCircuitStore`'s constructor and `For()` (the class itself is public),
+`FailoverPriceFeed`, `Program.AddPriceSource<T>`, `Program.AddSessionAuthentication`,
+`RedisSessionStore`, `PasswordService` — without widening any public surface.
+
+**Every endpoint but sign-in, register, health and the OpenAPI document requires sign-in (D-31).** A
+test of a protected endpoint through `AurumApiFactory` uses `CreateSignedInClientAsync()`, which puts a
+session straight into the store (the handler reads only Redis, so no `users` row is needed). A test
+about signing in goes through `POST /api/v1/sessions` instead.
 
 Several tests pin a decision rather than find a bug — `Transport_failure_still_spends_the_lease` is
 the executable form of "no refunds". Deleting one because it "tests nothing" removes the guard.
@@ -114,6 +121,31 @@ them from `PostgresFixture.RecentMinute`, real time cut to the whole minute.
   `AurumApiFactoryTests.A_non_positive_news_interval_stops_the_app` builds on it with
   `WithWebHostBuilder` and a bad `News:Polling:Interval`, and expects `OptionsValidationException`
   from `factory.Services`.
+- **`Modules/Auth/`** (D-31):
+  - **`EndpointAuthorizationTests`** lists every endpoint marked open in the real `Program.cs` and
+    compares it with a fixed list (sign-in, register, `/health`, `/health/ready`, the OpenAPI
+    document). **A new `[AllowAnonymous]` fails it**; add to the list only on purpose. It also checks
+    every protected route, hub negotiate included, returns 401 without a token.
+  - **`TokenNeverLoggedTests`** registers, fails a sign-in, fails validation, signs in, calls a
+    protected GET, connects to the hub with `?access_token=`, changes the password, signs out, then
+    tries the hub again with the ended token. It stops the host (the log drain writes what is queued)
+    and searches every `app_logs` row as text (`app_logs::text`) for the token and all four passwords.
+    **The last hub attempt is what makes it bite on the URL**: a good hub connection writes no log
+    row, so without a refused one, logging the query string would go unnoticed (mutation-checked). It
+    also fails if a password-holding command loses its `ToString()` override and something logs the
+    request (mutation-checked).
+  - **`SessionAuthenticationHandlerTests`** drives `Program.AddSessionAuthentication` in an in-test
+    app over the collection's Redis, with probe endpoints. No Program.cs.
+  - **`AuthEndpointsTests`**: the sign-in round trip through Program.cs. Each deletes every `users` row
+    first (register is open only on an empty table).
+  - **`RedisSessionStoreTests`** checks key expiry with real Redis time and a one-minute margin; the
+    `FakeTimeProvider` only feeds `ExpiresAt`.
+- **`UserRepositoryTests`** has three "the other writer waits" tests (`FOR UPDATE` by id and by name,
+  and the advisory lock). Each holds a transaction open, starts the second writer, checks it hasn't
+  finished after 500 ms, commits, then waits for it. All three were mutation-checked.
+- **Handler tests for the session and user commands** use the real `PasswordService` with one hash
+  shared per class (hashing is deliberately slow), and mock `IUserRepository`, `ISessionStore` and
+  `IUnitOfWork`. The order tests (`..._TakesTheAdministrationLock...`) record calls in a list.
 - **`FakeOllamaClient`** answers what a test sets up, per job: `Answer(job, value)` or
   `Fail(job, exception)`, kept until replaced, and `Embed(text, vector)` per exact text. **A call with
   nothing set up throws**, naming the job or text, rather than inventing an answer. `ChatAsync` and

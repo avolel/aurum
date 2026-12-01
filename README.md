@@ -45,6 +45,11 @@ Nothing uses the client yet: item 6 will. I checked it by hand against the real 
 2026-11-25: the models load and stay loaded, a missing model is reported without stopping the app,
 and a real answer fits its shape (D-30).
 
+The app now needs a sign-in for everything (D-31). Every web address and the live price connection
+refuse a request that has no valid token. The only exceptions are signing in, creating the first
+account, and the two health checks. Sessions are kept in Redis, a small in-memory store that runs as
+its own container. See "Signing in" below.
+
 Aurum is a personal project, used by me alone. If I ever run it in production, the explanations will
 come from a paid cloud AI service instead of the local model, most likely Anthropic's Claude (D-6). The app screens for both phases come later, as one batch.
 
@@ -75,6 +80,7 @@ The numbers in brackets, like (D-7), point to entries in the decision log,
 - [How much the price moved, and which moves are saved (items 5 and 6, done)](#how-much-the-price-moved-and-which-moves-are-saved-items-5-and-6-done)
 - [Live prices sent to connected apps (item 7, done)](#live-prices-sent-to-connected-apps-item-7-done)
 - [Reading prices over the web (item 8, done)](#reading-prices-over-the-web-item-8-done)
+- [Signing in (D-31)](#signing-in-d-31)
 - [Gold news for the explanations (Phase 2 item 2, built)](#gold-news-for-the-explanations-phase-2-item-2-built)
 - [Decisions that were made without testing](#decisions-that-were-made-without-testing)
 - [Where things are](#where-things-are)
@@ -235,15 +241,17 @@ What a message looks like with two prices 15 minutes apart (other fields left ou
   "windows": { "1m": null, "5m": null, "15m": { "deltaPercent": 0.25 }, "1h": null, "4h": null, "1d": null } }
 ```
 
-**Anyone can connect, and only one copy of the API can serve it.** Logins are out of scope for
-Phase 1. The list of who is listening lives in the API's memory, which fits the rule below about
-running one copy.
+**Only a signed-in app can connect.** A browser can't add a header to this kind of connection, so the
+app puts its token in the address instead: `/hubs/price?access_token=<token>`. See "Signing in" below.
+
+**Only one copy of the API can serve it.** The list of who is listening lives in the API's memory,
+which fits the rule below about running one copy.
 
 ## Reading prices over the web (item 8, done)
 
 Four ordinary web addresses read what the app already holds (D-20). **None of them asks a price
-service for anything.** Every request to a service uses up part of a monthly allowance, and anyone
-can reload these pages as often as they like.
+service for anything.** Every request to a service uses up part of a monthly allowance, and an app
+can reload these pages as often as it likes.
 
 | Address | What it returns |
 |---|---|
@@ -268,9 +276,104 @@ Phase 2 adds one more, for economic figures. Like the four above, it never calls
 - **"Remaining" is 0 once a service has turned the app away**, whatever the count says (see "Why the
   request counter matters" below).
 - **`symbol` can be left out**, and then means gold (`XAUUSD`). It can be typed in any case.
-- **Anyone can call them.** Logins are out of scope for Phase 1.
+- **Every one of them needs a sign-in.** Without a valid token the answer is 401 ("not signed in").
+  See "Signing in" below.
 - **Dates must be full timestamps**, such as `2026-10-15T00:00:00Z`. A value like `from=yesterday`
   is refused with the web framework's own error format, not the shape above.
+
+## Signing in (D-31)
+
+**Everything needs a sign-in unless it is marked open on purpose.** The app sets this as its
+default rule, so a new web address is closed too until someone opens it. Only these are open:
+
+- `POST /api/v1/sessions`, to sign in.
+- `POST /api/v1/users`, to create an account, but only while there are no accounts at all.
+- `/health` and `/health/ready`.
+- In Development only: `/openapi/v1.json`, the machine-readable list of web addresses, and Swagger UI
+  at `/swagger`, a web page for trying them out.
+
+### The first run
+
+After `docker compose up --build`, create the first account, sign in, and use the token:
+
+```bash
+curl -s -X POST localhost:8080/api/v1/users -H 'Content-Type: application/json' \
+     -d '{"userName":"admin","password":"choose-a-long-password"}'
+TOKEN=$(curl -s -X POST localhost:8080/api/v1/sessions -H 'Content-Type: application/json' \
+     -d '{"userName":"admin","password":"choose-a-long-password"}' | jq -r .data.token)
+curl -s localhost:8080/api/v1/price/live -H "Authorization: Bearer $TOKEN"
+```
+
+The first account is always an Admin, whatever role the request asks for. After that, only an
+Admin can create accounts.
+
+In Swagger UI, press **Authorize** and paste the token. Swagger then sends it with every request.
+
+### How a session works
+
+- **Signing in answers 201 with a `token` and its `expiresAt` time.** Send the token on every
+  request as `Authorization: Bearer <token>`.
+- **The live price connection also takes the token as `?access_token=<token>`.** Only addresses
+  under `/hubs/` accept it this way. A web address is easy to leak, because it ends up in browser
+  history and in the logs of anything in between, so every other address takes the header only.
+- **The token is 32 random bytes**, written in base64url (letters, digits, `-` and `_`). Redis keeps
+  only its SHA-256 hash, a one-way fingerprint of it, so a copy of Redis's contents holds no token
+  anyone could use. The key is `aurum:session:{hash}` and holds the user's id and role. A second
+  key, `aurum:user-sessions:{userId}`, lists all of one user's sessions, so they can all be ended at
+  once.
+- **A session ends after 8 hours with no request.** Every request starts the 8 hours again.
+  Checking a token costs one Redis read; the database isn't touched.
+- **Every failed sign-in gets the same 401 and the same message**: unknown name, wrong password,
+  locked account or deactivated account. For an unknown name the app still hashes the password, so
+  the reply doesn't come back faster and give away that the name doesn't exist.
+- **`DELETE /api/v1/sessions/current` signs out this session only.** Other sessions of the same user
+  keep working.
+- **Redis keeps nothing on disk, so restarting Redis signs everyone out.** For an app with one user,
+  that is fine.
+
+### Accounts
+
+| Address | Who may call it | What it does |
+|---|---|---|
+| `POST /api/v1/users` with `{userName, password, role?}` | anyone while there are no accounts; then an Admin | Creates an account. The first is always an Admin. An Admin can create another Admin with `role: "Admin"`. 401 if not signed in, 403 if signed in but not an Admin, 409 if the name is taken. |
+| `GET /api/v1/users/me` | any signed-in user | Returns the signed-in user. |
+| `PUT /api/v1/users/me/password` with `{currentPassword, newPassword}` | any signed-in user | Changes your own password. Your other sessions end; this one stays. 400 if the current password is wrong. |
+| `PUT /api/v1/users/{id}/password` with `{newPassword}` | an Admin | Sets a user's password and ends all of that user's sessions. |
+| `PUT /api/v1/users/{id}/status` with `{status}` | an Admin | `Active` unlocks and clears the failure count. `Locked` locks with no end time. `Deactivated` is final. Anything but `Active` ends all the user's sessions. 409 for locking or deactivating the only active Admin, and for any change to a deactivated user. |
+
+- **Accounts live in the `users` table** (migration `AddUsers`). A user is either `Admin` or `User`,
+  and is `Active`, `Locked` or `Deactivated`. Users are never deleted, only deactivated.
+- **Names that differ only in case are the same account.** `Admin` and `admin` can't both exist.
+- **A new password must be 12 to 128 characters.**
+- **Passwords are stored with ASP.NET's `PasswordHasher`**, which uses PBKDF2: a hash that is slow
+  on purpose, so guessing is expensive, and salted, so two equal passwords hash differently.
+- **Five failed sign-ins in a row lock the account and end all its sessions.** An Admin's automatic
+  lock lifts after 15 minutes. A normal user stays locked until an Admin unlocks them. A lock an
+  Admin sets by hand never lifts by itself.
+- **Known weakness: anyone can lock an account, and sign its owner out, with five wrong
+  passwords.** The app doesn't limit how many attempts one address can make.
+
+### What keeps it safe
+
+- **Only an Active user can hold a session.** Locking, deactivating and changing a password all end
+  sessions in Redis. To stop a sign-in at the same moment from leaving a session behind, each of
+  these changes locks the user's database row until it is saved (`SELECT … FOR UPDATE`). Creating
+  an account and changing a status also take a named database lock that lasts until the change is
+  saved (a Postgres advisory lock). Without it, two accounts created at once could both become the
+  first Admin, and two Admins could lock each other out.
+- **Tokens and passwords never reach the logs.** `app_logs.RequestPath` holds the path without the
+  part after `?`, so a hub token is left out. Error messages about bad input never repeat the value.
+  Log rows never carry a password or a token, and a sign-in row doesn't carry the user name either,
+  because people sometimes type a password into the name box.
+- **An unknown token writes a `SecurityLog` warning, `InvalidSession`**, with nothing that
+  identifies the token. An automatic lock writes `AccountAutoLocked`.
+- **`app_logs.UserId` is now filled in** for every signed-in request.
+- **Keep Serilog's `Microsoft.AspNetCore` setting at `Warning`** in `appsettings.json`. At
+  `Information`, the console log prints every request's full address, hub tokens included.
+
+Not handled: limiting sign-in attempts per address, refresh tokens (a second token that gets a new
+session without the password), a second sign-in step such as a phone code, password reset by email,
+and tenants (separate groups of users sharing one app).
 
 ## Gold news for the explanations (Phase 2 item 2, built)
 
@@ -312,16 +415,17 @@ and leaves the phone version until Phase 4, when there is a real phone to test o
 give misleading speed numbers. Each entry says this in its status line, so read that before treating
 one as a measured result.
 
-The decision log has **D-1 to D-30** so far. `ops/phase-2-todo.md` lists the next work in an order
+The decision log has **D-1 to D-31** so far. `ops/phase-2-todo.md` lists the next work in an order
 where each item can be checked when it is finished. Its first item closed D-6. Item 1, the economic
 figures, added D-22, D-23 and D-26 to D-28. Item 2, the news feed, added D-29, and item 3, the
-Ollama client, added D-30. A decision number is only given out when the decision is actually made,
-so the next one will be D-31.
+Ollama client, added D-30. Sign-in, which is not on that list, added D-31. A decision number is only
+given out when the decision is actually made, so the next one will be D-32.
 
 ## Where things are
 
 ```
-docker-compose.yml                 starts the database, Ollama (a local AI model) and the API
+docker-compose.yml                 starts the database, Redis (where sessions are kept), Ollama
+                                   (a local AI model) and the API
 ops/bench/                         measurements run by hand: the AI model's speed (D-6), and how
                                    late FRED and BLS post a figure (D-22, D-23)
 ops/db/init/                       one-time database setup, runs only on an empty database
@@ -350,23 +454,31 @@ src/Aurum.App.Infrastructure.Pricing/
 src/Aurum.App.Infrastructure.AI/
   Ollama/                          talks to the local AI model one request at a time, checks each
                                    answer's shape, loads the prompts, and checks the models at startup
+src/Aurum.App.Infrastructure.Auth/
+  Passwords/                       hashes and checks passwords
+  Sessions/                        creates, checks and ends sessions in Redis
 src/Aurum.App.Application/         the rules for handling requests
   Prices/                          the four price endpoints' queries, input checks and answers
   Macro/                           the economic-figures endpoint's query, input check and answer
+  Sessions/                        sign-in and sign-out, with their input checks
+  Users/                           creating accounts, passwords, locking and unlocking
 src/Aurum.Api/                     the web API; Program.cs sets everything up
+  Auth/                            reads the token from each request and checks it in Redis
   Controllers/                     the web addresses; each one passes the request on and wraps the answer
   Hubs/                            the live connection apps subscribe to, and its messages
 src/Aurum.Api.Tests/               tests, run against a real database
 app/                               the start of the mobile app; nothing much in it yet
 ```
 
-The code is split into seven projects, based on the layout in `docs/best-practices-api.md`, with
-three differences recorded in D-5:
+The code is split into eight projects, based on the layout in `docs/best-practices-api.md`, with
+these differences (D-5 records the first three):
 
 - The code that talks to outside services (prices, economic figures and news) and runs the timers
   has its own project, `Infrastructure.Pricing`, because it doesn't fit the database project.
 - The code that talks to the AI model has a project of its own too, `Infrastructure.AI`, so a cloud
   AI service could later sit beside it (D-30).
+- The password and session code has its own project, `Infrastructure.Auth`. It uses only the
+  database project and the shared pieces (D-31).
 - `Aurum.Api` can see every other project, because it is the one place where everything gets
   connected together.
 
@@ -389,6 +501,9 @@ docker exec aurum-ollama ollama pull nomic-embed-text
 docker compose up --build
 ```
 
+Then create the first account and sign in, as shown under "Signing in" above. Until then every
+price address answers 401.
+
 The two volumes hold the database and the downloaded AI models. `docker-compose.yml` marks them
 `external`, which means Compose uses them but never creates or deletes them. Without the two
 `docker volume create` lines on a fresh machine, `docker compose up` refuses to start and names the
@@ -397,10 +512,15 @@ missing volume.
 The API starts without the models, but its startup check writes an
 `OllamaModelMissing` row to `app_logs` naming the model to download, and nothing can be explained.
 When both are there, it writes `OllamaModelsLoaded` instead. The API waits for Ollama to answer
-before it starts, so if Ollama never starts, neither does the API.
+before it starts, so if Ollama never starts, neither does the API. It also waits for the database
+and Redis to answer.
 
-On startup the API brings the database up to date by itself. `/health` tells you the API is running.
-`/health/ready` also checks it can reach the database.
+Redis has no volume. Its port, 6379, is open only to this machine. The API finds it through the
+`Redis__ConnectionString` setting, which Compose sets to `redis:6379` when `.env` leaves it out. If
+the setting is blank, the API refuses to start.
+
+On startup the API brings the database up to date by itself. `/health` only tells you the API is
+running. `/health/ready` also checks it can reach the database and Redis. Neither needs a sign-in.
 
 **Every API key is required.** The settings file ships each key blank on purpose. A missing key stops
 the app at startup. Without that, the app would start fine and then be turned away by the service
@@ -413,7 +533,7 @@ need no key, so there's nothing to add to `.env` for them.
 
 **A setting in `.env` only reaches the API if `docker-compose.yml` lists it.** Compose passes on
 the variables named under the `api` service and nothing else, and it gives no warning about the
-rest. The list covers the database connection, the Ollama address and the three AI model names, whether the API runs as
+rest. The list covers the database connection, the Redis connection, the Ollama address and the three AI model names, whether the API runs as
 Development or Production (`ASPNETCORE_ENVIRONMENT`, Production when `.env` leaves it out), the three price-service keys, the FRED and BLS keys, switching each price service on or off
 (`PriceSources__ApiNinjas__Enabled=false`), GoldAPI's monthly limit, the check interval and the
 number of tries. Anything else is changed in `src/Aurum.Api/appsettings.json`, or by adding a line
@@ -427,7 +547,7 @@ Raise the check interval at the same time, for example:
 PriceSources__ApiNinjas__Enabled=false PricePolling__PollInterval=1.00:00:00 docker compose up
 ```
 
-`/api/v1/price/live` should then show `isFallback: true`.
+`/api/v1/price/live`, called with your token, should then show `isFallback: true`.
 
 **`docker compose down -v` keeps the database and the AI models**, because both volumes are
 `external`. To start from an empty database, stop the stack and recreate that volume by hand:
@@ -436,6 +556,9 @@ PriceSources__ApiNinjas__Enabled=false PricePolling__PollInterval=1.00:00:00 doc
 docker compose down
 docker volume rm aurum_aurum-postgres-data && docker volume create aurum_aurum-postgres-data
 ```
+
+An empty database has no accounts, so the next start lets anyone create a new first Admin again.
+Create it straight away.
 
 The models' volume (about 10 GB) is only removed the same way, on purpose.
 
@@ -451,11 +574,13 @@ You need permission to use Docker. If `docker ps` says "permission denied", run
 dotnet test
 ```
 
-There are 413 test methods (counted on 2026-11-25 by searching for `[Fact]` and `[Theory]`). The 36
-`[Theory]` methods run once per `[InlineData]` line, so more test cases run than that: 501 on
-2026-11-25. Most of them start a
-real copy of the database in Docker rather than a fake one, because the special table types the app uses behave differently from a plain database and a fake would
-prove nothing. One database is started per group of tests, and each test cleans up after itself.
+There are 565 test methods (counted on 2026-11-30 by searching for `[Fact]` and `[Theory]`). The 53
+`[Theory]` methods run once per `[InlineData]` line, so more test cases run than that: 685
+in a full run on 2026-11-30. Most tests start a real copy of the
+database in Docker rather than a fake one. The special table types the app uses behave differently
+from a plain database, so a fake would prove nothing. Tests that start the whole API also start a
+real Redis in Docker. One database and one Redis are started per group of tests, and each test
+cleans up after itself.
 
 Tests worth knowing about:
 
@@ -479,7 +604,14 @@ Tests worth knowing about:
 - **`PriceHubTests`** starts a small copy of the web server in memory and connects a real SignalR
   client to it. It needs no database and no Docker, and finishes in under a second. It reads each
   message as raw JSON, so it checks what an app actually receives, including the `null` windows
-  (D-19).
+  (D-19). These tests are about the messages, so they open the live connection without a sign-in.
+  Signing in to it is tested through the real `Program.cs`.
+- **`TokenNeverLoggedTests`** signs in, calls a protected address, connects to the live price
+  connection with `?access_token=`, sends a wrong password and signs out. Then it checks that no
+  `app_logs` row contains the token or either password (D-31).
+- **`SessionAuthenticationHandlerTests`** checks how each request's token is read: no token, a good
+  one, an unknown or ended one, `?access_token=` on `/hubs/` and anywhere else, and Admin-only
+  addresses.
 - **`DeltaEngineReplayTests`** feeds seven hours of made-up prices through the price-move feature and
   checks the exact list of events that comes out. The prices are written by hand in
   `DeltaEngineReplay.csv`, as stretches with a note on each saying what it's for: a sharp jump that
@@ -487,7 +619,7 @@ Tests worth knowing about:
   a switch between services that must not look like a move. A small amount of noise is added from a
   fixed seed, so the prices are the same every run. It needs no Docker (D-21).
 - **`AurumApiFactory`** starts the whole API from `Program.cs` inside a test, against the test
-  database. It removes all three timers (prices, economic figures and news) and swaps the three price
+  database and the test Redis. It removes all three timers (prices, economic figures and news) and swaps the three price
   services for stand-ins that never make a web request. A test that used it could otherwise spend real requests from a 100-request
   month (D-21). It also removes the AI startup check and swaps the AI client for `FakeOllamaClient`,
   which answers whatever the test sets up, so no test reaches the real model (D-30).

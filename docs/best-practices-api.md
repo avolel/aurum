@@ -30,8 +30,8 @@ breaking a rule below usually won't compile.
 
 | Layer | Project | What it does | Uses | Never does |
 |-------|---------|--------------|------|------------|
-| **Web** | `Aurum.Api` | Receives web requests, checks logins, wraps answers in `ApiResponse<T>`, hands work to MediatR | Application, Logging, SharedKernel | Business rules, database access, calls to outside web services |
-| **Application** | `Aurum.App.Application` | Commands, queries, handlers, validators, turning entities into DTOs | Infrastructure.Data, Infrastructure.Pricing, Logging, SharedKernel | Anything to do with web requests or controllers |
+| **Web** | `Aurum.Api` | Receives web requests, checks the sign-in token, wraps answers in `ApiResponse<T>`, hands work to MediatR | Application, Logging, SharedKernel | Business rules, database access, calls to outside web services |
+| **Application** | `Aurum.App.Application` | Commands, queries, handlers, validators, turning entities into DTOs | Infrastructure.Data, Infrastructure.Pricing, Infrastructure.Auth, Logging, SharedKernel | Anything to do with web requests or controllers |
 | **Logging** | `Aurum.App.Logging` | The app's own log: `IAppLogService<T>` puts rows in a queue, and a background service saves them to `app_logs` | Infrastructure.Data, SharedKernel | Anything to do with web requests (`Aurum.Api` supplies the request details), business rules |
 | **Database** | `Aurum.App.Infrastructure.Data` | Database queries, repositories, the database context (`AurumDbContext`) | SharedKernel | DTOs, business rules, turning entities into DTOs |
 | **Shared** | `Aurum.App.SharedKernel` | Small types every layer uses (`ApiResponse<T>`, `CursorPage<T>`) | Nothing | Anything specific to one feature |
@@ -45,7 +45,11 @@ Three differences in this repository, explained in D-5 of `ops/decisions/decisio
 - There's another, `Aurum.App.Infrastructure.AI`, for the client that talks to the local AI model
   through Ollama, and the check that runs at startup. It uses Logging and SharedKernel only, and
   nothing but `Aurum.Api` uses it yet (D-30).
-- `Aurum.Api` actually uses all six other projects, because `Program.cs` is where everything is set
+- There's a third, `Aurum.App.Infrastructure.Auth`, for password hashing and the sign-in sessions
+  kept in Redis (an in-memory database that runs as its own service). It uses Data, for the `User`
+  type, and SharedKernel. The Application layer uses it, because the sign-in and user handlers call
+  it directly, as the price handlers call Pricing (D-31).
+- `Aurum.Api` actually uses all seven other projects, because `Program.cs` is where everything is set
   up and it has to name everything. The "Uses" rule above still applies to the code in
   `Controllers/`: a controller must never go around MediatR to reach database or pricing code.
 
@@ -188,8 +192,17 @@ Request → Controller → IMediator.Send() → Behaviors → Handler → Reposi
 ### What every controller has
 
 - These four attributes: `[ApiController]`, `[Authorize]`, `[Route("api/v1/{feature}")]`,
-  `[Produces("application/json")]`. The two controllers built so far leave out `[Authorize]`. Phase 1
-  sets up no way to log in, so `[Authorize]` would refuse every call (D-20).
+  `[Produces("application/json")]`. `[Authorize]` means a caller without a valid session token gets
+  401 (D-31).
+- An action only an Admin may use also has `[Authorize(Policy = AuthConstants.AdminPolicy)]`. A
+  signed-in caller who isn't an Admin gets 403.
+- `[AllowAnonymous]` (anyone may call it) only where that is the point, such as signing in. The app
+  requires sign-in everywhere else even if a controller forgets `[Authorize]`, and
+  `EndpointAuthorizationTests` fails when a new open endpoint appears, so the open list is changed on
+  purpose or not at all.
+- The signed-in user's id, session and role come from the sign-in claims (the facts the server
+  attached to the request after checking the token), read through `Aurum.Api/Auth/SessionClaims.cs`.
+  Never take them from the request body, where the caller could write anything.
 - `sealed`, with `IMediator` and `IAppLogService<TController>` taken in a primary constructor (the
   parameters listed on the class line, used directly with no private fields).
 - Actions return `ActionResult<ApiResponse<T>>`, so the response type is in the signature.
@@ -452,9 +465,10 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 | `200 OK` | Worked, with data | `GET` or `PUT` worked |
 | `201 Created` | Something new was created | `POST` worked |
 | `400 Bad Request` | The input was wrong | A validator failed |
-| `401 Unauthorized` | Not logged in | Missing or invalid login token |
-| `403 Forbidden` | Logged in, but not allowed | Lacks permission |
+| `401 Unauthorized` | Not signed in | Missing, ended or unknown session token, or a refused sign-in |
+| `403 Forbidden` | Signed in, but not allowed | A User calling an Admin-only action |
 | `404 Not Found` | The thing doesn't exist | Unknown ID |
+| `409 Conflict` | The request clashes with what's stored | A user name already taken, or locking the only active Admin |
 | `500 Server Error` | Something unexpected broke | An exception was thrown |
 
 ---
@@ -475,8 +489,14 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 - [ ] `CancellationToken ct = default` on every async action
 - [ ] Gets everything it needs through its constructor, never by asking
       `HttpContext.RequestServices` for it
-- [ ] Endpoints that change data check the user ID isn't 0 before sending the command. (The planned
-      helper for this, `ValidateUserId`, doesn't exist yet.)
+- [ ] `[Authorize]` on the class. `[AllowAnonymous]` only on purpose, with
+      `EndpointAuthorizationTests`' list of open endpoints updated to match
+- [ ] Takes the signed-in user's id, session and role from the claims (`User.UserId()`,
+      `User.SessionHash()`), never from the body. `UserId()` throws when the claim is missing, so call
+      it inside the `try`; the command's validator rejects an id of 0 or less
+- [ ] Never writes a password, a session token or (on sign-in) the user name into a log row. A
+      request record or command that holds a password overrides `ToString()`, because a C# record
+      prints every property
 - [ ] No `async void`: always `async Task`
 
 ### Handlers

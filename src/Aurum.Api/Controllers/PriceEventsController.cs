@@ -11,9 +11,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Aurum.Api.Controllers;
 
-/// <remarks>Open until the sign-in endpoints exist; then [Authorize] replaces [AllowAnonymous] (D-20).</remarks>
 [ApiController]
-[AllowAnonymous]
+[Authorize]
 [Route("api/v1/events")]
 [Produces("application/json")]
 public sealed class PriceEventsController(

@@ -8,8 +8,11 @@ MediatR takes each command or query and passes it to the one class that handles 
 handler. Every new endpoint should follow this pattern.
 
 Examples in this guide use a made-up `PriceSources` feature, so they can show a command as well as a
-query. None of these files exist, and the names are illustrative. The one real feature,
-`src/Aurum.App.Application/Prices/`, has four queries and no commands. Terms used here (controller, DTO, entity, repository) are
+query. None of these files exist, and the names are illustrative. The real features are
+`src/Aurum.App.Application/Prices/` (four queries) and `Macro/` (one query), and since D-31
+`Sessions/` (sign-in and sign-out) and `Users/` (four commands and one query). `Users/` is the real
+example to read for commands: `SetUserStatusCommand`, its validator, its handler with a repository,
+and `UsersController`. Terms used here (controller, DTO, entity, repository) are
 explained at the top of `docs/best-practices-api.md`.
 
 ### What happens to a request
@@ -241,8 +244,8 @@ This follows `PricesController` and `PriceEventsController`. `GetPriceSourceByCo
 ```csharp
 // src/Aurum.Api/Controllers/PriceSourcesController.cs (illustrative; not built yet)
 
-/// <remarks>No [Authorize]: Phase 1 registers no login method, so it would refuse every call (D-20).</remarks>
 [ApiController]
+[Authorize]                       // a caller without a session token gets 401 (D-31)
 [Route("api/v1/pricesources")]
 [Produces("application/json")]
 public sealed class PriceSourcesController(
@@ -559,26 +562,52 @@ public record ImportPriceHistoryCommand(
 
 (A made-up example: there's no import feature.)
 
-### 11. Check who the user is before changing anything
+### 11. Take who the user is from the claims, never from the request
 
-Every endpoint that changes data (`POST`, `PUT`, `PATCH`, `DELETE`) and needs the logged-in user's ID
-must check it before sending the command. Use a `ValidateUserId` helper that answers "not logged in"
-(HTTP 401) if the ID is missing. The helper doesn't exist yet. This is its planned shape:
+By the time an action runs, sign-in has already been checked: `[Authorize]` turns away a caller with
+no valid session token (401) before the action starts (D-31). The handler that checked the token
+attached claims to the request: the user's id, their role and their session (as a hash, never the
+token). Read them with the helpers in `src/Aurum.Api/Auth/SessionClaims.cs`, and put them in the
+command yourself. Never let the caller send them in the body, where they could write anyone's id.
 
 ```csharp
-private IActionResult? ValidateUserId(out int userId)
-{
-    userId = GetUserId();
-    // 0 means the login token had no user ID in it
-    return userId == 0
-        ? Unauthorized(ApiResponse<object>.CreateError("Unable to determine user identity", 401))
-        : null;
-}
-
-// In an action:
-var authError = ValidateUserId(out var userId);
-if (authError != null) return authError;
+// src/Aurum.Api/Controllers/UsersController.cs — a real example
+var command = new ChangeOwnPasswordCommand(
+    User.UserId(),          // from the claims; throws if missing, so call it inside the try
+    User.SessionHash(),     // the session to keep signed in
+    request.CurrentPassword,
+    request.NewPassword);
 ```
+
+The request body is its own small record holding only what the caller may choose
+(`ChangeOwnPasswordRequest`). The command's validator rejects an id of 0 or less. An Admin-only action
+adds `[Authorize(Policy = AuthConstants.AdminPolicy)]`. When the answer depends on stored data, such
+as "anyone may register while there are no users", the handler decides, and the controller passes the
+caller's role in from the claims.
+
+### 11a. A command that holds a password hides it from `ToString()`
+
+A C# record's `ToString()` prints every property. Anything that logs or prints a request would then
+write the password. Every command and request record that holds a password or a token overrides it:
+
+```csharp
+public sealed record SignInCommand(string UserName, string Password) : ICommand<SessionDto?>
+{
+    // A record prints every property; this keeps the password out of anything that prints the command.
+    public override string ToString() => $"{nameof(SignInCommand)} {{ UserName = {UserName} }}";
+}
+```
+
+Its validator uses fixed messages only. A message with `{PropertyValue}` would copy the password
+into the 400 reply and, through the logged exception, into `app_logs`. `TokenNeverLoggedTests`
+fails if either slips.
+
+### 11b. A refusal is a result, not an exception
+
+A command that can be refused for a business reason (wrong password, name taken, last active Admin)
+returns a result saying so (`SessionDto?`, `UserCommandOutcome`) and the controller maps it to a status
+code. Throwing would roll back the transaction, and the sign-in command must still save the failure
+count when it refuses.
 
 ### 12. Every new DTO gets a matching TypeScript type in the app
 
@@ -667,9 +696,25 @@ public async Task GetByCode_WithKnownCode_Returns200AndLogsSuccess()
     Assert.Same(dto, body.Data);
     _appLog.Verify(
         l => l.LogAsync(LogType.ActionLog, nameof(PriceSourcesController.GetByCode), It.IsAny<string?>(), 200,
-            It.IsAny<long?>(), It.IsAny<CancellationToken>()),
+            It.IsAny<long?>(), LogLevel.Information, It.IsAny<CancellationToken>()),
         Times.Once);
 }
+```
+
+A controller test of an action that reads claims builds them on the `HttpContext`, as
+`UsersControllerTests` does. These tests call the action directly, past the sign-in check, so a
+reflection test pins which actions carry `[AllowAnonymous]` or the Admin policy:
+
+```csharp
+private static ClaimsPrincipal SignedIn(string role = UserRoles.User) => new(new ClaimsIdentity(
+    [
+        new Claim(ClaimTypes.NameIdentifier, "7"),
+        new Claim(ClaimTypes.Role, role),
+        new Claim(SessionAuthenticationHandler.SessionHashClaim, new string('a', 64)),
+    ],
+    SessionAuthenticationHandler.SchemeName));   // an authentication type makes IsAuthenticated true
+
+ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = SignedIn() } };
 ```
 
 ### Handler tests (required)
@@ -763,4 +808,7 @@ public async Task Validate_SourceCodeOneOverMaxLength_HasError()
 | `src/Aurum.App.SharedKernel/Common/CursorPage.cs` | `CursorPage<T>` and `Cursor`, for lists that come back one page at a time |
 | `src/Aurum.App.SharedKernel/Common/Pagination.cs` | `PaginationHelper.ClampPageSize`, which keeps a page size between 1 and 500 |
 | `src/Aurum.App.Logging/` | App logging, in its own project (D-24). It's not a command/query feature. Every controller uses it. |
-| `src/Aurum.Api/Program.cs` | Where MediatR and FluentValidation are set up |
+| `src/Aurum.Api/Program.cs` | Where MediatR and FluentValidation are set up, and sign-in (`AddSessionAuthentication`) |
+| `src/Aurum.App.Application/Sessions/`, `Users/` | The features with commands: sign-in, sign-out, register, passwords and status (D-31) |
+| `src/Aurum.Api/Auth/SessionClaims.cs` | Reading the signed-in user's id and session in a controller |
+| `src/Aurum.App.Infrastructure.Auth/CLAUDE.md` | The sign-in rules that are easy to break, and why the commands take row and advisory locks |

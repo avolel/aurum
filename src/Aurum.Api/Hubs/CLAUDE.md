@@ -31,10 +31,19 @@ singleton registered directly in `Program.cs`.
   would be a pass-through handler. D-20 kept it that way.
 - Typed client methods take no `CancellationToken`; `PublishAsync`'s `ct` is unused by the SignalR
   implementation. Group sends only queue into per-connection buffers.
-- **Mapped with `.AllowAnonymous()` until the sign-in endpoints exist**; the fallback policy would
-  otherwise close it. Once closed, a browser sends its token as `?access_token=`, which
-  `SessionAuthenticationHandler` accepts on `/hubs/*` only. **Keep Serilog's `Microsoft.AspNetCore`
-  override in `appsettings.json` at Warning or above**: at Information the hosting log prints request
-  URLs, token included, to the console. (JSON allows no comment there, so the warning lives here.)
+- **Sign-in required (D-31).** `PriceHub` carries `[Authorize]`, and the fallback policy would require
+  it anyway. A browser can't set headers on a WebSocket, so it sends the session token as
+  `?access_token=`; `SessionAuthenticationHandler` accepts that on `/hubs/*` only. The .NET client can
+  use `AccessTokenProvider` instead. **Not handled: a WebSocket already open stays open after its
+  session ends** (sign-out, lock, password change). The token is checked when the connection opens;
+  long polling is checked again on every poll, because each poll is a new request.
+- **Keep Serilog's `Microsoft.AspNetCore` override in `appsettings.json` at Warning or above.** At
+  Information the hosting log prints request URLs, hub tokens included, to the console. JSON allows
+  no comment there, so the warning lives here and beside the token read in the handler.
+- **`app_logs.RequestPath` is the path without the query string** (`HttpRequestContextAccessor`), which
+  is what keeps a hub token out of the database. `TokenNeverLoggedTests` fails if that changes.
+- **`PriceHubTests` opens the hub** (`AddAuthorization`, `UseAuthorization`, `.AllowAnonymous()`):
+  it tests messages, not sign-in. Hub sign-in is tested through `Program.cs`
+  (`TokenNeverLoggedTests`, `EndpointAuthorizationTests`).
 - Not handled: CORS, events over SignalR, scale-out (groups are in-process;
   needs a backplane), and subscribe/broadcast arrival order (client keeps newer `observedAt`).

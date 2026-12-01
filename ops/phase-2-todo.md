@@ -37,8 +37,12 @@ later batch of app work, together with the Phase 1 dashboard.
 Decisions get written into `ops/decisions/decisions.md` **as each item is finished**, not at the end.
 Item 0 closed D-6. The FRED client added D-22 and the BLS client added D-23. D-24 and D-25 cover
 app logging. Item 1's release calendar added D-26, its snapshot D-27 and the Fed's decision dates
-D-28. Item 2, the news feed, added D-29. Item 3, the Ollama client, added D-30, so new numbers
-start at D-31.
+D-28. Item 2, the news feed, added D-29. Item 3, the Ollama client, added D-30. Sign-in, built
+between items 3 and 4 and not one of this list's items, added D-31, so new numbers start at D-32.
+
+**Every endpoint now requires sign-in (D-31).** A new endpoint from the items below gets `[Authorize]`
+like the rest, and its tests sign in (`AurumApiFactory.CreateSignedInClientAsync()`). Mark one open only
+on purpose, and add it to `EndpointAuthorizationTests`' list.
 
 A few terms used below:
 

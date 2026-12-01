@@ -288,8 +288,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "Aurum API v1"));
 }
 
-// Open until the sign-in endpoints exist; then it requires sign-in like everything else (D-20).
-app.MapHub<PriceHub>("/hubs/price").AllowAnonymous();
+// Signed in like everything else (D-31). A browser sends the token as ?access_token=, which the
+// Session handler accepts on /hubs/* only.
+app.MapHub<PriceHub>("/hubs/price");
 app.MapControllers();
 app.MapHealthChecks("/health", new() { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();

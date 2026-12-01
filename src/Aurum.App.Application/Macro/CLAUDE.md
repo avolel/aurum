@@ -13,7 +13,7 @@ Aurum.App.Application/Macro/
 
 The endpoint returns the newest stored figure of each series in `FredSeries.All`, as known at `asOf`
 (default: now, by the injected clock). It **never calls FRED or BLS**; `MacroPollingService` fills the
-tables. Open, like the price endpoints (D-20). No new registration: `AddControllers()` picks the
+tables. `[Authorize]`, like every endpoint but sign-in and register (D-31). No new registration: `AddControllers()` picks the
 controller up, and assembly scanning finds the handler and validator.
 
 - **"Known at `asOf`" has two rules** (D-27):
