@@ -468,6 +468,8 @@ details. Built 2026-11-24 to 2026-11-25.
 - [ ] `/api/v1/explanations`: newest first, with the same cursor paging as `/api/v1/events`.
 - [ ] `/api/v1/explanations/{id}`.
 - [ ] Controller, handler and validator tests, as for Phase 1 item 8.
+- [ ] Sign out all users, for Admins only. It signs out everyone who is signed in except the Admin who
+      asked for it. Not planned yet: I'll plan it when I get to it.
 
 ---
 

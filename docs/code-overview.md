@@ -1888,7 +1888,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | Try the endpoints in Swagger | Run in Development, sign in with `POST /api/v1/sessions`, copy the `token`, and paste it into the Authorize button. |
 | Unlock an account | As an Admin, `PUT /api/v1/users/{id}/status` with `{"status":"Active"}`. An Admin's automatic lock also lifts itself after 15 minutes. |
 | See failed and locked sign-ins | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "LogType" = 'SecurityLog' ORDER BY "CreatedAt" DESC;` (`AccountAutoLocked`, `InvalidSession`), and `SELECT "UserName", "Status", "FailedLoginCount", "LockedUntil" FROM users;`. |
-| Sign everyone out | Restart the Redis container: `docker compose restart redis`. It keeps nothing on disk. |
+| Sign everyone out, yourself included | `docker compose exec redis redis-cli eval "for _, key in ipairs(redis.call('keys', 'aurum:session:*')) do redis.call('unlink', key) end" 0`. It deletes only the sessions and leaves anything else in Redis alone. |
 | Start again from an empty database | `docker compose down`, then `docker volume rm aurum_aurum-postgres-data && docker volume create aurum_aurum-postgres-data`. `docker compose down -v` doesn't do it: both volumes are `external`, so Compose never deletes them. An empty database has no accounts, so create the first Admin straight away. |
 
 ---
