@@ -1,8 +1,8 @@
 # Phase 2 — AI explanations, the server side
 
 This is my list of the Phase 2 work. Phase 1's server side is finished (`ops/phase-1-todo.md`). See
-`ops/decisions/decisions.md` for what's already decided. Item 0 is done. Item 1 is built, with two
-checks left to do by hand on a real release morning (the BLS dry run, and the 2026-12-04 jobs run).
+`ops/decisions/decisions.md` for what's already decided. Item 0 is done. Item 1 is done; both
+checks by hand passed (the BLS dry run on 2026-11-30, and the 2026-12-04 jobs release morning).
 `MacroPollingService` fetches FRED's figures every six hours and `FredImporter` saves them. It also
 saves BLS's figure a minute after a CPI or jobs release, and reads FRED again an hour after each
 release. The Fed's rate decisions are in the same calendar, from a list kept by hand.
@@ -187,7 +187,7 @@ the queue needs (the move, a status, when it was queued). Item 6 adds the rest.
     These are upper bounds. `last_updated` is the latest change, so FRED may have posted the figure
     earlier and changed the series again afterwards. On 2026-11-10, `last_updated` matched CPI's
     first appearance to within a minute, so the CPI reading is probably exact. The jobs reading
-    stays an upper bound until 2026-12-04.
+    was not: polled on 2026-12-04, FRED posted the November jobs figures 21 minutes after 08:30.
   - The figure has to arrive by about 08:50 to be used. The price arrives 15 minutes late and the poll
     runs every 15 minutes, so an 8:30 move is noticed around 8:45 to 9:00, and its background is
     gathered within 5 minutes after that.
@@ -197,7 +197,7 @@ the queue needs (the move, a status, when it was queued). Item 6 adds the rest.
   - [x] Decided 2026-11-10: CPI misses 08:50, so the app adds a BLS client for the release-morning
         value (next item). The jobs figures were not polled. Their `last_updated` reading of about 2
         hours is checked on 2026-12-04 under the next item.
-- [ ] BLS client for release-morning figures (D-23, plan in
+- [x] BLS client for release-morning figures (D-23, plan in
       `plans/aurum-phase-2-item-1-bls-client.md`). On release day, the newest month's value from BLS
       is the first published value, so it doesn't break D-22. Older months still come from FRED.
   - [x] By hand: register a free BLS key at data.bls.gov/registrationEngine and put
@@ -212,9 +212,10 @@ the queue needs (the move, a status, when it was queued). Item 6 adds the rest.
         BLS call has never been run. Test on another day because both runs append to the same dated
         file. Done 2026-11-30: 4 rounds, no errors, both providers present from the first round with
         the same values (CPI 336.298, core 338.896). Log in `ops/bench/fred_delay-cpi-20261130.jsonl`.
-  - [ ] Jobs report: run `python3 ops/bench/fred_delay.py jobs 2026-11` on Friday 2026-12-04, from
+  - [x] Jobs report: run `python3 ops/bench/fred_delay.py jobs 2026-11` on Friday 2026-12-04, from
         before 08:25 New York time. Write the first minute each provider has the figure into D-22
-        (FRED) and D-23 (BLS).
+        (FRED) and D-23 (BLS). Done 2026-12-04: BLS at 08:30, FRED at 08:51 (21 minutes). Log in
+        `ops/bench/fred_delay-jobs-20261204.jsonl`.
   - [x] `BlsClient`, `BlsSeries`, `BlsObservation` and `BlsOptions` in `Pricing/Macro/`. It fetches
         only, with one request for all four series: CPI, core CPI, payrolls and unemployment.
   - [x] Wiring in `Program.cs`, the settings in `appsettings.json`, `docker-compose.yml` and
@@ -255,8 +256,9 @@ the queue needs (the move, a status, when it was queued). Item 6 adds the rest.
         list needs the next year's dates.
   - [x] The release-morning fetch (2026-11-17, D-26). `MacroPollingService` wakes a minute after
         each CPI or jobs release and saves BLS's newest month, trying each minute for up to 15
-        minutes. An hour after every release it reads that release's series from FRED again. Not
-        yet run against a real release morning.
+        minutes. An hour after every release it reads that release's series from FRED again. Run
+        against the 2026-12-04 jobs release: BLS saved both figures at 08:31:02 on the first try,
+        with `ReleasedAt` 08:30 New York; FRED's 09:30:01 read matched them (0 updated).
 - Daily market figures (yields, VIX, the dollar index) are not releases.
   - [x] They leave `ReleasedAt` empty. `FredSeries.IsRelease` is false for them, so `FredClient`
         sends no release date and `FredImporter` stores null. `Market_series_has_null_ReleasedAt`

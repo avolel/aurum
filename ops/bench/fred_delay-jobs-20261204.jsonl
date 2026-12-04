@@ -1,0 +1,160 @@
+{"polled_at_ny": "2026-12-04T08:25:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:25:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:25:00-05:00", "source": "bls", "series": "CES0000000001", "present": false, "value": null, "error": null}
+{"polled_at_ny": "2026-12-04T08:25:00-05:00", "source": "bls", "series": "LNS14000000", "present": false, "value": null, "error": null}
+{"polled_at_ny": "2026-12-04T08:26:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:26:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:26:00-05:00", "source": "bls", "series": "CES0000000001", "present": false, "value": null, "error": null}
+{"polled_at_ny": "2026-12-04T08:26:00-05:00", "source": "bls", "series": "LNS14000000", "present": false, "value": null, "error": null}
+{"polled_at_ny": "2026-12-04T08:27:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:27:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:27:00-05:00", "source": "bls", "series": "CES0000000001", "present": false, "value": null, "error": null}
+{"polled_at_ny": "2026-12-04T08:27:00-05:00", "source": "bls", "series": "LNS14000000", "present": false, "value": null, "error": null}
+{"polled_at_ny": "2026-12-04T08:28:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:28:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:28:00-05:00", "source": "bls", "series": "CES0000000001", "present": null, "value": null, "error": "HTTP 503"}
+{"polled_at_ny": "2026-12-04T08:28:00-05:00", "source": "bls", "series": "LNS14000000", "present": null, "value": null, "error": "HTTP 503"}
+{"polled_at_ny": "2026-12-04T08:29:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:29:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:29:00-05:00", "source": "bls", "series": "CES0000000001", "present": null, "value": null, "error": "HTTP 503"}
+{"polled_at_ny": "2026-12-04T08:29:00-05:00", "source": "bls", "series": "LNS14000000", "present": null, "value": null, "error": "HTTP 503"}
+{"polled_at_ny": "2026-12-04T08:30:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:30:00-05:00", "source": "fred", "series": "UNRATE", "present": null, "value": null, "realtime_start": null, "last_updated_ny": null, "error": "HTTP 500 Internal Server Error"}
+{"polled_at_ny": "2026-12-04T08:30:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:30:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:31:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:31:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:31:00-05:00", "source": "bls", "series": "CES0000000001", "present": null, "value": null, "error": "HTTP 503"}
+{"polled_at_ny": "2026-12-04T08:31:00-05:00", "source": "bls", "series": "LNS14000000", "present": null, "value": null, "error": "HTTP 503"}
+{"polled_at_ny": "2026-12-04T08:32:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:32:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:32:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:32:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:33:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:33:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:33:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:33:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:34:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:34:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:34:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:34:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:35:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:35:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:35:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:35:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:36:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:36:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:36:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:36:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:37:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:37:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:37:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:37:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:38:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:38:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:38:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:38:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:39:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:39:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:39:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:39:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:40:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:40:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:40:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:40:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:41:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:41:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:41:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:41:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:42:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:42:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:42:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:42:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:43:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:43:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:43:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:43:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:44:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:44:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:44:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:44:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:45:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": null, "error": "HTTP 500 Internal Server Error"}
+{"polled_at_ny": "2026-12-04T08:45:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:45:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:45:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:46:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:46:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:46:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:46:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:47:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:47:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:47:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:47:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:48:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:48:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:48:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:48:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:49:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:49:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:49:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:49:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:50:00-05:00", "source": "fred", "series": "PAYEMS", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:20-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:50:00-05:00", "source": "fred", "series": "UNRATE", "present": false, "value": null, "realtime_start": null, "last_updated_ny": "2026-11-06T10:43:15-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:50:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:50:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:51:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:51:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:51:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:51:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:52:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:52:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:52:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:52:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:53:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:53:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:53:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:53:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:54:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:54:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:54:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:54:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:55:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:55:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:55:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:55:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:56:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:56:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:56:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:56:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:57:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:57:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:57:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:57:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:58:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:58:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:58:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:58:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T08:59:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:59:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T08:59:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T08:59:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T09:00:00-05:00", "source": "fred", "series": "PAYEMS", "present": null, "value": null, "realtime_start": null, "last_updated_ny": null, "error": "HTTP 500"}
+{"polled_at_ny": "2026-12-04T09:00:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T09:00:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T09:00:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T09:01:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": null, "error": "HTTP 502"}
+{"polled_at_ny": "2026-12-04T09:01:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T09:01:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T09:01:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T09:02:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T09:02:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": null, "error": "HTTP 500 Internal Server Error"}
+{"polled_at_ny": "2026-12-04T09:02:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T09:02:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T09:03:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T09:03:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T09:03:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T09:03:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}
+{"polled_at_ny": "2026-12-04T09:04:00-05:00", "source": "fred", "series": "PAYEMS", "present": true, "value": "159209", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:38-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T09:04:00-05:00", "source": "fred", "series": "UNRATE", "present": true, "value": "4", "realtime_start": "2026-12-04", "last_updated_ny": "2026-12-04T08:50:37-05:00", "error": null}
+{"polled_at_ny": "2026-12-04T09:04:00-05:00", "source": "bls", "series": "CES0000000001", "present": true, "value": "159209", "error": null}
+{"polled_at_ny": "2026-12-04T09:04:00-05:00", "source": "bls", "series": "LNS14000000", "present": true, "value": "4.0", "error": null}

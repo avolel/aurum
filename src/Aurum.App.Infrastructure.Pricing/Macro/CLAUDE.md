@@ -116,8 +116,9 @@ a minute after a CPI or jobs release (below). Registered in `Program.cs` as a ty
   months. `AddStandardResilienceHandler` retries a 429 up to 3 times. Daily use isn't counted.
 - **`BaseUrl` must end in a slash** (`https://api.bls.gov/publicAPI/v2/`), same reason as FRED's.
 - A blank `Macro:Bls:ApiKey` fails boot (D-9's rule).
-- Not yet proven that BLS has the figure at 08:30 sharp; the 2026-12-04 run of
-  `ops/bench/fred_delay.py` checks it.
+- BLS has the figure at 08:30 sharp (measured 2026-12-04, D-23), but answers 503 around the release
+  minute (08:28, 08:29 and 08:31 that day). The app's 08:31:02 fetch still succeeded; keep the
+  standard retries.
 
 # The macro timer (`Jobs/MacroPollingService.cs`, D-26)
 
@@ -137,8 +138,9 @@ Between passes it sleeps until the next pass or the next release fetch, whicheve
   row's New York date, so its `ReleasedAt` equals the row's `ScheduledAt`. A series still missing is
   asked again each minute, up to 15 attempts, then a `BlsFigureMissing` warning. Each attempt logs a
   `FetchedBlsRelease` row. PCE has no BLS fetch: it comes from BEA.
-- **FRED, one hour after every release**, for that release's series. FRED's jobs figures can take
-  over 2 hours (D-22); those arrive at the next pass instead.
+- **FRED, one hour after every release**, for that release's series. If FRED hasn't posted
+  within the hour, the figures arrive at the next pass instead. On 2026-12-04 it posted the jobs
+  figures after 21 minutes (D-22).
 
 - **It is the only macro writer** (D-23). The BLS save runs on the same loop, never on a timer of its
   own, or two writers can race on the same month's row.

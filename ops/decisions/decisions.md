@@ -2115,7 +2115,14 @@ earlier readings taken that way:
 
 Those two are still upper bounds, because FRED may have changed the series again after posting the
 figure. The jobs figures are posted by a different team at FRED than CPI, so the CPI match does not
-prove the jobs reading. The polled jobs run on 2026-12-04 checks it.
+prove the jobs reading.
+
+**Measured on 2026-12-04, November jobs.** `ops/bench/fred_delay.py` polled from 08:25 to 09:04
+New York time; the log is `ops/bench/fred_delay-jobs-20261204.jsonl`. Payrolls (`PAYEMS`) and
+unemployment (`UNRATE`) both first appeared at the 08:51 check, with `last_updated` 08:50:38 and
+08:50:37: 21 minutes after 08:30, with the same values as BLS (159,209 and 4.0). So the 2 hours 13
+minutes above was a later change, not the posting time. Still past 08:50, so BLS stays needed. FRED
+answered 500 or 502 on five scattered checks; the next minute's check worked each time.
 
 **Not handled yet:** paging. If FRED reports more rows than it sent, the client throws instead of
 asking for the next page. Twenty years of a monthly series is far below FRED's 100,000-row page, so
@@ -2187,9 +2194,11 @@ governor only knows monthly periods, and use is a handful of requests on a relea
 standard retry setup retries a 429 ("too many requests") up to 3 times, costing at most 3 more of the
 day's 500. That's acceptable.
 
-**Not proven yet: that BLS has the figure at 08:30 sharp.** The jobs run of `ops/bench/fred_delay.py`
-on 2026-12-04 checks BLS beside FRED. Its result goes here. `MacroPollingService` already relies on
-the client (D-26), so if BLS is also late, this decision and D-26 get rethought together.
+**Measured on 2026-12-04: BLS has the figure at 08:30 sharp.** In the jobs run of
+`ops/bench/fred_delay.py`, both BLS series were present at the 08:30:00 check, 21 minutes before
+FRED. Around the release minute BLS answered 503 at 08:28, 08:29 and 08:31. The app's own fetch at
+08:31:02 still saved both figures on its first attempt (D-26); its log doesn't show whether the
+client retried inside that attempt.
 
 **How FRED's save works (built 2026-11-14).** `FredImporter` loads the stored rows for the dates
 it was given, compares them in C#, and saves through EF Core. A new date is added. An unchanged row
@@ -2371,13 +2380,16 @@ retry runs late rather than never.
   fills the month.
 - A failed BLS request ends that morning's BLS fetch. The client's own retries come first, and FRED
   fills the month later.
-- FRED's jobs figures can take over two hours (D-22), so the one-hour FRED fetch often finds nothing.
-  The next six-hour pass picks them up.
+- If FRED hasn't posted within the hour, the one-hour FRED fetch finds nothing and the next six-hour
+  pass picks the figures up. On 2026-12-04 FRED posted the jobs figures after 21 minutes (D-22), so
+  the earlier "over two hours" was a later change, not the posting time.
 - A date FRED later moves stays in the table. The timer wakes for it, BLS finds no new month, and 15
   of the key's 500 daily requests are spent.
 
-**Not proven yet:** that BLS has the figure at 08:30 sharp. The 2026-12-04 run of
-`ops/bench/fred_delay.py` checks it (D-23).
+**Run against a real release morning on 2026-12-04 (November jobs).** BLS had the figures at 08:30
+(D-23). The BLS fetch saved payrolls and unemployment at 08:31:02 on its first attempt, with
+`ReleasedAt` 13:30 UTC. The FRED fetch at 09:30:01 found the same values and updated nothing, so
+no `ReleaseValueChanged` warning.
 
 Turned down:
 
