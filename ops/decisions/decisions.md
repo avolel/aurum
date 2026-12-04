@@ -8,7 +8,7 @@ D-1 to D-8 started life as the decisions I made before building, in `plans/aurum
 From D-9 on, each one is written down when it's made.
 
 **The numbers are permanent.** Code and other docs point to them. For example, the notes on
-`PostgresQuotaGovernor` point to D-7, and `README.md` points to D-3 and D-8. So when a decision
+`PostgresQuotaGovernor` point to D-7, and `docker-compose.yml` points to D-3. So when a decision
 changes, I edit its entry instead of renumbering. A number is only handed out when a decision is
 actually made, never held back for planned work.
 
@@ -458,8 +458,8 @@ the service really resets then, or every 30 days from signup, decides which mont
 counted against. Getting it wrong fails quietly, once a year or so. **Check the account page, not the
 documentation.**
 
-*Since checked:* the README records that the account page says 100 requests per calendar month, reset
-at midnight UTC.
+*Since checked:* the account page says 100 requests per calendar month, reset at midnight UTC on the
+1st.
 
 ---
 
@@ -483,8 +483,8 @@ What that test run proved:
 At the time, **not yet proved**: that `docker compose up` produces a running API. The tests covered
 the database image and the tables, not the full set of containers or the API container.
 
-*Since proved:* the README records `docker compose up --build` from an empty database reaching a
-healthy API, with both health checks answering OK.
+*Since proved:* `docker compose up --build` from an empty database reached a healthy API, with both
+health checks answering OK.
 
 ---
 
@@ -717,7 +717,7 @@ Read them off the account page, not the pricing page, and update the cost model 
 
 > The Phase 1 plan's draft list gave D-9 to the fallback-order decision and D-10 to this one.
 > Numbers go to decisions in the order they're actually made, so from here that list is off by one.
-> This entry is already referred to from `README.md` and from D-7 above.
+> This entry is already referred to from D-7 above.
 
 **DECIDED: the `PriceSources` settings are a list of services, each looked up by its code (such as
 `goldapi.io`). A hand-written settings checker checks each entry. Both replace things that failed by
@@ -932,11 +932,15 @@ What it doesn't buy, and why that's worth writing down instead of assuming:
 - **The total isn't something you can spend freely.** 11,100 is three separate allowances, each cut
   off on its own. The primary still pays for the schedule alone (D-10). *When this was written*, that
   meant the schedule was set by GoldAPI's 100, unless GoldAPI was moved down the list. *Since then*,
-  API Ninjas has been moved to first place (see the README). The other 11,000 buy cover during
+  API Ninjas has been moved to first place. The other 11,000 buy cover during
   outages, not faster updates.
 - **Three services means three slightly different prices.** Each service quotes gold a few dollars
   differently, so every switch to a backup looks like the price moved by exactly that amount. D-17's
   "this came from a different service" flag reduces that problem. It doesn't fix it.
+- **Only GoldAPI's limit has been checked on an account page.** The API Ninjas and MetalpriceAPI limits
+  come from their published documentation. API Ninjas matters most, because the whole schedule depends
+  on its 10,000. If the real limit is lower, or resets on another day, its `api_quota_windows` row will
+  show requests left and also a refusal (`ProviderRejectedAt`).
 
 Turned down: **buying GoldAPI's paid plan now.** One service, one answer format, one way of counting,
 and a schedule that supports the price-move feature immediately. But it removes the only thing forcing

@@ -8,7 +8,7 @@ It sits beside the other documents like this:
 
 | Document | What it tells you |
 |---|---|
-| `README.md` | What the app is for and where the project stands. |
+| `README.md` | What the app is, what it does and how to start it. |
 | `CLAUDE.md` | Rules for working in the code, and the reasons behind the trickiest parts. |
 | `ops/decisions/decisions.md` | Each design choice (D-1, D-2, …), with the options I turned down. |
 | `ops/phase-1-todo.md` | Phase 1's work list, all done. |
@@ -1852,6 +1852,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | Change how often prices are fetched | `PricePolling:PollInterval` in `appsettings.json` or `.env`. The startup check tells you if the first service can't afford it. |
 | Add a fourth price service | Write a class implementing `IPriceSource` (copy `ApiNinjasSource`), add a `Program.AddPriceSource<T>` call in `Program.cs`, add a `PriceSources` entry, and add a migration that inserts its `price_sources` row (the tick table's foreign key needs it). |
 | Turn a service off | Set `PriceSources__<Name>__Enabled=false` in `.env` (compose passes it on). Switching off the first service needs a longer `PricePolling__PollInterval` too, or the next one can't afford it and the app won't start. |
+| Watch the fallback work | `PriceSources__ApiNinjas__Enabled=false PricePolling__PollInterval=1.00:00:00 docker compose up`. `/api/v1/price/live` should then show `isFallback: true`. |
 | Check the services from outside | `GET /api/v1/price/sources`, signed in: breaker state, last failure, and requests left for each one. |
 | See why prices stopped | `SELECT * FROM price_sources;` for the last failure per service, then `SELECT * FROM api_quota_windows ORDER BY "UpdatedAt" DESC;` for allowance. |
 | See how many requests are left this month | `api_quota_windows`: `RequestLimit - RequestsUsed`, **and zero if `ProviderRejectedAt` is set**. |
@@ -1882,6 +1883,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | Unlock an account | As an Admin, `PUT /api/v1/users/{id}/status` with `{"status":"Active"}`. An Admin's automatic lock also lifts itself after 15 minutes. |
 | See failed and locked sign-ins | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "LogType" = 'SecurityLog' ORDER BY "CreatedAt" DESC;` (`AccountAutoLocked`, `InvalidSession`), and `SELECT "UserName", "Status", "FailedLoginCount", "LockedUntil" FROM users;`. |
 | Sign everyone out | Restart the Redis container: `docker compose restart redis`. It keeps nothing on disk. |
+| Start again from an empty database | `docker compose down`, then `docker volume rm aurum_aurum-postgres-data && docker volume create aurum_aurum-postgres-data`. `docker compose down -v` doesn't do it: both volumes are `external`, so Compose never deletes them. An empty database has no accounts, so create the first Admin straight away. |
 
 ---
 
