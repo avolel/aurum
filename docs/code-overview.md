@@ -1,37 +1,6 @@
 # Code overview
 
-This document explains what the code in this repository actually does, file by file and step by
-step. It is written for a developer who has cloned the repository and wants to find their way
-around before changing anything.
-
-It sits beside the other documents like this:
-
-| Document | What it tells you |
-|---|---|
-| `README.md` | What the app is, what it does and how to start it. |
-| `CLAUDE.md` | A short list of commands, the rules that are easy to break, and where to read more. |
-| `ops/decisions/decisions.md` | Each design choice (D-1, D-2, …), with the options I turned down. |
-| `ops/phase-1-todo.md` | Phase 1's work list, all done. |
-| `ops/phase-2-todo.md` | Phase 2's work list: AI explanations of price moves. Item 0, choosing the model, is done. Item 1, the economic figures, is built apart from two checks by hand on a real release morning. Item 2, the news feed, is built and checked with a real run. Two of its three feeds' terms forbid automated reading on their wording, which D-29 accepts for a build only the owner uses. Item 3, the Ollama client, is built and checked by hand against the real Ollama (D-30). |
-| `docs/best-practices*.md`, `docs/cqrs-guide.md` | How future code should look. Most of what they describe is not built yet, and each one says so at the top. A few examples in `best-practices.md` are marked "Found in the original app" and come from another project. See "What the other docs describe that is not built yet" at the end. |
-| **This document** | What the code does today and how the pieces connect. |
-
-Numbers in brackets, like (D-7), point to entries in the decision log.
-
-Everything here was checked against the code on 2026-10-15, after item 8 (the read endpoints) was
-built on top of commit `9280ea4`. On 2026-10-20 I fixed seven statements an audit found had drifted
-from the code since then. On 2026-11-07 the FRED client was added to sections 2, 3, 10, 13 and 15, and later that day its
-three jobs and core-price series. On 2026-11-12 the BLS client and the BLS check in
-`ops/bench/fred_delay.py` were added to sections 2, 3, 10, 13 and 15. On 2026-11-14 `FredImporter`
-was added to sections 2, 11 and 13. Later on 2026-11-14 an audit fixed drift in sections 2, 3, 10,
-11, 12 and 13. On 2026-11-18 the release calendar, the release-morning fetch and
-`/api/v1/macro/snapshot` were added to sections 1, 2, 3, 11, 12, 13, 15 and 16. On 2026-11-20 the
-Fed's rate decisions were added to sections 1, 2, 3, 11, 13 and 15 (D-28). On 2026-11-23 the news
-feed was added to sections 1, 2, 3, 10, 11, 13 and 15 (D-29). On 2026-11-25 the Ollama client was
-added to sections 1, 2, 3, 10, 13, 15 and 17 (D-30). On 2026-11-30 sign-in was added (D-31): a new
-section 13 explains it, and sections 1 to 12 and 14 to 18 were updated. Adding section 13 moved
-every later section down one, so the section numbers in the notes above are the old ones.
-If you change how a piece works, update its section here too.
+Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/decisions/decisions.md).
 
 ## Contents
 
