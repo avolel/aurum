@@ -29,7 +29,7 @@ reachable from a network, say so in the issue, and still file it.
    gitignored, and the file could be committed.
 4. **Report only what you checked.** Every finding cites a `file:line` you opened during this run.
    A finding you cannot point at is dropped.
-5. **Deliberate decisions are not bugs.** The `CLAUDE.md` files and `ops/decisions/decisions.md` record many
+5. **Deliberate decisions are not bugs.** `CLAUDE.md` and `ops/decisions/decisions.md` record many
    choices that look wrong out of context: the raw SQL in `PostgresQuotaGovernor`, no AutoMapper,
    MediatR pinned to 12.5.0, every registration in `Program.cs`, the cache being a
    `ConcurrentDictionary`. Flag one of these only when the code no longer matches the recorded
@@ -116,8 +116,8 @@ own debugging session, not in an audit. Write "Tests: not run" in the final repo
 
 Read the rules first, so the code is judged against what the repository says about itself.
 
-1. Every `CLAUDE.md`: the root one, then each one under `src/` (they hold the rules for their
-   folder). Then the owner's `plain-english-kiss` skill
+1. `CLAUDE.md`, then `docs/best-practices-api.md` (the rules for the API code). Then the
+   owner's `plain-english-kiss` skill
    (`~/.claude/skills/plain-english-kiss/`), which holds the plain-English and K.I.S.S. policies.
 2. `README.md` and `app/README.md`
 3. Every file in `docs/`
@@ -178,7 +178,7 @@ taken over.
 
 **Requests into the app**
 
-- Sign-in (D-31, `src/Aurum.App.Infrastructure.Auth/CLAUDE.md`). Every endpoint and the SignalR hub
+- Sign-in (D-31, `docs/code-overview.md` section 13). Every endpoint and the SignalR hub
   require a session token, except sign-in, register (open only while `users` is empty), `/health*`
   and the OpenAPI document. Flag:
   - any `[AllowAnonymous]` or `.AllowAnonymous()` not in `EndpointAuthorizationTests`' list;
@@ -193,7 +193,7 @@ taken over.
   Known and accepted, so don't flag them: no rate limit by IP address, so five wrong passwords lock
   any account; no refresh tokens or multi-factor sign-in; an open WebSocket outlives its session.
 - Do flag an endpoint that can spend quota or call `IOllamaClient` from a web request, even when it
-  requires sign-in. Each of those breaks an invariant in the root `CLAUDE.md`.
+  requires sign-in. Each of those breaks a rule in `CLAUDE.md`.
 - Paging and query values. A client must not be able to ask for an unlimited page size, a huge date
   range, or a cursor that makes the database scan every row. Check the validators set upper limits.
 - Hub methods a client can call. Check what a client can send, for example a group name, and
@@ -224,20 +224,20 @@ body.
 
 ### Drift: the docs say one thing and the code does another
 
-- Every path, class, method and test named in the `CLAUDE.md` files, `README.md`, `docs/` and the decision log
+- Every path, class, method and test named in `CLAUDE.md`, `README.md`, `docs/` and the decision log
   exists, and does what the text says. Check by opening the file, not by trusting the name.
 - Every decision number cited in code or docs (`D-5`, `D-20`, …) exists in `decisions.md`, and
   says what the citing text claims.
 - **The compose list.** Every setting in `.env.example` that the app needs has a line under
   `api.environment` in `docker-compose.yml`. The names in `.env` match the names in `.env.example`.
-  The `CLAUDE.md` files list what should be forwarded; check that list too.
+  `docs/code-overview.md` section 10 lists what should be forwarded; check that list too.
 - `PriceTick.Retention` matches the `INTERVAL` in the migration.
 - Package versions in `.csproj` match what the docs say: MediatR 12.5.0, no AutoMapper.
 - `docs/best-practices*.md` describe a target shape for later phases. Flag text that presents that
   target as something that exists today. Do not flag the missing code itself.
 - Comments that describe behaviour the code below them no longer has.
 
-### Rule breaks: the code breaks a rule in a `CLAUDE.md` file or the `plain-english-kiss` skill
+### Rule breaks: the code breaks a rule in `CLAUDE.md`, `docs/best-practices-api.md` or the `plain-english-kiss` skill
 
 - Controllers: required attributes, `try`/`catch` in every action, `CancellationToken` on every
   action, `ApiResponse<T>` only, success logging, no database or HTTP access.
@@ -284,11 +284,11 @@ issue says "matters once deployed" in **Why it matters**.
 Then, for every finding:
 
 1. Open the cited lines again and confirm the problem is really there.
-2. Check it is not a recorded decision (rule 5). Search `decisions.md` and the `CLAUDE.md` files for the
+2. Check it is not a recorded decision (rule 5). Search `decisions.md`, `docs/code-overview.md` and `CLAUDE.md` for the
    class or setting name.
 3. Merge findings that share one cause into a single issue that lists every place.
 4. Drop anything that is a guess. Put it under "Not filed: unconfirmed" in the final report.
-5. Write the proposed fix. It must keep every invariant in the `CLAUDE.md` files and every recorded
+5. Write the proposed fix. It must keep every rule in `CLAUDE.md` and every recorded
    decision, and follow the K.I.S.S. policy in the `plain-english-kiss` skill: the smallest change
    that removes the problem. If the only fix
    would break a recorded decision, say so in the issue and propose updating the decision instead.

@@ -135,7 +135,7 @@ public class GetPriceSourceByCodeQueryHandler(AurumDbContext context)
             .AsNoTracking()   // read only: don't watch these rows for changes
             .FirstOrDefaultAsync(s => s.Code == request.SourceCode, cancellationToken);
 
-        // Copy by hand. AutoMapper isn't used here (see CLAUDE.md).
+        // Copy by hand. AutoMapper isn't used here (unfixed security advisory).
         return entity is null
             ? null
             : new PriceSourceDto(entity.Code, entity.LastSuccessAt, entity.LastFailureAt);
@@ -380,10 +380,9 @@ into a `Cursor` and encoded. On the last page it is null. `GetPriceHistoryQueryH
 
 ### Exception: a controller calling an outside-system client directly
 
-> **CLAUDE.md overrides this section.** CLAUDE.md says a controller that goes around MediatR to reach
-> Infrastructure code breaks the layer rules. This section describes an exception that allows exactly
-> that. It came from the application these guides were first written for. Follow CLAUDE.md until the
-> two are reconciled.
+> **Don't use this exception in Aurum.** `docs/best-practices-api.md` says a controller must never go
+> around MediatR to reach Infrastructure code, and that rule wins. This section came from the application
+> these guides were first written for.
 
 As originally written, a controller could use an Infrastructure client directly when all of these
 were true:
@@ -464,7 +463,7 @@ Use `IAppLogService<T>`, never `ILogger<T>`. Every action needs:
 
 That includes actions that return files (PDFs, downloads): log before returning `File()`.
 
-**Exception:** actions that change security settings log failures only (see CLAUDE.md).
+**Exception:** actions that change security settings log failures only (see `docs/best-practices-api.md`).
 
 ### 5. Every answer uses `ApiResponse<T>`
 
@@ -811,4 +810,4 @@ public async Task Validate_SourceCodeOneOverMaxLength_HasError()
 | `src/Aurum.Api/Program.cs` | Where MediatR and FluentValidation are set up, and sign-in (`AddSessionAuthentication`) |
 | `src/Aurum.App.Application/Sessions/`, `Users/` | The features with commands: sign-in, sign-out, register, passwords and status (D-31) |
 | `src/Aurum.Api/Auth/SessionClaims.cs` | Reading the signed-in user's id and session in a controller |
-| `src/Aurum.App.Infrastructure.Auth/CLAUDE.md` | The sign-in rules that are easy to break, and why the commands take row and advisory locks |
+| `docs/code-overview.md`, section 13 | How sign-in works, and why the commands lock rows first |

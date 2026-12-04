@@ -13,8 +13,7 @@
          not a dependency bump.
 
          AutoMapper is deliberately ABSENT: every published version, 15.0.1 included, carries the
-         unpatched high-severity advisory GHSA-rvv3-g6hj-g44x. Handlers map entity to DTO by hand
-         (CLAUDE.md). -->
+         unpatched high-severity advisory GHSA-rvv3-g6hj-g44x. Handlers map entity to DTO by hand. -->
     <PackageReference Include="MediatR" Version="12.5.0" />
     <PackageReference Include="FluentValidation" Version="11.11.0" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="11.11.0" />

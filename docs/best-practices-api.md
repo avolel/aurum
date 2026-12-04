@@ -2,11 +2,8 @@
 
 > Where to put your code, what each layer does, and the rules every change should follow.
 
-This guide describes the target shape of the API. Some of it isn't built yet. There are two
-controllers serving four read-only endpoints, with their logic in
-`src/Aurum.App.Application/Prices/`, but no
-commands, no feature repositories, no generic repository and no `ValidateUserId` helper so far. Where a rule
-refers to something that doesn't exist yet, it says so. For what exists today, see CLAUDE.md.
+This guide describes the target shape of the API. Where a rule refers to something that doesn't exist
+yet, it says so. For what exists today, see `docs/code-overview.md`.
 
 A few terms used throughout:
 
@@ -156,7 +153,7 @@ Aurum.App.Infrastructure.Data/
 - A repository's interface and class both live in `Aurum.App.Infrastructure.Data/Repositories/{Feature}/`.
 - Validators live in `Aurum.App.Application/{Feature}/Validators/`.
 - There's no `Mappings/` folder. AutoMapper isn't used here, because every published version has an
-  unfixed high-severity security warning (see CLAUDE.md). Handlers copy entity fields into DTOs by hand.
+  unfixed high-severity security warning. Handlers copy entity fields into DTOs by hand.
 
 ---
 
@@ -219,13 +216,14 @@ Request → Controller → IMediator.Send() → Behaviors → Handler → Reposi
 3. Returns an `ApiResponse<T>`.
 
 **About logging twice:** `LoggingBehavior` already writes a generic success or error row for every
-request. CLAUDE.md says every controller action must *also* log success and error itself, with details
-the generic row can't know: IDs, row counts, whether something came from memory. So one request
-usually produces two rows. That's on purpose. **Keep the explicit `appLogService.LogAsync(...)` calls
+request. Every controller action must *also* log success and error itself, with details the
+generic row can't know: IDs, row counts, whether something came from memory. So one request usually
+produces two rows. That's on purpose. **Keep the explicit `appLogService.LogAsync(...)` calls
 for success and error in every action.**
 
 The one exception is actions that change security settings: those log **failures only**. Don't add
-a success log to one. No test checks this yet, so it is up to review.
+a success log to one. No test checks this yet, so it is up to review. Lock, unlock, deactivate and
+password changes don't count as security settings: they log success too (D-31).
 
 ### What a controller does NOT do
 

@@ -283,7 +283,7 @@ the queue needs (the move, a status, when it was queued). Item 6 adds the rest.
 ## 2. A minimal news feed · built
 
 Only enough news for explanations to cite. Scoring, tagging and the other sources are Phase 3.
-The code is in `src/Aurum.App.Infrastructure.Pricing/News/`, and its `CLAUDE.md` has the details.
+The code is in `src/Aurum.App.Infrastructure.Pricing/News/`, and D-29 has the details.
 
 - [x] RSS readers for 3 feeds (2026-11-21, D-29): **Investing.com commodities, FXStreet and CNBC
       Finance**, in `NewsFeed.All`. The plan's Kitco and MarketWatch were dropped. Kitco has no feed,
@@ -325,8 +325,8 @@ The code is in `src/Aurum.App.Infrastructure.Pricing/News/`, and its `CLAUDE.md`
 
 ## 3. Connecting to Ollama · built
 
-The code is in `src/Aurum.App.Infrastructure.AI/`, a project of its own (D-30), and its `CLAUDE.md`
-has the details. Built 2026-11-24 to 2026-11-25.
+The code is in `src/Aurum.App.Infrastructure.AI/`, a project of its own. D-30 has the
+details. Built 2026-11-24 to 2026-11-25.
 
 - [x] `IOllamaClient`: chat and embeddings, a time limit per request, retries. It reads
       `Ollama:BaseUrl`. Each attempt may take 3 minutes, with 2 attempts and a 2-second wait between,

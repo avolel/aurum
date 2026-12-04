@@ -9,7 +9,7 @@ It sits beside the other documents like this:
 | Document | What it tells you |
 |---|---|
 | `README.md` | What the app is, what it does and how to start it. |
-| `CLAUDE.md` | Rules for working in the code, and the reasons behind the trickiest parts. |
+| `CLAUDE.md` | A short list of commands, the rules that are easy to break, and where to read more. |
 | `ops/decisions/decisions.md` | Each design choice (D-1, D-2, …), with the options I turned down. |
 | `ops/phase-1-todo.md` | Phase 1's work list, all done. |
 | `ops/phase-2-todo.md` | Phase 2's work list: AI explanations of price moves. Item 0, choosing the model, is done. Item 1, the economic figures, is built apart from two checks by hand on a real release morning. Item 2, the news feed, is built and checked with a real run. Two of its three feeds' terms forbid automated reading on their wording, which D-29 accepts for a build only the owner uses. Item 3, the Ollama client, is built and checked by hand against the real Ollama (D-30). |
@@ -63,6 +63,7 @@ If you change how a piece works, update its section here too.
 - [10. Settings](#10-settings)
   - [What makes the app refuse to start](#what-makes-the-app-refuse-to-start)
 - [11. The database](#11-the-database)
+  - [Running `dotnet ef` by hand](#running-dotnet-ef-by-hand)
 - [12. The read endpoints, the request pipeline and app logging](#12-the-read-endpoints-the-request-pipeline-and-app-logging)
   - [The four read endpoints (item 8, D-20)](#the-four-read-endpoints-item-8-d-20)
   - [The economic-figures endpoint (Phase 2 item 1, D-27)](#the-economic-figures-endpoint-phase-2-item-1-d-27)
@@ -1363,6 +1364,31 @@ Things that will catch you out:
   itself, as the quota governor and `PriceEventSql` do. The app's own SQL never uses the SQL
   `now()` function. The two migrations that add `price_sources` rows do use it, because a migration
   runs outside the app and the app's clock can't reach it.
+- **The two add-ons are listed in two places**: `ops/db/init/01-extensions.sql` and
+  `AurumDbContext.OnModelCreating`. That works because the app's database user is a superuser (a user
+  with full rights). With a less powerful user, only the first file could turn them on.
+
+### Running `dotnet ef` by hand
+
+`dotnet ef` is the command-line tool for migrations. Run it from the repository root, with no
+`--startup-project`:
+
+```bash
+dotnet ef migrations add <Name>       --project src/Aurum.App.Infrastructure.Data
+dotnet ef migrations list             --project src/Aurum.App.Infrastructure.Data
+dotnet ef migrations script --idempotent --project src/Aurum.App.Infrastructure.Data
+dotnet ef database update             --project src/Aurum.App.Infrastructure.Data   # rarely needed: the app migrates at startup
+```
+
+`AurumDbContextFactory` finds the connection string. It uses the first of these that is set:
+
+1. `ConnectionStrings__Aurum`, exported in the terminal.
+2. `AURUM_DESIGN_CONNECTION` in `.env`.
+3. `ConnectionStrings__Aurum` in `.env`.
+
+**Commands that connect to the database, such as `database update`, need the second one.** The third
+says `Host=postgres`, a name that only works inside Docker. `AURUM_DESIGN_CONNECTION` points at the same
+database as `Host=localhost`.
 
 ---
 
@@ -1438,7 +1464,7 @@ Rules worth knowing:
   date such as `from=yesterday`, which gets the web framework's own error format instead of
   `ApiResponse`.
 
-`CLAUDE.md` holds the full rules for controllers, handlers, validators and their tests.
+`docs/best-practices-api.md` holds the full rules for controllers, handlers, validators and their tests.
 
 ### The economic-figures endpoint (Phase 2 item 1, D-27)
 
@@ -1459,7 +1485,7 @@ fills the tables.
 - `AgeDays` is worked out in the handler only, so the endpoint and item 6's prompt can't disagree.
 - **400** when `asOf` is in the future, checked against the injected clock.
 
-The code is in `Aurum.App.Application/Macro/`; its `CLAUDE.md` has the details.
+The code is in `Aurum.App.Application/Macro/`.
 
 ### App logging
 
@@ -1817,7 +1843,7 @@ prices are the same every run. The test checks the exact list of events that com
 the file, keep every move at least $0.80 away from its threshold, more than the noise can shift
 two prices, or the noise decides the result (D-21).
 
-Four things to know before writing a test:
+Things to know before writing a test:
 
 1. **Why a real database, not an in-memory one?** TimescaleDB tables and the counter's locking SQL
    behave differently from any fake. A fake would prove nothing.
@@ -1830,6 +1856,17 @@ Four things to know before writing a test:
 4. **Some tests exist to lock a decision in place**, not to find a bug. For example,
    `Transport_failure_still_spends_the_lease` is the written form of "no refunds". Don't delete one
    because it looks like it tests nothing; check the decision log first.
+5. **Tests that run things at the same time need one `DbContext` each.** A `DbContext` can't be shared
+   between threads. If such a test passes first time, break the code on purpose and check that it fails.
+6. **Tests share one database.** Each class deletes the rows it depends on in `InitializeAsync`, and the
+   classes that use the database run one at a time.
+7. **A fake feed being called doesn't mean the poll has finished.** The price is saved afterwards, so
+   wait for the saved row with `WaitUntilAsync`, as `PricePollingServiceTests` does.
+8. **Never edit a saved FRED, BLS or news answer by hand.** Save a new one from a real call, and check it
+   for an API key before committing it.
+9. **Adding an optional parameter to `IAppLogService<T>` breaks the tests that use `Verify`**, because
+   Moq makes each one name every parameter.
+10. **A failing lock test in `OllamaClientTests` takes 30 seconds**, so it hasn't hung.
 
 ---
 
@@ -1876,7 +1913,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | See whether the AI models are ready | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "Action" IN ('OllamaModelsLoaded', 'OllamaModelMissing', 'OllamaStartupCheckFailed') ORDER BY "CreatedAt" DESC;`, then `docker exec aurum-ollama ollama ps`. |
 | Change a prompt | Add a new file, `ops/prompts/<name>.v<n+1>.md`; the highest version is loaded. Don't edit a version in place: its number would then stand for two different texts (D-30). |
 | Add a field to an AI answer | The record in `Infrastructure.AI/Ollama/Answers/`. The schema sent to Ollama is built from it. An enum field needs `[JsonConverter(typeof(NamesOnlyEnumConverter<T>))]`, or it goes out as a number. |
-| Add an endpoint | Copy the shape of `Prices/` (section 12), then `CLAUDE.md` → "Controller Rules". Every endpoint needs a controller, handler and validator test file. It needs a signed-in user unless you add `[AllowAnonymous]`; if you do, add it to the list in `EndpointAuthorizationTests` too. For an Admin-only action add `[Authorize(Policy = AuthConstants.AdminPolicy)]`. |
+| Add an endpoint | Copy the shape of `Prices/` (section 12), then the checklist in `docs/best-practices-api.md`. Every endpoint needs a controller, handler and validator test file. It needs a signed-in user unless you add `[AllowAnonymous]`; if you do, add it to the list in `EndpointAuthorizationTests` too. For an Admin-only action add `[Authorize(Policy = AuthConstants.AdminPolicy)]`. |
 | Add a command that changes data | Copy `Users/`: the command, its handler, a validator with fixed messages, and their tests. If it ends sessions, load the user with a `ForUpdate` read first (section 13). |
 | Create the first account | `POST /api/v1/users` with a name and a password of 12 or more characters, before anyone else registers. It becomes the Admin. |
 | Try the endpoints in Swagger | Run in Development, sign in with `POST /api/v1/sessions`, copy the `token`, and paste it into the Authorize button. |
