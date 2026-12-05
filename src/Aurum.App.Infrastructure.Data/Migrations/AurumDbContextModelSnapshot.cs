@@ -24,6 +24,36 @@ namespace Aurum.App.Infrastructure.Data.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Explanations.Explanation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("MoveId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MoveId")
+                        .IsUnique();
+
+                    b.ToTable("explanations", (string)null);
+                });
+
             modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Logging.AppLog", b =>
                 {
                     b.Property<long>("Id")
@@ -355,6 +385,9 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                     b.Property<bool>("IsCrossSource")
                         .HasColumnType("boolean");
 
+                    b.Property<long?>("MoveId")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("SampleCount")
                         .HasColumnType("integer");
 
@@ -408,12 +441,52 @@ namespace Aurum.App.Infrastructure.Data.Migrations
 
                     b.HasIndex("BaselineSourceCode");
 
+                    b.HasIndex("MoveId");
+
                     b.HasIndex("SourceCode");
 
                     b.HasIndex("Symbol", "WindowCode", "WindowEndedAt")
                         .IsUnique();
 
                     b.ToTable("price_events", (string)null);
+                });
+
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Pricing.PriceMove", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<DateTimeOffset>("FirstEventAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("LastEventAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Symbol")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("price_moves", (string)null);
                 });
 
             modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Pricing.PriceSource", b =>
@@ -556,6 +629,15 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Explanations.Explanation", b =>
+                {
+                    b.HasOne("Aurum.App.Infrastructure.Data.Entities.Pricing.PriceMove", null)
+                        .WithMany()
+                        .HasForeignKey("MoveId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Macro.MacroObservation", b =>
                 {
                     b.HasOne("Aurum.App.Infrastructure.Data.Entities.Macro.MacroSeries", "Series")
@@ -574,6 +656,11 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                         .HasForeignKey("BaselineSourceCode")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Aurum.App.Infrastructure.Data.Entities.Pricing.PriceMove", null)
+                        .WithMany()
+                        .HasForeignKey("MoveId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Aurum.App.Infrastructure.Data.Entities.Pricing.PriceSource", null)
                         .WithMany()

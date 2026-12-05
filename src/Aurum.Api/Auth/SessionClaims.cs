@@ -16,7 +16,7 @@ internal static class SessionClaims
     /// </remarks>
     public static long UserId(this ClaimsPrincipal user) =>
         long.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!, CultureInfo.InvariantCulture);
-   
+
     public static string SessionHash(this ClaimsPrincipal user) =>
         user.FindFirstValue(SessionAuthenticationHandler.SessionHashClaim)
         ?? throw new InvalidOperationException("The signed-in request has no session claim.");
