@@ -255,7 +255,7 @@ public class PricePollingService(
             // The classifier only returns windows that have a threshold, so the key is present.
             var cooldown = significance.Value.Windows[priceEvent.WindowCode].Cooldown;
 
-            if (await PriceEventSql.InsertAsync(db, priceEvent, cooldown, clock.GetUtcNow(), ct))
+            if (await PriceEventSql.InsertAsync(db, priceEvent, cooldown, clock.GetUtcNow(), ct) is not null)
             {
                 await logger.LogAsync(LogType.SystemLog,
                     "PriceEvent",

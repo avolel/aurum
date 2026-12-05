@@ -17,15 +17,17 @@ namespace Aurum.App.Infrastructure.Pricing.Deltas;
 /// </remarks>
 internal static class PriceEventSql
 {
-    /// <summary>Returns true when a row was written, false when the waiting period or the unique rule held it back.</summary>
-    public static async Task<bool> InsertAsync(
+    /// <summary>Returns the new row's Id, or null when the waiting period or the unique rule held it back.</summary>
+    public static async Task<long?> InsertAsync(
         AurumDbContext db, PriceEvent e, TimeSpan cooldown, DateTimeOffset now, CancellationToken ct)
     {
         var quietUntilAfter = e.WindowEndedAt - cooldown;
 
         // CAST on Volatility: a null parameter carries no type, and Postgres reads an untyped value
         // in a SELECT list as text, which a numeric column refuses.
-        var written = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        // ToListAsync, not SingleOrDefaultAsync: EF would wrap the SQL in a subquery to add a LIMIT,
+        // and Postgres refuses an INSERT inside a subquery.
+        var ids = await db.Database.SqlQuery<long>($"""
             INSERT INTO price_events
                 ("Symbol", "DetectedAt", "WindowCode", "WindowStartedAt", "WindowEndedAt", "Direction",
                  "StartMid", "EndMid", "DeltaAbsolute", "DeltaPercent", "VelocityPercentPerMinute",
@@ -40,8 +42,9 @@ internal static class PriceEventSql
                  WHERE "Symbol" = {e.Symbol} AND "WindowCode" = {e.WindowCode}
                    AND "WindowEndedAt" > {quietUntilAfter})
             ON CONFLICT ("Symbol", "WindowCode", "WindowEndedAt") DO NOTHING
-            """, ct);
+            RETURNING "Id" AS "Value"
+            """).ToListAsync(ct);
 
-        return written == 1;
+        return ids.Count == 0 ? null : ids[0];
     }
 }
