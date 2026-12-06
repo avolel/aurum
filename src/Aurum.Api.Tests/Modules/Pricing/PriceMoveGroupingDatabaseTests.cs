@@ -6,6 +6,7 @@ using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Aurum.Api.Tests.Modules.Pricing;
 
@@ -181,5 +182,36 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
         var move = Assert.Single((await ReadAllAsync()).Moves);
         Assert.Equal(Opened.AddMinutes(15), move.LastEventAt);
         Assert.Equal(Opened - DeltaWindow.OneHour.Length, move.StartedAt);
+    }
+
+    [Fact]
+    public async Task Failed_explanation_insert_leaves_no_move()
+    {
+        // The move is saved before the explanation. Without one transaction it would be left with
+        // no explanation, and nothing would ever queue one.
+        long eventId;
+        await using (var db = fixture.CreateDbContext(interceptor: new FailingExplanationSaveInterceptor()))
+        {
+            var e = Event(DeltaWindow.FifteenMinutes, Opened);
+            eventId = (await PriceEventSql.InsertAsync(db, e, TimeSpan.FromMinutes(1), e.DetectedAt, Ct))!.Value;
+
+            await Assert.ThrowsAsync<DbUpdateException>(() =>
+                PriceMoveGrouping.AttachAsync(db, eventId, e, Options(), e.DetectedAt, Ct));
+        }
+
+        var (moves, explanations, events) = await ReadAllAsync();
+        Assert.Empty(moves);
+        Assert.Empty(explanations);
+        Assert.Null(Assert.Single(events, x => x.Id == eventId).MoveId);
+    }
+
+    /// <summary>Fails any save that adds an explanation.</summary>
+    private sealed class FailingExplanationSaveInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<Explanation>().Any(x => x.State == EntityState.Added)
+                ? throw new DbUpdateException("Explanation save failed on purpose.")
+                : base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 }
