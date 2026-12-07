@@ -148,6 +148,15 @@ builder.Services.AddOptions<SignificanceOptions>()
         SignificanceOptions.ValuesAreInRange,
         $"{SignificanceOptions.SectionName}: every MinPercent and Cooldown must be positive, and "
           + "CrossSourceMagnitudeMultiplier must be at least 1.")
+    .Validate(
+        SignificanceOptions.MoveLimitsAreInRange,
+        $"{SignificanceOptions.SectionName}: MoveJoinGap must be positive, and MoveMaxLength at least "
+          + "MoveJoinGap; at zero, nearly every event starts its own move.")
+    // Reads PollInterval rather than duplicating it: the gap must cover one poll at the real cadence (D-32).
+    .Validate<IOptions<PricePollingOptions>>(
+        (o, polling) => SignificanceOptions.JoinGapCoversPollInterval(o, polling.Value.PollInterval),
+        $"{SignificanceOptions.SectionName}:MoveJoinGap must be at least PricePolling:PollInterval; "
+          + "below it, every poll starts a new move.")
     .ValidateOnStart();
 
 builder.Services.AddOptions<PriceFeedResilienceOptions>()

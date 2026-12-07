@@ -130,6 +130,23 @@ public class ShippedConfigurationTests
     }
 
     /// <summary>
+    /// The shipped move limits pass the boot rules at the shipped cadence (D-32). Without them in
+    /// appsettings.json they bind to zero and nearly every event starts its own move.
+    /// </summary>
+    [Fact]
+    public void Shipped_move_limits_are_valid_at_the_shipped_cadence()
+    {
+        var config = BuildConfiguration();
+        var options = config.GetSection(SignificanceOptions.SectionName).Get<SignificanceOptions>()!;
+        var polling = config.GetSection(PricePollingOptions.SectionName).Get<PricePollingOptions>()!;
+
+        Assert.True(SignificanceOptions.MoveLimitsAreInRange(options),
+            $"MoveJoinGap {options.MoveJoinGap}, MoveMaxLength {options.MoveMaxLength}.");
+        Assert.True(SignificanceOptions.JoinGapCoversPollInterval(options, polling.PollInterval),
+            $"MoveJoinGap {options.MoveJoinGap} is below PollInterval {polling.PollInterval}.");
+    }
+
+    /// <summary>
     /// The shipped file, then the credentials an operator supplies through <c>.env</c>. The
     /// in-memory layer comes second so it overrides the empty keys.
     /// </summary>

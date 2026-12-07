@@ -15,7 +15,46 @@ public class SignificanceOptionsTests
 
         Assert.True(SignificanceOptions.WindowKeysAreKnown(options));
         Assert.True(SignificanceOptions.ValuesAreInRange(options));
+        Assert.True(SignificanceOptions.MoveLimitsAreInRange(options));
+        Assert.True(SignificanceOptions.JoinGapCoversPollInterval(options, TimeSpan.FromMinutes(15)));
         Assert.True(Validator.TryValidateObject(options, new ValidationContext(options), null, true));
+    }
+
+    [Theory]
+    [InlineData("00:00:00")] // what a missing setting binds to
+    [InlineData("-00:30:00")]
+    public void A_non_positive_join_gap_is_refused(string gap)
+    {
+        var options = Valid();
+        options.MoveJoinGap = TimeSpan.Parse(gap, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.False(SignificanceOptions.MoveLimitsAreInRange(options));
+    }
+
+    [Theory]
+    [InlineData("02:00:00", true)]
+    [InlineData("00:30:00", true)]  // equal to the gap: a move can still take one join
+    [InlineData("00:29:59", false)] // shorter than one gap
+    [InlineData("00:00:00", false)]
+    public void Max_length_must_be_at_least_the_join_gap(string maxLength, bool valid)
+    {
+        var options = Valid();
+        options.MoveMaxLength = TimeSpan.Parse(maxLength, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(valid, SignificanceOptions.MoveLimitsAreInRange(options));
+    }
+
+    [Theory]
+    [InlineData("00:15:00", true)]
+    [InlineData("00:30:00", true)]  // equal to the gap: the next poll still joins
+    [InlineData("00:30:01", false)] // every poll would start a new move
+    [InlineData("00:00:00", true)]  // left to the PricePolling validator, which refuses it
+    public void Join_gap_must_cover_the_poll_interval(string pollInterval, bool valid)
+    {
+        var options = Valid(); // MoveJoinGap is 30 minutes
+
+        Assert.Equal(valid, SignificanceOptions.JoinGapCoversPollInterval(
+            options, TimeSpan.Parse(pollInterval, System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     [Theory]
@@ -96,7 +135,13 @@ public class SignificanceOptionsTests
 
     private static SignificanceOptions Valid()
     {
-        var options = new SignificanceOptions { ThresholdProfile = "test-v1", CrossSourceMagnitudeMultiplier = 2m };
+        var options = new SignificanceOptions
+        {
+            ThresholdProfile = "test-v1",
+            CrossSourceMagnitudeMultiplier = 2m,
+            MoveJoinGap = TimeSpan.FromMinutes(30),
+            MoveMaxLength = TimeSpan.FromHours(2),
+        };
         foreach (var window in DeltaWindow.All)
         {
             options.Windows[window.Code] = new SignificanceWindowOptions { MinPercent = 0.25m, Cooldown = window.Length };
