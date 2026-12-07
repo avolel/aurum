@@ -61,6 +61,7 @@ When you add a decision, add a line for it here too.
 - [D-29 — News comes from three RSS feeds, is filtered before it's saved, and is read every 15 minutes](#d-29--news-comes-from-three-rss-feeds-is-filtered-before-its-saved-and-is-read-every-15-minutes)
 - [D-30 — The Ollama client is its own project, sends one request at a time, and accepts only answers of a fixed shape](#d-30--the-ollama-client-is-its-own-project-sends-one-request-at-a-time-and-accepts-only-answers-of-a-fixed-shape)
 - [D-31 — Sign-in uses a random token checked in Redis, and every endpoint needs it unless marked open](#d-31--sign-in-uses-a-random-token-checked-in-redis-and-every-endpoint-needs-it-unless-marked-open)
+- [D-32 — Events are grouped into moves by their end times, and each move is explained once](#d-32--events-are-grouped-into-moves-by-their-end-times-and-each-move-is-explained-once)
 
 ## The machine these decisions were made on
 
@@ -1672,7 +1673,8 @@ the one place a number is handed out, and puts both codes on `WindowDelta` as `S
 which contains the 5-minute one. If all three cross their thresholds, this item saves three events.
 Merging them into one belongs in Phase 2, with the explanation feature, because that is what actually
 suffers from writing three explanations for one move
-(`Each_window_that_crosses_its_threshold_is_its_own_event`).
+(`Each_window_that_crosses_its_threshold_is_its_own_event`). **Done by D-32:** each window still saves
+its own event, and the events are grouped into one move, which is explained once.
 
 **Known limit: one poller only.** The `NOT EXISTS` check is not safe between two copies of the app
 inserting at the same moment; both could see no recent event and both save. The unique rule still
@@ -2951,3 +2953,94 @@ Turned down:
 - **A serializable transaction for register.** Explained above.
 - **Taking user ids, roles or sessions from the request body.** The client could write anyone's.
   They come from what the server attached to the request after checking the token.
+
+## D-32 — Events are grouped into moves by their end times, and each move is explained once
+
+One real price move saves several events. In one poll the 15-minute and 1-hour windows can both
+cross their thresholds, and the next poll can fire the 15-minute window again. Item 6 explains moves,
+not events. Without grouping, one move would get three or four explanations.
+
+**DECIDED:**
+
+- **A new `price_moves` table.** One row is one real move: its symbol, its direction (`Up` or
+  `Down`), `StartedAt` (the earliest window start of its events), `FirstEventAt` (when the event that
+  opened it ended) and `LastEventAt` (the latest end time that joined it). Each `price_events` row
+  gets a `MoveId` pointing at its move. Events saved before this change have none.
+- **One explanation per move.** When a move is created, the app writes a waiting row in
+  `explanations`. That row is the move's place in the queue for item 6. A unique index on
+  `explanations.MoveId` makes the database refuse a second row for the same move, even if the code
+  tried. Events that join the move later don't queue another one. The row's `CreatedAt` is when the
+  move was queued, so there is no separate column for it.
+- **The rule.** An event joins the newest move with the same symbol **and the same direction** when
+  both of these hold:
+  - it ended no more than `MoveJoinGap` after the move's last event, and
+  - it ended no more than `MoveMaxLength` after the move's first event.
+
+  Otherwise it opens a new move. There is no "closed" column. A move is closed when no event can join
+  it any more.
+- **Times are the prices' own times** (`WindowEndedAt`), never the clock, so replaying old prices
+  gives the same moves. This is the same choice D-18 made for the waiting period.
+- **Two settings, in `Significance` beside the thresholds**, with no defaults in code:
+  - `MoveJoinGap`, 30 minutes. That is two polls at the 15-minute rate, so one missed poll doesn't
+    split a move.
+  - `MoveMaxLength`, 2 hours. A trend that lasts all day gets a new move, and a new explanation, every
+    2 hours, not one for the whole day.
+
+  The app refuses to start if `MoveJoinGap` is zero or less, if `MoveMaxLength` is shorter than
+  `MoveJoinGap`, or if `MoveJoinGap` is shorter than `PricePolling:PollInterval`. Without the last
+  check, every poll would open a new move. A setting left out reads as zero, so the first check also
+  catches a missing one.
+- **One poll's events are saved and grouped in one database transaction.** If any step fails, none of
+  that poll's events, moves or waiting rows are kept. An event saved without a move would never be
+  explained, and nothing would notice. The price itself was saved earlier and stays (D-16, D-18). The
+  "PriceEvent" log lines are written after the transaction is saved, so an event that was undone is
+  never logged as saved.
+- **The newest move is read from the database each time**, not held in memory. A restart doesn't lose
+  the move that is still open (`Open_move_is_found_after_a_restart`).
+
+A worked example with the shipped settings:
+
+| Event ends at | Event | What happens |
+|---|---|---|
+| 10:00 | 15m Up and 1h Up | The first opens move A and queues it. The second joins A. |
+| 10:15 | 15m Up | Joins A: 15 minutes after A's last event. |
+| 10:45 | 15m Up | Joins A: exactly 30 minutes, which still counts. |
+| 11:30 | 15m Up | Opens move B: 45 minutes after A's last event. |
+| 11:45 | 5m Down | Opens move C: there is no Down move to join. |
+
+And a steady trend that fires every 15 minutes from 10:00: the 12:00 event joins (exactly 2 hours after
+the first), and the 12:15 event opens a new move.
+
+**Why end times, and not overlapping time spans.** The plan first said "an event joins a move when
+their time spans overlap". A 1-day event's span covers the last 24 hours, so it overlaps almost any
+move from today. A fresh move would join an old one that was already queued, and never be explained.
+Fixing that needs extra rules about which part of a span counts. Those rules end up as the end-time
+rule, only harder to read.
+
+**Why the newest move of the same direction.** Nested windows can point different ways: the 15-minute
+move can be down while the 1-day move is up. If an event joined the newest move of either direction,
+those mixed events would keep opening new moves, one every poll.
+
+**Known limits.**
+
+- **A move that grows after it is queued keeps its first explanation.** Explaining it again is not part
+  of Phase 2.
+- **Rise, fall, rise within 30 minutes:** the second rise joins the first rising move, and the fall is
+  its own move.
+- **A 1-day event that opens a move sets `StartedAt` 24 hours back.** Item 6 uses the start time for
+  its news search (D-27), so that search is wide for such a move.
+- **Only one copy of the app may poll.** "Find the newest move, then write" isn't safe with two
+  writers. The unique index still stops a second explanation for one move.
+- **The startup check allows `MoveJoinGap` equal to `PollInterval`.** At that value, one missed poll
+  splits a move. The shipped 30 minutes is two polls, so it doesn't.
+- **A move can't be deleted while its events or its explanation point at it.** Both links refuse the
+  delete. Running the grouping again over old events would need that changed first.
+
+Turned down:
+
+- **Overlapping time spans.** Explained above.
+- **The newest move of either direction.** Explained above.
+- **A "closed" flag, set by a timer.** The two limits already say when a move can no longer grow, so
+  a flag would only repeat them.
+- **Explaining a move again when it grows.** It would mean two explanations for one move, the thing
+  this decision exists to stop.

@@ -28,6 +28,7 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
   - [The latest price (`LatestQuoteCache`)](#the-latest-price-latestquotecache)
   - [Price moves (`DeltaEngine`)](#price-moves-deltaengine)
   - [From a move to a saved event (`SignificanceClassifier`, `PriceEventSql`)](#from-a-move-to-a-saved-event-significanceclassifier-priceeventsql)
+  - [From saved events to one move (`PriceMoveGrouping`)](#from-saved-events-to-one-move-pricemovegrouping)
 - [9. Live updates to apps (`PriceHub`)](#9-live-updates-to-apps-pricehub)
 - [10. Settings](#10-settings)
   - [What makes the app refuse to start](#what-makes-the-app-refuse-to-start)
@@ -131,7 +132,7 @@ flowchart TD
     B -. "5c PriceUpdate" .-> A
     P <-- "⑥ in: symbol<br/>out: DeltaSnapshot, built again" --> D
     P <-- "⑦ in: DeltaSnapshot + settings<br/>out: list of PriceEvent" --> S
-    P -- "⑧ in: each PriceEvent<br/>via PriceEventSql" --> DB
+    P -- "⑧ in: each PriceEvent<br/>via PriceEventSql, then<br/>grouped by PriceMoveGrouping" --> DB
 ```
 
 | Step | Who calls whom | In | Out | Why |
@@ -146,7 +147,7 @@ flowchart TD
 | 5c | Sender → apps | One `PriceUpdate`, built by `PriceUpdate.From` | Nothing | The only place pricing records become app messages (section 9). |
 | ⑥ | Poller → engine | The symbol | The `DeltaSnapshot`, built again | **The engine works out the snapshot twice per poll**, at 5b and here. It is cheap: six searches over about 150 prices, once every 15 minutes. |
 | ⑦ | Poller → classifier | The snapshot and the settings | A list of `PriceEvent`s | The classifier only decides which moves count. It has no clock and no database, so it is tested without either. |
-| ⑧ | Poller → database | Each event, through `PriceEventSql.InsertAsync` | Whether it was saved | The insert is skipped if the same window fired within its waiting period (D-18). |
+| ⑧ | Poller → database | Each event, through `PriceEventSql.InsertAsync`, then `PriceMoveGrouping.AttachAsync` | The new event's id, or nothing if it was skipped; then its move's id | The insert is skipped if the same window fired within its waiting period (D-18). Each saved event joins a move or opens one, and a new move is queued for explanation (D-32). One poll's events are all kept or all undone. |
 
 ---
 
@@ -252,7 +253,8 @@ and the session store themselves. Its classes are `internal` (hidden outside the
 | `Common/CursorPage.cs` | `CursorPage<T>` (one page plus `NextCursor`) and `Cursor`, the bookmark the history and events endpoints page with. |
 | `Constants/ErrorMessages.cs` | Messages the endpoints send back, such as the 503 "no price yet" text. |
 | `Constants/SupportedSymbol.cs` | The price symbols: `XAUUSD` (gold in US dollars) and `XAGUSD` (silver). `All` lists both. `Find` matches a symbol typed in any case and returns the stored spelling. |
-| `Constants/PriceEventDirection.cs` | `"Up"` and `"Down"`, for the `price_events` table. |
+| `Constants/PriceEventDirection.cs` | `"Up"` and `"Down"`, for the `price_events` and `price_moves` tables. |
+| `Constants/ExplanationStatus.cs` | The values of `explanations.Status`. Only `Waiting` so far; item 6 adds the rest. |
 | `Constants/FredConstants.cs` | FRED's date format (`yyyy-MM-dd`) and the `"."` it sends for a period with no figure. |
 | `Constants/BlsConstants.cs` | BLS's success status (`REQUEST_SUCCEEDED`), the `"-"` it sends for a period with no figure, and `M13`, its annual average, which the client skips. |
 | `Constants/NewsArticleConstants.cs` | The size of each `news_articles` text column: source 64, title 512, link 2,048, extract 300. The table setup and `RssClient` both read it. `RssClient` cuts titles and extracts to fit and skips an article whose link is too long, because one value that is too long fails the whole feed's save. |
@@ -269,14 +271,15 @@ and the session store themselves. Its classes are `internal` (hidden outside the
 |---|---|
 | `AurumDbContext.cs` | The Entity Framework (EF, the library that maps C# classes to tables) context. Defines every table, column size and index. Fills in `CreatedAt`/`UpdatedAt` on save, using the injected clock. |
 | `AurumDbContextFactory.cs` | Used only by the `dotnet ef` command-line tool, so migrations can run without starting the app. Never runs in production. |
-| `Entities/Pricing/*.cs` | `PriceTick`, `PriceSource`, `PriceEvent`, `ApiQuotaWindow`. |
+| `Entities/Pricing/*.cs` | `PriceTick`, `PriceSource`, `PriceEvent`, `PriceMove`, `ApiQuotaWindow`. A `PriceMove` is one real move made of several events (D-32). |
+| `Entities/Explanations/Explanation.cs` | One move's explanation. For now only its move and a status: a `Waiting` row is the move's place in the queue for item 6 (`AddPriceMoves`). |
 | `Entities/Macro/*.cs` | `MacroSeries`, `MacroObservation` (the first migration creates their tables) and `MacroRelease`, one calendar row (`AddMacroReleases`). `FredImporter` writes all three, called by `MacroPollingService`. |
 | `Entities/News/NewsArticle.cs` | One saved news article: feed, headline, link, extract, publish time (`AddNewsArticles`). `NewsImporter` writes it, called by `NewsPollingService`. |
 | `Entities/Logging/AppLog.cs` | One row of the app's own durable log. |
 | `Entities/Users/User.cs` | One account (`AddUsers`). Never deleted. `User.NormalizeUserName` trims a name and puts it in capitals, so "Admin" and " admin" are one account. |
 | `Repositories/IUnitOfWork.cs` | `IUnitOfWork` and `UnitOfWork`: save changes, or run work inside one database transaction. |
 | `Repositories/Users/IUserRepository.cs` | `IUserRepository` and `UserRepository`: the reads and writes the sign-in and user commands need, including the two that lock a user's row and the one that takes the user-administration lock (section 13). |
-| `Migrations/` | Ten migrations: initial schema, extra price-service rows, app logs, price events, dropping the unused `price_sources.IsEnabled` and `price_sources.Priority` columns (one each), the log level column, the release calendar, news articles, and users. |
+| `Migrations/` | Eleven migrations: initial schema, extra price-service rows, app logs, price events, dropping the unused `price_sources.IsEnabled` and `price_sources.Priority` columns (one each), the log level column, the release calendar, news articles, users, and price moves with their explanations. |
 
 **`Aurum.App.Infrastructure.Pricing`** — almost all of the real logic lives here.
 
@@ -349,9 +352,10 @@ Aurum.App.Infrastructure.Pricing/
     ├── TickRingBuffer.cs               ← a fixed-size list of recent prices
     ├── DeltaWindow.cs                  ← the six windows: 1m, 5m, 15m, 1h, 4h, 1d
     ├── DeltaSnapshot.cs                ← the result: one move per window, or "no answer"
-    ├── SignificanceOptions.cs          ← the threshold and waiting period per window (settings)
+    ├── SignificanceOptions.cs          ← the threshold and waiting period per window, and the two move limits (settings)
     ├── SignificanceClassifier.cs       ← decides which moves are big enough to be events
-    └── PriceEventSql.cs                ← saves an event, unless one was saved too recently
+    ├── PriceEventSql.cs                ← saves an event, unless one was saved too recently; returns its id
+    └── PriceMoveGrouping.cs            ← puts a saved event into a move, and queues a new move (D-32)
 ```
 
 **`Aurum.App.Logging`** — the app's own log, saved to the `app_logs` table (see "App logging" in
@@ -559,7 +563,8 @@ flowchart TD
     G --> H["Save to database<br/>new row in price_ticks,<br/>times in price_sources"]
     H --> SEND["Send price and moves<br/>to subscribed apps<br/><i>a failure is logged, not fatal</i>"]
     SEND --> E2["Check each window's move<br/>against its threshold;<br/>save the big ones to price_events"]
-    E2 --> Z(["Wait for the next timer"])
+    E2 --> GR["Put each saved event into a move<br/>in price_moves; queue a new move<br/>in explanations<br/><i>one transaction with the save above</i>"]
+    GR --> Z(["Wait for the next timer"])
 
     F -- "out of allowance" --> C
     F -- "any other failure ❌" --> I["Add one failure<br/>to its breaker"]
@@ -578,6 +583,7 @@ Which class owns each box:
 | Timer, the two "Save" boxes, the "every service failed" branch | `PricePollingService` |
 | "Send price and moves" | `PricePollingService.TryPublishAsync` calls `IPriceBroadcaster`, which is `SignalRPriceBroadcaster` |
 | "Check each window's move" | `SignificanceClassifier` decides, `PriceEventSql` saves, `PricePollingService` calls both |
+| "Put each saved event into a move" | `PriceMoveGrouping.AttachAsync`, called by `PricePollingService.SaveEventsAsync` inside the same transaction as the event saves (section 8, D-32) |
 | "Get the list", the loop over services, the breaker checks | `FailoverPriceFeed` |
 | "Is its circuit breaker open?", "Add one failure" | `SourceCircuit` |
 | ★ "Ask it for a price" | `ApiNinjasSource`, `GoldApiIoSource` or `MetalPriceApiSource`, plus the layers in Zoom 2 |
@@ -662,6 +668,10 @@ worst case for exactly this reason.
 - **Events are saved after the send** (D-18, D-19), so an event never points at a price the database
   failed to keep, and a failed event can't stop apps hearing the price. If saving an event fails, the
   poll's normal error handling logs it, and the next poll measures again.
+- **One poll's events and their moves are saved together, or not at all** (D-32). They share one
+  database transaction. If grouping fails, the events are undone too, because an event with no move
+  would never be explained. The price saved before them stays. The "Price event" log lines are written
+  only after the transaction is saved.
 - **Successes are saved too.** Each service that was called gets its `LastSuccessAt` or `LastFailureAt`
   updated in `price_sources`. A skipped service gets nothing written, so the failure that opened its
   breaker stays visible.
@@ -709,11 +719,13 @@ Backup goldapi.io: 100 requests = 1.0 days of full outage coverage at one try pe
 Backup metalprice-api: 1000 requests = 10.4 days of full outage coverage at one try per poll, 3.5 at 3.
 Warmed XAUUSD from stored tick: api-ninjas, observed 2026-10-06T14:00:00Z, 00:12:31 old.
 Warmed XAUUSD price history: 144 of 144 stored ticks since 2026-10-05T02:12:31Z.
-Tick XAUUSD mid=4412.30 from api-ninjas, 812ms stale.
 Price event XAUUSD 15m Up 0.452100% (magnitude >= 0.40%).
+Tick XAUUSD mid=4412.30 from api-ninjas, 812ms stale.
 ```
 
-The last line only appears on a poll where a move crossed its threshold and was saved.
+The "Price event" line only appears on a poll where a move crossed its threshold and was saved. It is
+written once the poll's events and moves are saved, so it comes before the `Tick` line, which ends
+the poll.
 
 (The numbers above are made up to show the format.)
 
@@ -1104,9 +1116,68 @@ replaying old prices gives the same events.
 Things to know:
 
 - **Windows inside each other each fire.** A big 1-day move usually means a big 1-hour move too, so
-  one poll can save several events. Merging them is planned for Phase 2.
+  one poll can save several events. They stay separate rows, and are grouped into one move (next
+  section).
 - **Only one copy of the app may poll.** Two copies inserting at the same moment could both pass the
   `NOT EXISTS` check. The unique rule still stops exact repeats.
+- **`InsertAsync` returns the new event's id**, or nothing when the waiting period or the unique rule
+  held it back. Grouping needs the id. The SQL ends in `RETURNING "Id"`.
+
+### From saved events to one move (`PriceMoveGrouping`)
+
+One real price move saves several events: the 15-minute and 1-hour windows in one poll, then the
+15-minute window again on the next. Item 6 explains moves, not events, so each saved event is put
+into a move, a row in `price_moves` (D-32).
+
+`PriceMoveGrouping.Joins` is the rule. Like the classifier, it is a plain function with no clock and
+no database. An event joins the newest move with the same symbol **and the same direction** when both
+hold:
+
+```
+event.WindowEndedAt − move.LastEventAt  <= MoveJoinGap     (30 minutes: two polls)
+event.WindowEndedAt − move.FirstEventAt <= MoveMaxLength   (2 hours)
+```
+
+Otherwise the event opens a new move. A move has no "closed" flag. It is closed when no event can
+join it any more. Every time is the prices' own time, never the clock, so replaying old prices gives
+the same moves.
+
+Worked example with the shipped settings:
+
+| Event ends at | Event | What happens |
+|---|---|---|
+| 10:00 | 15m Up and 1h Up | The first opens move A and queues it. The second joins A. |
+| 10:15 | 15m Up | Joins A: 15 minutes after A's last event. |
+| 10:45 | 15m Up | Joins A: exactly 30 minutes, which still counts. |
+| 11:30 | 15m Up | Opens move B: 45 minutes after A's last event. |
+| 11:45 | 5m Down | Opens move C: there is no Down move to join. |
+
+`PriceMoveGrouping.AttachAsync` does the writes for one saved event:
+
+1. Read the newest move for the event's symbol and direction from the database. Nothing is held in
+   memory, so a restart doesn't lose an open move.
+2. If the event joins it, move `LastEventAt` later and `StartedAt` earlier when the event needs it.
+   Neither ever moves the other way, so an older event can't shrink a move.
+3. Otherwise, save a new move, then a `Waiting` row in `explanations` for it. That row is the move's
+   place in item 6's queue. A unique index on `explanations.MoveId` means the database refuses a second
+   row for one move.
+4. Set the event's `MoveId`.
+
+`PricePollingService.SaveEventsAsync` runs the inserts and `AttachAsync` for all of one poll's events
+inside one transaction, through `UnitOfWork.ExecuteInTransactionAsync`. `AttachAsync` has its own
+transaction too, but when one is already open it joins it instead of starting a second. So either
+every event, move and waiting row from the poll is kept, or none is.
+
+Both build `new UnitOfWork(db)` around the poll's own `DbContext` instead of taking one from the
+service container. The transaction must wrap the same context that does the writes.
+
+Things to know:
+
+- **A move that grows after it is queued keeps its one explanation.** Events that join later are
+  linked to it but don't queue another.
+- **A 1-day event that opens a move sets `StartedAt` 24 hours back**, so item 6's news search is wide
+  for that move.
+- **Events saved before this change have no `MoveId`.** They were never grouped and won't be.
 
 ---
 
@@ -1224,7 +1295,7 @@ and `Ollama__Jobs__Embed__Model`. Anything else is changed in `appsettings.json`
 | `PriceFeed:Resilience` | `MaxAttempts`, `RetryBackoffBase` | 3, 2 seconds | Tries per request, and the first wait between them. |
 | `PriceFeedCircuit` | `FailureThreshold`, `BreakDuration` | 3, 45 min (`appsettings.json`; the code's own default is 15 min) | The circuit breaker. |
 | `DeltaEngine` | `MaxSamplesPerSymbol`, `ToleranceFraction`, `MinSamplesForVolatility` | 8,640, 0.5, 5 | Price-move memory size and rules. |
-| `Significance` | `ThresholdProfile`, `CrossSourceMagnitudeMultiplier`, `Windows:<code>:MinPercent`, `Windows:<code>:Cooldown` | `default-v1`, 2.0, see below | Which moves become events, and how long a window stays quiet after one. |
+| `Significance` | `ThresholdProfile`, `CrossSourceMagnitudeMultiplier`, `MoveJoinGap`, `MoveMaxLength`, `Windows:<code>:MinPercent`, `Windows:<code>:Cooldown` | `default-v1`, 2.0, 30 minutes, 2 hours, see below | Which moves become events, and how long a window stays quiet after one. `MoveJoinGap` and `MoveMaxLength` decide which events are grouped into one move (section 8, D-32). They are not secrets, so they have no compose line. |
 | `Macro:Fred` | `BaseUrl`, `ApiKey` | `https://api.stlouisfed.org/fred/`, blank — **must be set** | FRED, for economic figures. `BaseUrl` must end in a slash, or the request path replaces `/fred`. Compose fills the key from `.env`'s `Macro__Fred__ApiKey`. |
 | `Macro:Bls` | `BaseUrl`, `ApiKey` | `https://api.bls.gov/publicAPI/v2/`, blank — **must be set** | BLS, for the newest month of CPI and jobs figures on release morning (D-23). `BaseUrl` must end in a slash, or the request path replaces `/v2`. Compose fills the key from `.env`'s `Macro__Bls__ApiKey`. |
 | `Macro:Polling` | `RefreshInterval`, `HistoryStart` | 6 hours, `2006-01-01` | How often `MacroPollingService` refreshes FRED. `HistoryStart` is where a series with no saved rows starts; a series that has rows re-reads from 60 days before its newest one. |
@@ -1271,6 +1342,8 @@ fix.
 | A `Significance:Windows` key isn't one of the six window codes (a typo would switch that window off). | `SignificanceOptions.WindowKeysAreKnown` |
 | A `MinPercent` or `Cooldown` is zero or less, or `CrossSourceMagnitudeMultiplier` is below 1. | `SignificanceOptions.ValuesAreInRange` |
 | `Significance:ThresholdProfile` is empty, which includes the whole section being missing. | `[Required]` on `SignificanceOptions` |
+| `MoveJoinGap` is zero or less, or `MoveMaxLength` is shorter than it. A setting left out reads as zero, so this also catches a missing one, which would open a new move for nearly every event. | `SignificanceOptions.MoveLimitsAreInRange` |
+| `MoveJoinGap` is shorter than `PollInterval`, so every poll would open a new move. | `SignificanceOptions.JoinGapCoversPollInterval`, wired in `Program.cs` |
 | `Macro:Fred:ApiKey` is blank, or `Macro:Fred:BaseUrl` is missing. | `[Required]` on `FredOptions` |
 | `Macro:Bls:ApiKey` is blank, or `Macro:Bls:BaseUrl` is missing. | `[Required]` on `BlsOptions` |
 | `Macro:Polling:RefreshInterval` is not positive, or `HistoryStart` is not a past date. | `Program.cs` |
@@ -1305,7 +1378,9 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 | `price_ticks` | One price from one service. Key is `(ObservedAt, Id)`. Kept 30 days. | `PricePollingService` | Cache and delta warm-up at startup; `/api/v1/price/history` |
 | `price_sources` | One price service: name, last success, last failure and why. | Seeded in migrations; `PricePollingService` updates the times | `/api/v1/price/sources`, and people looking at the database |
 | `api_quota_windows` | One service's request count for one month. | `PostgresQuotaGovernor` | `PostgresQuotaGovernor`, which `/api/v1/price/sources` also asks |
-| `price_events` | A price move over one window that crossed its threshold. Not split by time, so never deleted after 30 days. Unique on `(Symbol, WindowCode, WindowEndedAt)`. | `PriceEventSql`, called by `PricePollingService` | `PriceEventSql`, for the waiting-period check; `/api/v1/events` |
+| `price_events` | A price move over one window that crossed its threshold. Not split by time, so never deleted after 30 days. Unique on `(Symbol, WindowCode, WindowEndedAt)`. `MoveId` points at its move in `price_moves`; it is empty on events saved before moves existed. | `PriceEventSql`, called by `PricePollingService`; `PriceMoveGrouping` sets `MoveId` | `PriceEventSql`, for the waiting-period check; `/api/v1/events` |
+| `price_moves` | One real price move, made of one or more events of one symbol and direction: `StartedAt` (earliest window start of its events), `FirstEventAt` and `LastEventAt` (the end times of its first and latest events). No "closed" flag (D-32). | `PriceMoveGrouping`, called by `PricePollingService` | `PriceMoveGrouping`, to find the newest move to join |
+| `explanations` | One move's explanation. For now only `MoveId` and `Status` (`Waiting`). **Unique on `MoveId`**, so one move never gets two. `CreatedAt` is when the move was queued. Item 6 adds the rest of the columns and reads the waiting rows. | `PriceMoveGrouping`, when it opens a move | Nothing yet; item 6 will |
 | `app_logs` | One durable log entry. | `AppLogDrainService` | Nothing in code — for people |
 | `macro_series`, `macro_observations` | Economic data series and their values. A release figure's `ReleasedAt` is its release's New York time (08:30 for all three today) on its publish date; a daily market figure's is empty. On release morning BLS writes the month's row and FRED's value replaces it later (D-23). | `FredImporter`, called by `MacroPollingService` | `FredImporter`, to compare before it writes; `MacroPollingService`, for each series' newest date; `/api/v1/macro/snapshot` |
 | `macro_releases` | One CPI, jobs or PCE release at its publish time, or one Fed rate decision (`fomc`, 14:00 New York), in UTC. Unique on `(ReleaseCode, ScheduledAt)`. Never deleted, so a date FRED or the Fed later moves stays behind. | `FredImporter.SaveReleaseDatesAsync` and `SaveReleaseTimesAsync`, called by `MacroPollingService` | `MacroPollingService`, to decide when to wake; it skips `fomc` rows (D-26, D-28) |
@@ -1325,6 +1400,9 @@ Things that will catch you out:
   wrong order, so both were deleted (D-20).
 - **`price_events` is an ordinary table on purpose (D-18).** Do not turn it into a TimescaleDB table
   or give it the 30-day deletion. Events are the app's history and must outlive the prices.
+- **A move can't be deleted while its events or its explanation point at it.** Both links refuse the
+  delete. Delete the `explanations` rows and the events first, or clear their `MoveId`. The tests
+  delete in that order.
 - **The first migration does more than create tables.** It also turns `price_ticks` into a
   TimescaleDB table, sets the 30-day deletion, and adds the GoldAPI row. Read it before adding a
   migration that touches `price_ticks`.
@@ -1698,6 +1776,8 @@ Aurum.Api.Tests/
 │   ├── TickReplay.cs          ← turns the hand-written replay file into prices and feeds them in
 │   ├── AurumApiFactory.cs     ← the whole API from Program.cs, with no timers and no real services
 │   ├── FakeOllamaClient.cs    ← a stand-in AI client that answers what the test sets up
+│   ├── FailingTickSaveInterceptor.cs        ← makes the save of one chosen price fail
+│   ├── FailingExplanationSaveInterceptor.cs ← makes any save of a new explanation fail
 │   └── …
 ├── Modules/Pricing/           ← one test class per production class, roughly
 ├── Modules/Macro/             ← FredClientTests and BlsClientTests, with real answers saved as files; FredImporterTests; FredReleaseTests; FomcCalendarTests; MacroPollingServiceTests
@@ -1716,6 +1796,7 @@ Aurum.Api.Tests/
 |---|---|
 | `QuotaGovernorTests`, `QuotaHandlerTests`, `SchemaTests`, `ResilienceWiringTests` | `SourceCircuitTests`, `FailoverPriceFeedTests` |
 | `PricePollingServiceTests`, `PriceEventSqlTests`, `AurumApiFactoryTests` | `LatestQuoteCacheTests`, `DeltaEngineTests`, `DeltaEngineReplayTests`, `TickRingBufferTests` |
+| `PriceMoveGroupingDatabaseTests` (which move an event lands in, one waiting explanation per move, the open move found after a restart, the rollback) | `PriceMoveGroupingTests` (the joining rule: nested windows, exactly at and past the gap and the length limit, a 1-day event after a gap, a fall after a rise) |
 | `LatestQuoteCacheWarmupTests`, `DeltaEngineWarmupTests` | `PriceQuoteTests`, `SignificanceClassifierTests`, the `*OptionsTests` classes |
 | `FredImporterTests`, `NewsImporterTests` | `FredImporterReleasedAtTests` (a series takes its release's time), `FredReleaseTests` (08:30 New York in winter and summer; each release series in exactly one release), `FomcCalendarTests` (14:00 New York; every date a Wednesday; not a FRED release; when the stale warning starts) |
 | `AppLogDrainServiceTests` | `AppLogServiceTests` (each field cut to its column size) |
@@ -1811,6 +1892,21 @@ turns the rows into one price per minute and adds up to $0.20 of noise from a fi
 prices are the same every run. The test checks the exact list of events that comes out. If you edit
 the file, keep every move at least $0.80 away from its threshold, more than the noise can shift
 two prices, or the noise decides the result (D-21).
+
+Two tests check that a failure part-way through grouping leaves nothing half-saved (D-32). Both use
+`FailingExplanationSaveInterceptor`, a hook that runs before every save and fails the one that adds an
+explanation. That is the last write of a new move, so it leaves the most behind if a transaction is
+missing.
+
+- `Failed_explanation_insert_leaves_no_move`: `AttachAsync`'s own transaction undoes the move. The
+  event stays, with no `MoveId`, because the test inserted it outside that transaction.
+- `A_failed_grouping_saves_no_event`: the poller's transaction undoes the event, the move and the
+  waiting row. "No rows" is true before the poll even runs, so the test waits for the interceptor's
+  `Tripped` signal first. With the poller's transaction removed, this test fails.
+
+`ShippedConfigurationTests.Shipped_move_limits_are_valid_at_the_shipped_cadence` runs the two move
+checks against the real `appsettings.json` and its `PollInterval`. With the two settings deleted, it
+fails.
 
 Things to know before writing a test:
 
@@ -1928,6 +2024,8 @@ come from another project, and their names do not exist here. The main gaps:
 | **Window** | One of the six time spans a price move is measured over. |
 | **Delta** | A price move over one window. |
 | **Price event** | A delta big enough to save: a row in `price_events`. |
+| **Price move** | One real move of the price, made of the events that belong together: a row in `price_moves`. Each move is explained once (D-32). |
+| **Join gap / max length** | `MoveJoinGap` and `MoveMaxLength`: how long after a move's last event, and after its first, a new event can still join it. |
 | **Threshold** | The smallest move, in percent, that counts as an event for one window (`MinPercent`). |
 | **Waiting period (cooldown)** | How long one symbol and window stay quiet after an event. Checked in the database. |
 | **Hypertable** | A TimescaleDB table that is stored split by time. |

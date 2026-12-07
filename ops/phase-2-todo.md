@@ -12,8 +12,9 @@ A real run on 2026-11-24 saved articles from all three. The feeds' terms were re
 two forbid automated reading on their wording, accepted because only I use the app (D-29). Item 3 is
 built: `IOllamaClient` sends one request at a time to the local model, with every setting fixed, and
 accepts only answers of a fixed shape. It was checked by hand against the real Ollama on 2026-11-25
-(D-30). Nothing
-else has been started.
+(D-30). Item 4 is built: each poll's saved events are grouped into price moves, and each new move is
+queued for explanation with a waiting `explanations` row (D-32). It hasn't been checked by hand
+against a real poll yet. Nothing else has been started.
 I last checked it against the code on 2026-11-25.
 
 **The goal:** every significant price move gets an explanation within 5 minutes of being detected. An
@@ -38,7 +39,8 @@ Decisions get written into `ops/decisions/decisions.md` **as each item is finish
 Item 0 closed D-6. The FRED client added D-22 and the BLS client added D-23. D-24 and D-25 cover
 app logging. Item 1's release calendar added D-26, its snapshot D-27 and the Fed's decision dates
 D-28. Item 2, the news feed, added D-29. Item 3, the Ollama client, added D-30. Sign-in, built
-between items 3 and 4 and not one of this list's items, added D-31, so new numbers start at D-32.
+between items 3 and 4 and not one of this list's items, added D-31. Item 4, grouping events into
+moves, added D-32, so new numbers start at D-33.
 
 **Every endpoint now requires sign-in (D-31).** A new endpoint from the items below gets `[Authorize]`
 like the rest, and its tests sign in (`AurumApiFactory.CreateSignedInClientAsync()`). Mark one open only
@@ -375,28 +377,40 @@ details. Built 2026-11-24 to 2026-11-25.
 
 ---
 
-## 4. Grouping events into moves
+## 4. Grouping events into moves · built
 
-- [ ] A `price_moves` table, and a `MoveId` on `price_events`.
-- [ ] `PriceEventSql.InsertAsync` returns the new event's `Id`. Today it returns only whether a row
-      was written, and grouping needs the row.
-- [ ] An event joins the open move for its symbol when their time spans overlap. Otherwise it starts
-      a new move. The rule must also settle:
-      - **When a move closes.** Without an end, one long trend chains every event into one move, and
-        a day's moves get one explanation.
-      - **Long windows.** A 4-hour or 1-day event spans hours, so it can overlap a move that ended
-        long ago. A fresh move would then join the old one and never be explained.
-      - **Direction.** A rise followed by a fall should probably be two moves.
-      Each case gets a test.
-- [ ] A move is queued for explanation when it's first created, by writing a waiting `explanations`
-      row (the design choice above). Events that join it later are attached, but don't trigger a
-      second explanation. That limit is written down, not hidden.
-- [ ] Grouping runs in `PricePollingService.SaveEventsAsync`, after the events are saved. The poll
+- [x] A `price_moves` table, and a `MoveId` on `price_events` (migration `AddPriceMoves`). Events
+      saved before it have no move.
+- [x] `PriceEventSql.InsertAsync` returns the new event's `Id`, or nothing when the waiting period
+      or the unique rule held the event back.
+- [x] An event joins the newest move with the same symbol **and the same direction** when it ended
+      no more than `MoveJoinGap` (30 minutes) after the move's last event, and no more than
+      `MoveMaxLength` (2 hours) after its first. Otherwise it starts a new move (D-32). Times are
+      the prices' own times, never the clock. The plan's first wording, "when their time spans
+      overlap", was turned down: a 1-day event's span covers the last 24 hours, so a fresh move
+      would join an old, already-queued one and never be explained. The rule settles the three
+      open cases:
+      - **When a move closes:** when no event can join it any more. A long trend gets a new move
+        every 2 hours.
+      - **Long windows:** only the end time counts, so a 1-day event joins only a move that had an
+        event in the last 30 minutes.
+      - **Direction:** a rise followed by a fall is two moves.
+      Each case has a test in `PriceMoveGroupingTests`.
+- [x] A move is queued for explanation when it's first created, by writing a waiting `explanations`
+      row (the design choice above). A unique index on `explanations.MoveId` stops a second one.
+      Events that join it later are attached, but don't trigger a second explanation. That limit is
+      in D-32.
+- [x] Grouping runs in `PricePollingService.SaveEventsAsync`, after each event is saved. The poll
       order stays: memory, then the price saved, then apps told, then events.
-- [ ] The event, its move and the waiting row are saved together, or not at all. Today a failure
-      after an event is saved falls into the poll's catch. If grouping were separate, that event
-      would be saved with no move, and never explained.
-- [ ] Decision written up: one explanation per move, and the rule for when events belong together.
+- [x] The event, its move and the waiting row are saved together, or not at all: one transaction
+      for the whole poll's events (`A_failed_grouping_saves_no_event`).
+- [x] `MoveJoinGap` and `MoveMaxLength` in `appsettings.json`. The app refuses to start if either
+      is zero or less, if the max length is shorter than the gap, or if the gap is shorter than the
+      poll interval.
+- [x] Decision written up: one explanation per move, and the rule for when events belong together
+      (D-32).
+- [ ] By hand: `docker compose up --build`, then check `price_moves` and `explanations` after a poll
+      that fires an event.
 
 ---
 
