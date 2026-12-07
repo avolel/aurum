@@ -52,7 +52,7 @@ public class PriceEventSqlTests(PostgresFixture fixture) : IAsyncLifetime
         TriggeredRule = "magnitude >= 1.00%",
     };
 
-    private async Task<bool> InsertAsync(PriceEvent priceEvent, TimeSpan cooldown)
+    private async Task<long?> InsertAsync(PriceEvent priceEvent, TimeSpan cooldown)
     {
         await using var db = fixture.CreateDbContext();
         return await PriceEventSql.InsertAsync(db, priceEvent, cooldown, priceEvent.DetectedAt, Ct);
@@ -67,8 +67,8 @@ public class PriceEventSqlTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Restart_does_not_re_emit_the_same_event()
     {
-        Assert.True(await InsertAsync(Event(TenAm), OneDay));
-        Assert.False(await InsertAsync(Event(TenAm), OneDay));
+        Assert.NotNull(await InsertAsync(Event(TenAm), OneDay));
+        Assert.Null(await InsertAsync(Event(TenAm), OneDay));
 
         Assert.Equal(1, await CountAsync());
     }
@@ -80,8 +80,8 @@ public class PriceEventSqlTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Restart_does_not_re_emit_within_the_cooldown()
     {
-        Assert.True(await InsertAsync(Event(TenAm), OneDay));
-        Assert.False(await InsertAsync(Event(TenAm.AddMinutes(45)), OneDay));
+        Assert.NotNull(await InsertAsync(Event(TenAm), OneDay));
+        Assert.Null(await InsertAsync(Event(TenAm.AddMinutes(45)), OneDay));
 
         Assert.Equal(1, await CountAsync());
     }
@@ -93,8 +93,8 @@ public class PriceEventSqlTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Event_after_the_cooldown_is_saved()
     {
-        Assert.True(await InsertAsync(Event(TenAm), TimeSpan.FromHours(1)));
-        Assert.True(await InsertAsync(Event(TenAm.AddHours(1)), TimeSpan.FromHours(1)));
+        Assert.NotNull(await InsertAsync(Event(TenAm), TimeSpan.FromHours(1)));
+        Assert.NotNull(await InsertAsync(Event(TenAm.AddHours(1)), TimeSpan.FromHours(1)));
 
         Assert.Equal(2, await CountAsync());
     }
@@ -102,10 +102,11 @@ public class PriceEventSqlTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Event_without_volatility_is_saved_with_null()
     {
-        Assert.True(await InsertAsync(Event(TenAm, volatility: null), OneDay));
+        var id = await InsertAsync(Event(TenAm, volatility: null), OneDay);
 
         await using var db = fixture.CreateDbContext();
         var saved = await db.PriceEvents.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal(saved.Id, id); // the returned Id is the saved row's
         Assert.Null(saved.Volatility);
         Assert.Equal(TenAm, saved.CreatedAt);
     }

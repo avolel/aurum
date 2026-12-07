@@ -387,6 +387,28 @@ Each handler does the work for exactly one command or query.
 
 ---
 
+## Several writes in one method
+
+A method that writes to the database more than once runs those writes in one transaction, so either
+all of them are saved or none are. Without one, each `SaveChangesAsync` and each `ExecuteUpdateAsync`
+is saved on its own. A failure halfway then leaves half the change in the database: for example, a
+price move with no explanation queued for it, which nothing will ever go back and fix.
+
+- **Command handlers** already get this from `TransactionBehavior`. Don't add another.
+- **Everything else** (timers, importers, and the helpers they call) wraps its writes in
+  `IUnitOfWork.ExecuteInTransactionAsync`. If a transaction is already open, it joins that one
+  instead of starting a second. So a helper can protect its own writes and still be part of a
+  caller's larger transaction.
+- **Reads** don't need a transaction. Neither does a method with one write: a single
+  `SaveChangesAsync` is already all or nothing.
+- **Test it.** Make the last write fail with a `SaveChangesInterceptor`, a hook that runs before
+  every save, and check that the earlier writes are gone too.
+
+Example: `PriceMoveGrouping.AttachAsync` saves a move, its explanation, and the event's `MoveId`, and
+`Failed_explanation_insert_leaves_no_move` tests it.
+
+---
+
 ## Repositories
 
 - Takes `AurumDbContext` as its only constructor parameter.
@@ -564,5 +586,7 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
       an options class's `SectionName`, `private const` values)
 - [ ] New repositories set up in `Program.cs` (handlers and validators are found automatically)
 - [ ] No `async void` anywhere
+- [ ] A method outside a command handler that writes more than once runs its writes in
+      `IUnitOfWork.ExecuteInTransactionAsync`, with a test that a failed last write saves nothing
 
 ---

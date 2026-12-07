@@ -1,3 +1,4 @@
+using Aurum.App.Infrastructure.Data.Entities.Explanations;
 using Aurum.App.Infrastructure.Data.Entities.Logging;
 using Aurum.App.Infrastructure.Data.Entities.Macro;
 using Aurum.App.Infrastructure.Data.Entities.News;
@@ -13,6 +14,8 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
 {
     public DbSet<PriceTick> PriceTicks => Set<PriceTick>();
     public DbSet<PriceEvent> PriceEvents => Set<PriceEvent>();
+    public DbSet<PriceMove> PriceMoves => Set<PriceMove>();
+    public DbSet<Explanation> Explanations => Set<Explanation>();
     public DbSet<PriceSource> PriceSources => Set<PriceSource>();
     public DbSet<ApiQuotaWindow> ApiQuotaWindows => Set<ApiQuotaWindow>();
     public DbSet<MacroSeries> MacroSeries => Set<MacroSeries>();
@@ -89,6 +92,30 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
             e.HasOne<PriceSource>()
                 .WithMany()
                 .HasForeignKey(x => x.BaselineSourceCode)
+                .OnDelete(DeleteBehavior.Restrict);
+            // Nullable: rows saved before moves existed have none (D-32).
+            e.HasOne<PriceMove>()
+                .WithMany()
+                .HasForeignKey(x => x.MoveId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<PriceMove>(e =>
+        {
+            e.ToTable("price_moves");
+            e.Property(x => x.Symbol).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Direction).HasMaxLength(8).IsRequired();
+        });
+
+        b.Entity<Explanation>(e =>
+        {
+            e.ToTable("explanations");
+            e.Property(x => x.Status).HasMaxLength(16).IsRequired();
+            // One explanation per move, enforced by the database, not only by code (D-32).
+            e.HasIndex(x => x.MoveId).IsUnique();
+            e.HasOne<PriceMove>()
+                .WithMany()
+                .HasForeignKey(x => x.MoveId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

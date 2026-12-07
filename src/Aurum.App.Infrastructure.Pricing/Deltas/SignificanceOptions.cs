@@ -26,6 +26,18 @@ public class SignificanceOptions
     public decimal CrossSourceMagnitudeMultiplier { get; set; }
 
     /// <summary>
+    /// Longest gap, on price time, between a move's last event and a new one that still joins it.
+    /// Must cover at least one poll, or every poll starts a new move.
+    /// </summary>
+    public TimeSpan MoveJoinGap { get; set; }
+
+    /// <summary>
+    /// Longest a move can run, measured from its first event's WindowEndedAt. A day-long trend gets
+    /// a new move, and a new explanation, after this.
+    /// </summary>
+    public TimeSpan MoveMaxLength { get; set; }
+
+    /// <summary>
     /// Thresholds keyed by <see cref="DeltaWindow.Code"/>. A window missing from the map is never
     /// classified. Get-only so the binder keeps the case-insensitive comparer.
     /// </summary>
@@ -45,6 +57,21 @@ public class SignificanceOptions
     internal static bool ValuesAreInRange(SignificanceOptions options) =>
         options.CrossSourceMagnitudeMultiplier >= 1
         && options.Windows.Values.All(window => window.MinPercent > 0 && window.Cooldown > TimeSpan.Zero);
+
+    /// <summary>
+    /// Both move limits are positive, and a move can run at least as long as one join gap (D-32).
+    /// Zero, which is what a missing setting binds to, would start a new move for nearly every event.
+    /// </summary>
+    internal static bool MoveLimitsAreInRange(SignificanceOptions options) =>
+        options.MoveJoinGap > TimeSpan.Zero
+        && options.MoveMaxLength >= options.MoveJoinGap;
+
+    /// <summary>
+    /// The join gap covers at least one poll, or every poll starts a new move (D-32). A non-positive
+    /// interval passes here because the <c>PricePolling</c> validator refuses it.
+    /// </summary>
+    internal static bool JoinGapCoversPollInterval(SignificanceOptions options, TimeSpan pollInterval) =>
+        pollInterval <= TimeSpan.Zero || options.MoveJoinGap >= pollInterval;
 }
 
 public class SignificanceWindowOptions

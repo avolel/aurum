@@ -54,4 +54,7 @@ public class PriceEvent : AuditableEntity
 
     /// <summary>The effective rule as text, so the row explains itself if thresholds change.</summary>
     public string TriggeredRule { get; set; } = null!;
+
+    /// <summary>The <see cref="PriceMove"/> it belongs to. Null on rows saved before moves existed.</summary>
+    public long? MoveId { get; set; }
 }
