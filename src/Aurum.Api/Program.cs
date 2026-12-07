@@ -286,16 +286,17 @@ var app = builder.Build();
 
 app.UseSerilogRequestLogging();
 
+// The UI is static files, not an endpoint: after UseAuthorization the sign-in fallback policy would block it.
+if (app.Environment.IsDevelopment())
+    app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "Aurum API v1"));
+
 // After the request log, so a 401 or 403 is still logged; before the endpoints, which it protects.
 app.UseAuthentication();
 app.UseAuthorization();
 
+// The document must load before anyone can sign in through Swagger.
 if (app.Environment.IsDevelopment())
-{
-    // The document must load before anyone can sign in through Swagger. The UI is static files, not an endpoint.
     app.MapOpenApi().AllowAnonymous();
-    app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "Aurum API v1"));
-}
 
 // Signed in like everything else (D-31). A browser sends the token as ?access_token=, which the
 // Session handler accepts on /hubs/* only.

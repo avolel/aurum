@@ -99,6 +99,16 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture 
     }
 
     [Fact]
+    public async Task Swagger_UI_is_open()
+    {
+        // Pins the middleware order: the UI is static files, so the sign-in fallback policy blocks it
+        // if it comes after UseAuthorization.
+        var response = await _factory.CreateClient().GetAsync("/swagger/index.html");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Liveness_check_is_open()
     {
         var response = await _factory.CreateClient().GetAsync("/health");
