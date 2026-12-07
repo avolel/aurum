@@ -53,7 +53,10 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         // newest stored tick whatever its source, and a newer leftover row would make the cache
         // drop this test's quote as older. The collection runs one class at a time.
         await using var db = fixture.CreateDbContext();
+        // Foreign-key order: explanations and events point at moves.
+        await db.Explanations.ExecuteDeleteAsync(Ct);
         await db.PriceEvents.ExecuteDeleteAsync(Ct);
+        await db.PriceMoves.ExecuteDeleteAsync(Ct);
         await db.PriceTicks.ExecuteDeleteAsync(Ct);
         await db.PriceSources.Where(s => s.Code == Primary || s.Code == Secondary)
             .ExecuteUpdateAsync(setters => setters
@@ -88,7 +91,13 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
             scopes, Options.Create(new DeltaEngineOptions()), clock, new ListAppLog<DeltaEngine>());
 
         // Only 5m has a threshold, so a test controls exactly which window can fire.
-        var significance = new SignificanceOptions { ThresholdProfile = "test-v1", CrossSourceMagnitudeMultiplier = 2m };
+        var significance = new SignificanceOptions
+        {
+            ThresholdProfile = "test-v1",
+            CrossSourceMagnitudeMultiplier = 2m,
+            MoveJoinGap = TimeSpan.FromMinutes(30),
+            MoveMaxLength = TimeSpan.FromHours(2),
+        };
         significance.Windows[DeltaWindow.FiveMinutes.Code] =
             new SignificanceWindowOptions { MinPercent = 0.25m, Cooldown = TimeSpan.FromMinutes(5) };
 
@@ -602,6 +611,66 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(Start, saved.WindowStartedAt);
         Assert.Equal(Start + PollInterval, saved.WindowEndedAt);
         Assert.Equal(Primary, saved.SourceCode);
+
+        // Grouped into a move, which is queued once (D-32).
+        var move = await db.PriceMoves.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal(move.Id, saved.MoveId);
+        var explanation = await db.Explanations.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal(move.Id, explanation.MoveId);
+        Assert.Equal(ExplanationStatus.Waiting, explanation.Status);
+    }
+
+    /// <summary>
+    /// A grouping failure rolls back the whole poll's events: an event without a move would never
+    /// be explained (D-32).
+    /// </summary>
+    /// <remarks>
+    /// Without the poller's transaction, InsertAsync commits the event on its own and only the
+    /// grouping rolls back, so the event survives with no move.
+    /// </remarks>
+    [Fact]
+    public async Task A_failed_grouping_saves_no_event()
+    {
+        // 4,000 then 4,020 five minutes later: +0.5%, over the 0.25% 5m threshold.
+        var feed = new ScriptedPriceFeed(call =>
+        {
+            var observedAt = Start + PollInterval * call;
+            return new PriceFeedResult(
+                PriceQuote.Normalize(SupportedSymbol.Gold, observedAt, observedAt, null, null,
+                    4_000m + 20m * call, Primary),
+                Primary,
+                [new SourceAttempt(Primary, SourceAttemptOutcome.Success)]);
+        });
+
+        var failingSave = new FailingExplanationSaveInterceptor();
+
+        var (poller, clock, _, _) = Build(feed, failingSave);
+        await poller.StartAsync(Ct);
+
+        try
+        {
+            await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
+            await WaitUntilAsync(db => db.PriceTicks.AnyAsync(t => t.ObservedAt == Start, Ct),
+                "the first tick to be persisted");
+
+            clock.Advance(PollInterval);
+            await feed.WaitForCallAsync(2).WaitAsync(CallTimeout, Ct);
+
+            // "No rows" holds from the start, so polling for it proves nothing. Wait for the failed
+            // save instead: without the transaction, the event is committed before it.
+            await failingSave.Tripped.WaitAsync(CallTimeout, Ct);
+        }
+        finally
+        {
+            await poller.StopAsync(Ct);
+        }
+
+        await using var db = fixture.CreateDbContext();
+        // The tick was saved before the events, so it stays (D-18).
+        Assert.True(await db.PriceTicks.AnyAsync(t => t.ObservedAt == Start + PollInterval, Ct));
+        Assert.False(await db.PriceEvents.AnyAsync(Ct));
+        Assert.False(await db.PriceMoves.AnyAsync(Ct));
+        Assert.False(await db.Explanations.AnyAsync(Ct));
     }
 
     /// <summary>

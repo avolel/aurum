@@ -204,14 +204,4 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
         Assert.Empty(explanations);
         Assert.Null(Assert.Single(events, x => x.Id == eventId).MoveId);
     }
-
-    /// <summary>Fails any save that adds an explanation.</summary>
-    private sealed class FailingExplanationSaveInterceptor : SaveChangesInterceptor
-    {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            eventData.Context!.ChangeTracker.Entries<Explanation>().Any(x => x.State == EntityState.Added)
-                ? throw new DbUpdateException("Explanation save failed on purpose.")
-                : base.SavingChangesAsync(eventData, result, cancellationToken);
-    }
 }

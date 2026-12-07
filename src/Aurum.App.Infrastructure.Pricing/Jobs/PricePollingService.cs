@@ -1,5 +1,6 @@
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Realtime;
@@ -238,10 +239,13 @@ public class PricePollingService(
     }
 
     /// <summary>
-    /// Classifies the symbol's current moves and saves each one that crossed its threshold.
+    /// Classifies the symbol's current moves, saves each one that crossed its threshold, and groups
+    /// it into a price move (D-32).
     /// </summary>
     /// <remarks>
-    /// A failed insert throws into the poll's catch; the next poll measures again.
+    /// The whole poll's events go in one transaction, so a failed grouping saves no event: an event
+    /// left without a move would never be explained. A failure throws into the poll's catch; the
+    /// next poll measures again. Logged after the commit, so a rolled-back event is never logged.
     /// </remarks>
     private async Task SaveEventsAsync(AurumDbContext db, string symbol, CancellationToken ct)
     {
@@ -250,18 +254,43 @@ public class PricePollingService(
             return;
         }
 
-        foreach (var priceEvent in SignificanceClassifier.Classify(snapshot, significance.Value))
+        var options = significance.Value;
+        var classified = SignificanceClassifier.Classify(snapshot, options).ToList();
+        if (classified.Count == 0)
         {
-            // The classifier only returns windows that have a threshold, so the key is present.
-            var cooldown = significance.Value.Windows[priceEvent.WindowCode].Cooldown;
+            return;
+        }
 
-            if (await PriceEventSql.InsertAsync(db, priceEvent, cooldown, clock.GetUtcNow(), ct) is not null)
+        // Built here, not taken from the scope: it must wrap this same context, the one that saves
+        // the events.
+        var saved = await new UnitOfWork(db).ExecuteInTransactionAsync(async token =>
+        {
+            // Built inside the delegate: a retry of the transaction starts the list again.
+            var written = new List<PriceEvent>();
+
+            foreach (var priceEvent in classified)
             {
-                await logger.LogAsync(LogType.SystemLog,
-                    "PriceEvent",
-                    $"Price event {priceEvent.Symbol} {priceEvent.WindowCode} {priceEvent.Direction} {priceEvent.DeltaPercent}% ({priceEvent.TriggeredRule}).",
-                    ct: ct);
+                // The classifier only returns windows that have a threshold, so the key is present.
+                var cooldown = options.Windows[priceEvent.WindowCode].Cooldown;
+                var now = clock.GetUtcNow();
+
+                if (await PriceEventSql.InsertAsync(db, priceEvent, cooldown, now, token) is { } eventId)
+                {
+                    // Joins this transaction rather than opening its own.
+                    await PriceMoveGrouping.AttachAsync(db, eventId, priceEvent, options, now, token);
+                    written.Add(priceEvent);
+                }
             }
+
+            return written;
+        }, ct);
+
+        foreach (var priceEvent in saved)
+        {
+            await logger.LogAsync(LogType.SystemLog,
+                "PriceEvent",
+                $"Price event {priceEvent.Symbol} {priceEvent.WindowCode} {priceEvent.Direction} {priceEvent.DeltaPercent}% ({priceEvent.TriggeredRule}).",
+                ct: ct);
         }
     }
 
