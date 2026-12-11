@@ -19,6 +19,8 @@ appsettings.Development.local.json
 *.pfx
 # /audit writes high security findings here instead of posting them as public issues
 docs/security-findings/
+# Price files downloaded by hand; their terms allow personal use only (D-33)
+ops/data/
 
 ## Node / Expo (Phase 0 charting spike, Phase 1 app)
 node_modules/

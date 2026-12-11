@@ -29,6 +29,7 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
   - [Price moves (`DeltaEngine`)](#price-moves-deltaengine)
   - [From a move to a saved event (`SignificanceClassifier`, `PriceEventSql`)](#from-a-move-to-a-saved-event-significanceclassifier-priceeventsql)
   - [From saved events to one move (`PriceMoveGrouping`)](#from-saved-events-to-one-move-pricemovegrouping)
+  - [The store of past moves (`PastMoves/`, D-33)](#the-store-of-past-moves-pastmoves-d-33)
 - [9. Live updates to apps (`PriceHub`)](#9-live-updates-to-apps-pricehub)
 - [10. Settings](#10-settings)
   - [What makes the app refuse to start](#what-makes-the-app-refuse-to-start)
@@ -177,7 +178,7 @@ aurum/
     ├── Aurum.App.Infrastructure.Pricing/  ← fetching, counting, caching and measuring prices
     ├── Aurum.App.Infrastructure.AI/       ← the Ollama client, the prompt loader, the startup check
     ├── Aurum.App.Infrastructure.Auth/     ← password hashing, and sign-in sessions kept in Redis
-    ├── Aurum.App.Application/             ← the endpoints' logic, request plumbing
+    ├── Aurum.App.Application/             ← the endpoints' logic, request plumbing, past moves
     ├── Aurum.Api/                         ← the program that starts; wires everything together
     └── Aurum.Api.Tests/                   ← every test, run against a real Postgres and Redis
 ```
@@ -208,6 +209,7 @@ flowchart TD
     App --> Pricing
     App --> Log
     App --> Auth
+    App --> AI
     Auth --> Data
     Auth --> Kernel
     Pricing --> Data
@@ -232,8 +234,8 @@ projects can't use each other, because the build refuses a loop (D-24).
 
 `Aurum.App.Infrastructure.AI` is the other project the layer table doesn't list. It holds the client
 for Ollama, the local AI model, and a cloud AI client would sit beside it if Aurum goes live (D-6,
-D-30). It uses Logging and SharedKernel only and writes nothing to the database. Nothing but
-`Aurum.Api` uses it yet; item 6's worker in Pricing will.
+D-30). It uses Logging and SharedKernel only and writes nothing to the database. Application uses it
+too, since Phase 2 item 5: the store of past moves embeds its text through `IOllamaClient` (D-33).
 
 `Aurum.App.Infrastructure.Auth` holds the two outside pieces sign-in needs: password hashing and
 the session store in Redis (D-31). It uses Data, for the `User` type the hasher is keyed on, and
@@ -400,6 +402,7 @@ through.
 | `Macro/` | One query, the economic-figures snapshot, with its handler, input check and record (section 12, D-27). |
 | `Sessions/` | Two commands, `SignInCommand` and `SignOutCommand`, with their handlers, validators and the `SessionDto` reply (section 13). |
 | `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), one query (`GetCurrentUserQuery`), their handlers and validators, the `UserCommandOutcome` list of results, and the request bodies (section 13). |
+| `PastMoves/` | The store of past moves: the text a move is described with, the SQL for `move_embeddings`, and the one-off seed from a daily price file (section 8, D-33). |
 | `Validation/ValidationErrors.cs` | Turns a failed input check into the `Errors` list of an `ApiResponse`. |
 | `Common/CQRS/` | `ICommand<T>` (a request that changes data) and `IQuery<T>` (a request that only reads). CQRS stands for "command query responsibility segregation", which here means reads and writes are separate request types. |
 | `Common/Behaviors/` | Three steps every request passes through before its handler: logging, validation, and a database transaction for commands. |
@@ -1179,6 +1182,52 @@ Things to know:
   for that move.
 - **Events saved before this change have no `MoveId`.** They were never grouped and won't be.
 
+### The store of past moves (`PastMoves/`, D-33)
+
+Item 6 will give the model "similar past moves" as background. They are found by comparing
+embeddings, the lists of numbers an AI model makes from a text, so two texts can be compared by
+meaning. The code is in `src/Aurum.App.Application/PastMoves/`. Item 6 calls it; nothing else does.
+
+| File | What it does |
+|---|---|
+| `MoveFacts.cs` | The facts a text is written from: direction, size in percent, length, start time, and the macro snapshot at that time. Built by `FromDailyCloses` (a seed day) or `FromLiveMove` (a `price_moves` row and its events). |
+| `MoveText.cs` | `Describe(facts)`: the one way a move becomes text, for seed and live moves alike. No clock and no database. |
+| `MoveEmbeddingSql.cs` | The only SQL that touches `move_embeddings`: insert, find nearest, and list the seed days already stored. Raw SQL, because EF can't map a `vector` column without another package. |
+| `DailyPriceCsv.cs` | Reads Stooq's daily CSV. Uses only the date and the close. A row it can't read stops the import and names the line. |
+| `PastMoveSeeder.cs` | One seed pass: read the file, pick the days, and for each new day get the snapshot, write the text, embed it and save it. |
+| `PastMoveSeedService.cs` | Runs the seeder once at startup in the background, then stops. Never stops the app. |
+| `PastMovesOptions.cs` | `PastMoves:SeedFile`, the path of the price file. |
+
+A text looks like this (an invented day):
+
+```text
+clustering: Gold fell 2.4% over one day. Size: large. Released the same day before the move:
+consumer prices (CPI). Latest daily figures: 10-year yield 4.3%, 2-year yield 4.7%, VIX 18.3,
+dollar index 121.4.
+```
+
+The seed, at each startup:
+
+1. No file at `PastMoves:SeedFile` (`/seed/xauusd_d.csv` in the container, `ops/data/xauusd_d.csv`
+   on the host): one `PastMoveSeedFileMissing` warning, and the app carries on.
+2. Not every economic series has a figure from the first year of `Macro:Polling:HistoryStart`: one
+   `PastMoveSeedWaiting` row. The next restart tries again.
+3. Otherwise every day since `HistoryStart` whose close moved at least
+   `Significance:Windows:1d:MinPercent` from the day before is embedded and saved, unless it's
+   already stored for the current model or its 17:00 New York close hasn't passed yet. One `PastMovesSeeded` row says how many.
+4. Any error: one `PastMoveSeedFailed` row. Saved rows stay, and the next restart carries on.
+
+Things that will catch you out:
+
+- **Seed and live moves must go through `MoveText.Describe`.** A second way of writing the text
+  would make the search compare wording, not moves.
+- **Every seed move is one day long,** and its time is an assumed 17:00 New York close.
+- **The text names no news and no Fed decisions,** for seed or live moves, because seed moves can't
+  have them.
+- **The search only looks at rows made by the current Embed model.** Changing the model needs a new
+  migration (the length is part of the column) and a re-seed.
+- **Live moves aren't added yet.** Item 6 adds them after saving an explanation.
+
 ---
 
 ## 9. Live updates to apps (`PriceHub`)
@@ -1369,7 +1418,7 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 
 - **TimescaleDB** stores `price_ticks` split by time behind the scenes, and deletes rows older than
   30 days by dropping whole chunks at once.
-- **pgvector** stores the lists of numbers AI models use to compare text. Nothing uses it yet.
+- **pgvector** stores the lists of numbers AI models use to compare text, in `move_embeddings` (D-33).
 
 `ops/db/init/01-extensions.sql` turns both on the first time an empty database starts.
 
@@ -1381,6 +1430,7 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 | `price_events` | A price move over one window that crossed its threshold. Not split by time, so never deleted after 30 days. Unique on `(Symbol, WindowCode, WindowEndedAt)`. `MoveId` points at its move in `price_moves`; it is empty on events saved before moves existed. | `PriceEventSql`, called by `PricePollingService`; `PriceMoveGrouping` sets `MoveId` | `PriceEventSql`, for the waiting-period check; `/api/v1/events` |
 | `price_moves` | One real price move, made of one or more events of one symbol and direction: `StartedAt` (earliest window start of its events), `FirstEventAt` and `LastEventAt` (the end times of its first and latest events). No "closed" flag (D-32). | `PriceMoveGrouping`, called by `PricePollingService` | `PriceMoveGrouping`, to find the newest move to join |
 | `explanations` | One move's explanation. For now only `MoveId` and `Status` (`Waiting`). **Unique on `MoveId`**, so one move never gets two. `CreatedAt` is when the move was queued. Item 6 adds the rest of the columns and reads the waiting rows. | `PriceMoveGrouping`, when it opens a move | Nothing yet; item 6 will |
+| `move_embeddings` | One past move's text and its embedding: `MoveId` (null for a seed row), `Source` (`seed` or `live`), `OccurredAt`, `Text`, `Model`, `Embedding` (`vector(768)`). HNSW index on `Embedding` by cosine distance. **One seed row per day per model, one live row per move per model.** Not in EF's model: its migration is written by hand. | `MoveEmbeddingSql`, called by `PastMoveSeeder`; item 6 will add live rows | `MoveEmbeddingSql.FindNearestAsync`; item 6 will call it |
 | `app_logs` | One durable log entry. | `AppLogDrainService` | Nothing in code — for people |
 | `macro_series`, `macro_observations` | Economic data series and their values. A release figure's `ReleasedAt` is its release's New York time (08:30 for all three today) on its publish date; a daily market figure's is empty. On release morning BLS writes the month's row and FRED's value replaces it later (D-23). | `FredImporter`, called by `MacroPollingService` | `FredImporter`, to compare before it writes; `MacroPollingService`, for each series' newest date; `/api/v1/macro/snapshot` |
 | `macro_releases` | One CPI, jobs or PCE release at its publish time, or one Fed rate decision (`fomc`, 14:00 New York), in UTC. Unique on `(ReleaseCode, ScheduledAt)`. Never deleted, so a date FRED or the Fed later moves stays behind. | `FredImporter.SaveReleaseDatesAsync` and `SaveReleaseTimesAsync`, called by `MacroPollingService` | `MacroPollingService`, to decide when to wake; it skips `fomc` rows (D-26, D-28) |
@@ -1975,6 +2025,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | See the latest news | `SELECT "Source", "Title", "PublishedAt" FROM news_articles ORDER BY "PublishedAt" DESC;` (times are UTC). |
 | See whether the feeds are working | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "Action" IN ('RefreshedNewsFeed', 'NewsFeedUnreadable', 'NewsFeedRecovered', 'NewsPollingService') ORDER BY "CreatedAt" DESC;` |
 | Change which AI model does a job | `Ollama__Jobs__<Job>__Model` in `.env` (compose passes it on), then download it with `docker exec aurum-ollama ollama pull <name>`. Changing the Embed model means rebuilding the store of past moves, because embeddings from two models can't be compared (D-6). |
+| Seed the store of past moves | Download the daily XAUUSD CSV from `stooq.com/q/d/?s=xauusd` into `ops/data/xauusd_d.csv` and restart. Check `SELECT "Details" FROM app_logs WHERE "Action" LIKE 'PastMove%' ORDER BY "CreatedAt" DESC;` (D-33). |
 | See whether the AI models are ready | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "Action" IN ('OllamaModelsLoaded', 'OllamaModelMissing', 'OllamaStartupCheckFailed') ORDER BY "CreatedAt" DESC;`, then `docker exec aurum-ollama ollama ps`. |
 | Change a prompt | Add a new file, `ops/prompts/<name>.v<n+1>.md`; the highest version is loaded. Don't edit a version in place: its number would then stand for two different texts (D-30). |
 | Add a field to an AI answer | The record in `Infrastructure.AI/Ollama/Answers/`. The schema sent to Ollama is built from it. An enum field needs `[JsonConverter(typeof(NamesOnlyEnumConverter<T>))]`, or it goes out as a number. |

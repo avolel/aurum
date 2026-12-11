@@ -89,6 +89,10 @@ services:
       PriceSources__MetalpriceApi__Enabled: ${PriceSources__MetalpriceApi__Enabled:-true}
       PricePolling__PollInterval: ${PricePolling__PollInterval:-00:15:00}
       PriceFeed__Resilience__MaxAttempts: ${PriceFeed__Resilience__MaxAttempts:-3}
+      PastMoves__SeedFile: ${PastMoves__SeedFile:-/seed/xauusd_d.csv}
+    volumes:
+      # The daily gold price file, downloaded by hand from Stooq (D-33). Gitignored.
+      - ./ops/data:/seed:ro
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

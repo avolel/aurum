@@ -4,6 +4,7 @@ using Aurum.Api.Auth;
 using Aurum.Api.Hubs;
 using Aurum.App.Logging;
 using Aurum.App.Application.Common.Behaviors;
+using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
@@ -269,6 +270,19 @@ builder.Services.AddHostedService<NewsPollingService>();
 // ── AI (Ollama) ───────────────────────────────────────────────────────────────────────────────
 
 Program.AddOllama(builder.Services);
+
+// ── Past moves ────────────────────────────────────────────────────────────────────────────────
+
+builder.Services.AddOptions<PastMovesOptions>()
+    .BindConfiguration(PastMovesOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+// Scoped: it holds the scope's AurumDbContext.
+builder.Services.AddScoped<PastMoveSeeder>();
+
+// Once at startup. In this process so the Ollama lock covers it (D-33).
+builder.Services.AddHostedService<PastMoveSeedService>();
 
 // ── Health ────────────────────────────────────────────────────────────────────────────────────
 

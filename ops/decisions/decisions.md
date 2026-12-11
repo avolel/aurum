@@ -62,6 +62,7 @@ When you add a decision, add a line for it here too.
 - [D-30 — The Ollama client is its own project, sends one request at a time, and accepts only answers of a fixed shape](#d-30--the-ollama-client-is-its-own-project-sends-one-request-at-a-time-and-accepts-only-answers-of-a-fixed-shape)
 - [D-31 — Sign-in uses a random token checked in Redis, and every endpoint needs it unless marked open](#d-31--sign-in-uses-a-random-token-checked-in-redis-and-every-endpoint-needs-it-unless-marked-open)
 - [D-32 — Events are grouped into moves by their end times, and each move is explained once](#d-32--events-are-grouped-into-moves-by-their-end-times-and-each-move-is-explained-once)
+- [D-33 — The store of past moves is seeded once from a hand-downloaded daily price file, through raw SQL](#d-33--the-store-of-past-moves-is-seeded-once-from-a-hand-downloaded-daily-price-file-through-raw-sql)
 
 ## The machine these decisions were made on
 
@@ -3044,3 +3045,105 @@ Turned down:
   a flag would only repeat them.
 - **Explaining a move again when it grows.** It would mean two explanations for one move, the thing
   this decision exists to stop.
+
+## D-33 — The store of past moves is seeded once from a hand-downloaded daily price file, through raw SQL
+
+Item 6 gives the model "similar past moves" as background (FR-2.2). They are found by comparing
+embeddings: an embedding is a list of numbers an AI model makes from a piece of text, so two texts
+can be compared by meaning. A live move only joins the store after it is explained, so for months a
+search would find nothing. The store is therefore seeded with past one-day moves since 2006.
+
+**DECIDED:**
+
+- **A `move_embeddings` table, read and written with raw SQL** (`MoveEmbeddingSql`). EF Core can't
+  map pgvector's `vector` column without the `Pgvector.EntityFrameworkCore` package. The app runs
+  only two statements against the table, insert and find-nearest, and the Data project already pins
+  its Npgsql and EF versions by hand because of version clashes. A new package isn't worth that risk.
+  The table is outside EF's model, so its migration (`AddMoveEmbeddings`) is written by hand and the
+  model snapshot doesn't change.
+- **The columns.** `MoveId` (the live `price_moves` row, null for a seed row), `Source` (`seed` or
+  `live`), `OccurredAt`, `Text` (exactly what was embedded, so it can be embedded again with another
+  model), `Model`, `Embedding` (768 numbers, the length `nomic-embed-text` makes), and the two audit
+  times. A check rule makes a seed row have no `MoveId` and a live row have one.
+- **Indexes.** An HNSW index on `Embedding` with cosine distance. HNSW is a fast index for finding
+  nearest matches; cosine distance measures how closely two lists of numbers point the same way. One
+  row per live move per model, and one seed row per day per model. The second lets a half-finished
+  seed carry on with `ON CONFLICT DO NOTHING`.
+- **The search only looks at rows made by the current model,** and leaves out the move being
+  explained.
+- **The price history is a file downloaded by hand from Stooq** (`stooq.com/q/d/?s=xauusd`, the
+  daily XAUUSD CSV, gold priced in US dollars). Since March 2026 Stooq hands out its API key on a
+  CAPTCHA page, a "prove you're human" test, so a program can't fetch it. I save the file as
+  `ops/data/xauusd_d.csv`, which is gitignored. Compose mounts `ops/data` read-only at `/seed`, and
+  `PastMoves:SeedFile` points at it. Its terms are treated like the news feeds' (D-29): personal use
+  only, never shown to anyone else. If the key turns out not to be free, the fallback is Yahoo
+  Finance's gold futures history (`GC=F`), downloaded by hand the same way. It is futures, not the
+  spot price.
+- **A seed move is a day whose close-to-close change is at least the live 1-day threshold**,
+  `Significance:Windows:1d:MinPercent` (2.00% today). The seeder reads the setting, so a seed move
+  meets the same bar as a live 1-day event. Only days from `Macro:Polling:HistoryStart` (2006-01-01)
+  on, since there are no economic figures before that. A seed move's time is 17:00 New York on the
+  day, when the gold trading day ends. That is an assumption: Stooq doesn't say what time its close is.
+- **One function writes the text for seed and live moves** (`MoveText.Describe`). If the two were
+  written differently, the search would compare the wording, not the moves. The rules:
+  - Size and length in words as well as numbers, because embedding models compare numbers badly.
+    Size: under 0.5% small, 0.5 to 1% medium, 1 to 2% big, 2 to 3% large, 3 to 5% very large, 5% and
+    over extreme. Length: "within an hour" (up to 1 hour), "over a few hours" (under 12 hours),
+    "over one day". The percent is still written, to one decimal.
+  - The release figures (CPI, core CPI, PCE, payrolls, unemployment) published on the same New York
+    day before the move began, named in that order.
+  - The latest 10-year and 2-year yields, VIX and dollar index known when the move began, to one
+    decimal. They come from the snapshot query (D-27), so seed and live moves use the same rule for
+    "latest".
+  - **No news,** because past news can't be fetched (finding 10). Live moves leave it out too, or
+    every live move would look unlike every seed move.
+  - **No Fed decisions,** because `FomcCalendar` only lists 2025 onwards (D-28), so seed moves before
+    2025 would never name one. Left out of live moves for the same reason.
+  - **Every text starts with `clustering: `.** `nomic-embed-text` expects a short task label at the
+    start of each text, and this is the one meant for comparing like with like. This is my reading of
+    the model's notes, not something I measured.
+  - Numbers are written with a dot in any culture.
+- **The seed runs once at each startup, in the background** (`PastMoveSeedService`). Not a separate
+  command: the app runs as one process, and the Ollama client's one-request-at-a-time lock only works
+  inside one process (D-30). What it does, in order:
+  1. No file: one `PastMoveSeedFileMissing` warning in `app_logs`. The app carries on.
+  2. Not every economic series has a figure from the first year yet (a fresh database, where the macro
+     timer is still loading history): one `PastMoveSeedWaiting` row. The next restart tries again.
+     It waits for every series, not just one, because the timer loads them one by one and a seed run
+     halfway through would save texts missing the rest for good.
+  3. Otherwise it embeds and saves every qualifying day not already stored for the current model,
+     one at a time, and writes one `PastMovesSeeded` row with how many were added and how many were
+     already there.
+  4. Any error: one `PastMoveSeedFailed` row. The rows already saved stay, and the next restart
+     carries on.
+- **A day isn't seeded until its close has passed.** A file downloaded during the trading day ends
+  with a part-day price. Stored then, the day could never be corrected, because a later run skips
+  days already stored.
+- **The seed's size: 397 one-day moves** (194 up, 203 down), from 2006-01-03 to 2026-12-10. They come
+  from the Stooq file downloaded on 2026-12-11. The file had no gap over 4 days after 2006. The years
+  are uneven: 62 moves in 2008 and 56 in 2026, but 1 each in 2017 and 2018. So a 2026 live move will
+  often match other 2026 days.
+- **The first check by hand passed.** The 8 nearest matches to 2013-04-15 (a fall of 8.8%) were all
+  extreme falls, 5.3% to 9.9%. The cosine distances were very close together, 0.0018 to 0.0021. The
+  texts share one template, so the ranking rests on small differences.
+
+**Known limits.**
+
+- **Every seed move is one day long** (finding 7: there are only 30 days of minute prices). A
+  20-minute live move is compared against whole days, so its matches are about the same kind of day,
+  not the same shape of move.
+- **A new embedding model needs a new migration,** since the length is part of the column, and a
+  re-seed by hand.
+- **There is no measure of whether the matches are good.** There is no scored test set (D-6). The
+  check is a look by hand at the nearest matches of a well-known day.
+- **A fresh clone can't seed until the file is downloaded again.**
+- **Live moves aren't added yet.** Item 6 adds them after saving an explanation, with
+  `MoveFacts.FromLiveMove` and `MoveEmbeddingSql.InsertAsync`.
+
+Turned down:
+
+- **The `Pgvector.EntityFrameworkCore` package.** Explained above.
+- **A Stooq client on a timer.** A program can't pass the CAPTCHA.
+- **A separate seed command.** It would send embeddings alongside the app's own requests, outside the
+  lock.
+- **Naming news and Fed decisions in live moves only.** Explained above.
