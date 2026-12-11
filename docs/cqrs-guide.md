@@ -120,20 +120,19 @@ public record SetPriceSourceEnabledCommand(string SourceCode, bool Enabled) : IC
 ```csharp
 using Aurum.App.Application.PriceSources.DTOs;
 using Aurum.App.Application.PriceSources.Queries;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.PriceSources;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.App.Application.PriceSources.Handlers.Queries;
 
-public class GetPriceSourceByCodeQueryHandler(AurumDbContext context)
+// A repository, never AurumDbContext, even for a read (D-34).
+public class GetPriceSourceByCodeQueryHandler(IPriceSourceRepository repository)
     : IRequestHandler<GetPriceSourceByCodeQuery, PriceSourceDto?>
 {
     public async Task<PriceSourceDto?> Handle(GetPriceSourceByCodeQuery request, CancellationToken cancellationToken)
     {
-        var entity = await context.PriceSources
-            .AsNoTracking()   // read only: don't watch these rows for changes
-            .FirstOrDefaultAsync(s => s.Code == request.SourceCode, cancellationToken);
+        // The repository's read methods use AsNoTracking(): these rows are never saved back.
+        var entity = await repository.FindByCodeAsync(request.SourceCode, cancellationToken);
 
         // Copy by hand. AutoMapper isn't used here (unfixed security advisory).
         return entity is null
@@ -169,14 +168,15 @@ public class SetPriceSourceEnabledCommandHandler(IPriceSourceRepository reposito
 }
 ```
 
-`PriceSourceDto`'s fields, `IPriceSourceRepository.GetByCodeAsync` and `entity.IsEnabled` are made up
+`FindByCodeAsync` reads without tracking, for queries. `GetByCodeAsync` tracks the row, so the
+command's change is saved. `PriceSourceDto`'s fields, both repository methods and `entity.IsEnabled` are made up
 for the example. The real `price_sources` table has no `IsEnabled` column: item 8 deleted it,
 because the settings file alone decides which services are switched on (D-20).
 
 **Handler rules:**
 
-- Query handlers may use `AurumDbContext` directly. Always add `AsNoTracking()`.
-- Command handlers use repositories (see rule 9 below).
+- Every handler, query or command, uses repositories, never `AurumDbContext` (D-34, rule 9 below).
+- A repository method that only reads uses `AsNoTracking()`.
 - Always pass `cancellationToken` to async calls.
 - The handler holds the business rules, not the controller.
 - Never return an entity. Always copy it into a DTO.
@@ -525,22 +525,28 @@ source's code (`GoldApiIoSource.SourceCode`), an options class's configuration s
 (`PricePollingOptions.SectionName`), `FredSeries.Provider`, and `private const` values such as
 `PostgresQuotaGovernor`'s SQL. Moving them would separate a name from the thing it names.
 
-### 9. Command handlers use repositories, not `AurumDbContext`
+### 9. Only the Data project uses `AurumDbContext`
 
-Command handlers take **repository interfaces** (`IPriceSourceRepository`), not `AurumDbContext`. If
-the repository is missing something (such as a bulk insert), **add it to the interface and the class**
-instead of reaching for the database context.
+Every handler takes **repository interfaces** (`IPriceSourceRepository`) and, if it saves,
+`IUnitOfWork`. Never `AurumDbContext` (D-34). That holds for queries as well as commands, and for
+reads of another kind of entity, bulk updates and raw SQL. If the repository is missing something,
+**add it to the interface and the class** in `Aurum.App.Infrastructure.Data` instead of reaching
+for the database context.
 
 ```csharp
-// ❌ BAD: database context in a command handler
-public class SetPriceSourceEnabledCommandHandler(AurumDbContext context) { ... }
+// ❌ BAD: database context in a handler, even one that only reads
+public class GetPriceSourceByCodeQueryHandler(AurumDbContext context) { ... }
 
-// ✅ GOOD: repository interface
-public class SetPriceSourceEnabledCommandHandler(IPriceSourceRepository repository) { ... }
+// ❌ BAD: raw SQL in the Application project
+internal static class PriceSourceSql { public static Task<int> TouchAsync(AurumDbContext db, ...) ... }
+
+// ✅ GOOD: repository interface; the query or SQL lives in the repository's class
+public class GetPriceSourceByCodeQueryHandler(IPriceSourceRepository repository) { ... }
 ```
 
-Query handlers may use `AurumDbContext` for reads. `docs/best-practices-api.md` also allows one narrow
-exception for command handlers that read a *different* kind of entity or do bulk updates.
+The same rule covers Pricing, AI, Auth, Logging and the tests. The only exceptions are the line in
+`Program.cs` that registers the context, and tests of Data-project classes. `DbContextBoundaryTests`
+fails when anything else names the context in code.
 
 ### 10. Say so when a command holds something that can't be turned into JSON
 
@@ -727,6 +733,10 @@ A handler that reads the database runs against the real Postgres test collection
 Postgres locking, so it would prove nothing. Test that data comes back, that an empty result comes back
 empty, and that a missing ID returns nothing.
 
+**Set up and check rows through repositories and `IUnitOfWork`, not `AurumDbContext`** (D-34). Only
+tests of a class in the Data project, such as `UserRepositoryTests`, may call
+`PostgresFixture.CreateDbContext()`, and then only to build the class under test.
+
 ```csharp
 [Fact]
 public async Task Handle_WithExistingSource_ReturnsTrue()
@@ -804,6 +814,7 @@ public async Task Validate_SourceCodeOneOverMaxLength_HasError()
 | `src/Aurum.App.Application/Common/Behaviors/ValidationBehavior.cs` | The validation step |
 | `src/Aurum.App.Application/Common/Behaviors/TransactionBehavior.cs` | The transaction step |
 | `src/Aurum.App.Infrastructure.Data/Repositories/IUnitOfWork.cs` | Saving, and running work in one transaction |
+| `src/Aurum.Api.Tests/Common/DbContextBoundaryTests.cs` | Fails when code outside the Data project uses `AurumDbContext` (D-34) |
 | `src/Aurum.App.SharedKernel/Common/CursorPage.cs` | `CursorPage<T>` and `Cursor`, for lists that come back one page at a time |
 | `src/Aurum.App.SharedKernel/Common/Pagination.cs` | `PaginationHelper.ClampPageSize`, which keeps a page size between 1 and 500 |
 | `src/Aurum.App.Logging/` | App logging, in its own project (D-24). It's not a command/query feature. Every controller uses it. |

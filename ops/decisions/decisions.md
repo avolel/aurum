@@ -63,6 +63,7 @@ When you add a decision, add a line for it here too.
 - [D-31 — Sign-in uses a random token checked in Redis, and every endpoint needs it unless marked open](#d-31--sign-in-uses-a-random-token-checked-in-redis-and-every-endpoint-needs-it-unless-marked-open)
 - [D-32 — Events are grouped into moves by their end times, and each move is explained once](#d-32--events-are-grouped-into-moves-by-their-end-times-and-each-move-is-explained-once)
 - [D-33 — The store of past moves is seeded once from a hand-downloaded daily price file, through raw SQL](#d-33--the-store-of-past-moves-is-seeded-once-from-a-hand-downloaded-daily-price-file-through-raw-sql)
+- [D-34 — Only the Data project uses `AurumDbContext`](#d-34--only-the-data-project-uses-aurumdbcontext)
 
 ## The machine these decisions were made on
 
@@ -243,6 +244,9 @@ folder in the pricing project.
 where everything gets connected together, and it has to be able to name everything it connects. The
 table's rule still applies to the code in `Controllers/`. The thing it actually forbids is a
 controller going around MediatR to reach database or pricing code directly.
+
+*Since D-34:* seeing a project is not permission to use its database context. Only the Data project
+uses `AurumDbContext`. `Program.cs` names it once, to register it, and nowhere else.
 
 **What moving all setup into `Program.cs` costs, written down so nobody mistakes it for a bug later:**
 
@@ -3055,7 +3059,9 @@ search would find nothing. The store is therefore seeded with past one-day moves
 
 **DECIDED:**
 
-- **A `move_embeddings` table, read and written with raw SQL** (`MoveEmbeddingSql`). EF Core can't
+- **A `move_embeddings` table, read and written with raw SQL** (`MoveEmbeddingSql`). *Since D-34,*
+  this SQL moves out of the Application project into a repository in the Data project. It stays raw
+  SQL. EF Core can't
   map pgvector's `vector` column without the `Pgvector.EntityFrameworkCore` package. The app runs
   only two statements against the table, insert and find-nearest, and the Data project already pins
   its Npgsql and EF versions by hand because of version clashes. A new package isn't worth that risk.
@@ -3147,3 +3153,71 @@ Turned down:
 - **A separate seed command.** It would send embeddings alongside the app's own requests, outside the
   lock.
 - **Naming news and Fed decisions in live moves only.** Explained above.
+
+## D-34 — Only the Data project uses `AurumDbContext`
+
+**DECIDED (2026-12-11).** `AurumDbContext` is the Entity Framework (EF) class that holds the
+database connection and maps tables to C# classes. Only code in `Aurum.App.Infrastructure.Data` may
+use it. Every other project reaches the database through repositories and `IUnitOfWork`, which also
+live in the Data project. That covers the business rules (`Aurum.App.Application`), the web layer
+(`Aurum.Api`), Pricing, AI, Auth, Logging and the tests.
+
+A repository is a class that reads and writes one kind of data. `IUnitOfWork` saves changes, and
+runs several writes in one transaction so that all of them are saved or none are.
+
+**What this replaces.** Two rules in `docs/best-practices-api.md` used to allow the context outside
+the Data project:
+
+- A query handler could read through `AurumDbContext` directly.
+- A command handler could use it to read a different kind of data, or for bulk updates and deletes.
+
+Both are gone. A handler that needs a query a repository doesn't have adds a method to that
+repository.
+
+**Raw SQL moves too.** `MoveEmbeddingSql`, `PriceEventSql` and `PostgresQuotaGovernor`'s statements
+become repository methods in the Data project. They stay raw SQL: D-7 and D-33 still hold. Only
+where the SQL lives changes.
+
+**Two exceptions, and only two:**
+
+1. **`Program.cs` names the context once, to register it** (`AddDbContext<AurumDbContext>`), because
+   every registration lives there (D-5). Nothing else in `Aurum.Api` touches it. The startup
+   migration moves into a method in the Data project.
+2. **Tests of Data-project code.** `PostgresFixture` creates contexts, and tests of classes in the
+   Data project use them: `UserRepositoryTests`, `SchemaTests`, and each new repository's tests.
+   Every other test sets up its rows and checks them through repositories and `IUnitOfWork`.
+
+**Why.** The business rules stay apart from how the data is stored. Every query lives in one
+project, so there is one place to look for it and to change it. And a handler that takes a
+repository interface can be tested with a fake one.
+
+**How it's enforced.** The project references can't enforce it. Application, Pricing, Auth and
+Logging all reference the Data project, because the repositories, `IUnitOfWork` and the entities
+live there, so the context is visible to them. Instead, `DbContextBoundaryTests` reads every `.cs`
+file under `src/`. It fails when a file outside the allowed list names `AurumDbContext` or calls
+`CreateDbContext(` in code (comments don't count).
+
+**When this was decided, 38 files broke the rule:** `Program.cs`'s startup migration, 7 files in
+Application (the five query handlers, `MoveEmbeddingSql` and `PastMoveSeeder`), 9 in Pricing, 1 in
+Logging (`AppLogDrainService`) and 20 test files. The test keeps them on a list of known
+violations, so it passes today and fails on any new one. The list may only shrink: the test also
+fails when a listed file no longer uses the context, so its line has to be removed. The fix is
+planned in `ops/phase-2-todo.md`, before item 6.
+
+**Known limits.**
+
+- The test reads text. Code that reaches the context without naming it slips past. For example, code
+  that asks for the base class `DbContext`, or calls `GetService` with a type held in a variable.
+- A comment at the end of a line of code that names the context counts as a use.
+- Tests that set up rows need repository methods to do it. Some of those methods may exist only for
+  the tests.
+
+Turned down:
+
+- **Moving the repository interfaces, `IUnitOfWork` and the entities out of the Data project**, so
+  that Application no longer references it and a break wouldn't compile. It is the stronger guard,
+  but it moves every interface and entity and changes most project references. The test gives most of
+  the protection for a much smaller change. If the test keeps getting worked around, this is the
+  next step.
+- **Keeping the query-handler exception.** A read through the context skips the one place queries
+  are meant to live, the same as a write does.

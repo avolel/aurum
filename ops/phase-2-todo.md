@@ -434,6 +434,45 @@ details. Built 2026-11-24 to 2026-11-25.
 
 ---
 
+## Before item 6: move all database access into the Data project · D-34
+
+Only `Aurum.App.Infrastructure.Data` may use `AurumDbContext`. 38 files break that today.
+`DbContextBoundaryTests` lists them. Remove each file's line from that list as it's fixed; the test
+fails if a fixed file is still listed. Do this before item 6, or item 6 adds more SQL to
+`MoveEmbeddingSql` in the wrong project.
+
+- [ ] Past moves: `MoveEmbeddingSql`'s three statements become a move-embeddings repository in the
+      Data project, still raw SQL (D-33). `PastMoveSeeder` uses it. Its tests move with it.
+- [ ] Application query handlers: price history, price events, price sources, macro snapshot, and
+      current user read through repositories. Their tests set up rows through repositories.
+- [ ] Pricing: `PriceEventSql`, `PriceMoveGrouping` and `PostgresQuotaGovernor`'s SQL become
+      repository methods, still raw SQL (D-7). The timers, importers, cache and engine warm-ups ask
+      their scope for repositories and `IUnitOfWork`, not the context. A poll's writes stay in one
+      transaction (D-16, D-18, D-19).
+- [ ] **One scope per piece of work.** A transaction only covers writes made through the unit of
+      work's own context. Repositories share that context only when they come from the same scope.
+      So each timer's loop (`PollOnceAsync`, and the macro and news timers' equivalents) creates the
+      one scope, gets `IUnitOfWork` and every repository from it, and passes the repositories down.
+      Helpers such as `PriceMoveGrouping` take repositories as parameters. They never get a scope
+      factory or a service provider. This is the same guarantee every command already relies on:
+      `TransactionBehavior` and the handler get their services from the same request scope.
+- [ ] **A rollback test that goes through the real setup.** `Failed_explanation_insert_leaves_no_move`
+      builds its context by hand, so it can't catch a helper that opens a second scope. Add a test
+      that gets the poll's services from the real `Program.cs` registrations, makes the last write
+      fail, and checks that no event, move or waiting row was saved. Keep the existing test. Done
+      when: breaking the code on purpose, by having a helper open its own scope, makes the new test fail.
+- [ ] Write the scope rule into D-34 and `docs/best-practices-api.md` ("Several writes in one
+      method"): code that writes more than once gets its repositories and `IUnitOfWork` from one
+      scope and passes them down. A helper never creates its own scope.
+- [ ] Logging: `AppLogDrainService` saves through a repository.
+- [ ] `Program.cs`: the startup migration becomes a method in the Data project. Only the
+      `AddDbContext<AurumDbContext>` line stays.
+- [ ] Tests: the remaining test files set up and check rows through repositories.
+- [ ] The list of known violations in `DbContextBoundaryTests` is empty, and the full test run
+      passes.
+
+---
+
 ## 6. The explanation pipeline · FR-2.1 to FR-2.6, BR-03, BR-04, BR-13
 
 - [ ] One background worker takes the oldest waiting move and:

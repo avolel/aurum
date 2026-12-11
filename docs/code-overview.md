@@ -267,7 +267,9 @@ and the session store themselves. Its classes are `internal` (hidden outside the
 | `Constants/UserErrorMessages.cs` | The messages the sign-in and user endpoints send back. Every refused sign-in gets the same one. |
 | `Entities/AuditableEntity.cs` | Base class that gives every table `CreatedAt` and `UpdatedAt`. |
 
-**`Aurum.App.Infrastructure.Data`** — the database layer.
+**`Aurum.App.Infrastructure.Data`** — the database layer. **It's the only project that may use
+`AurumDbContext`** (D-34). Everything else reaches the database through its repositories and
+`IUnitOfWork`. Section 17 lists the code that doesn't follow this yet.
 
 | File | What it is |
 |---|---|
@@ -1172,7 +1174,10 @@ transaction too, but when one is already open it joins it instead of starting a 
 every event, move and waiting row from the poll is kept, or none is.
 
 Both build `new UnitOfWork(db)` around the poll's own `DbContext` instead of taking one from the
-service container. The transaction must wrap the same context that does the writes.
+service container. The transaction must wrap the same context that does the writes. **This breaks
+D-34** (only the Data project uses the context) and is on the list to fix. Once fixed, the poll asks
+its scope for `IUnitOfWork` and the repositories. They share the scope's one context, so the
+transaction still wraps the writes.
 
 Things to know:
 
@@ -1973,6 +1978,7 @@ Things to know before writing a test:
    because it looks like it tests nothing; check the decision log first.
 5. **Tests that run things at the same time need one `DbContext` each.** A `DbContext` can't be shared
    between threads. If such a test passes first time, break the code on purpose and check that it fails.
+   In a test outside the Data project, that means one scope each, with its own repositories.
 6. **Tests share one database.** Each class deletes the rows it depends on in `InitializeAsync`, and the
    classes that use the database run one at a time.
 7. **A fake feed being called doesn't mean the poll has finished.** The price is saved afterwards, so
@@ -1982,6 +1988,10 @@ Things to know before writing a test:
 9. **Adding an optional parameter to `IAppLogService<T>` breaks the tests that use `Verify`**, because
    Moq makes each one name every parameter.
 10. **A failing lock test in `OllamaClientTests` takes 30 seconds**, so it hasn't hung.
+11. **Only tests of Data-project classes use `AurumDbContext`** (D-34). `PostgresFixture`,
+   `UserRepositoryTests` and `SchemaTests` may call `CreateDbContext()`. Every other test sets up and
+   checks rows through repositories and `IUnitOfWork`. `DbContextBoundaryTests` fails on a new use,
+   and lists the 20 test files that still break the rule.
 
 ---
 
@@ -2050,7 +2060,8 @@ come from another project, and their names do not exist here. The main gaps:
 | The docs describe | In this repository |
 |---|---|
 | Controllers | Five: three serving five read endpoints (section 12), and two for sign-in and users (section 13). |
-| Commands, feature repositories, the generic repository | Four features. `Prices` and `Macro` only read, so their handlers query the database directly. `Sessions` and `Users` have six commands between them, each with a validator, and one feature repository, `Repositories/Users/UserRepository`. There is no generic repository. |
+| Commands, feature repositories, the generic repository | Four features. `Sessions` and `Users` have six commands between them, each with a validator, and one feature repository, `Repositories/Users/UserRepository`. There is no generic repository. `Prices` and `Macro` have no repository yet: their handlers read through `AurumDbContext`, which breaks D-34. |
+| Only the Data project uses `AurumDbContext` (D-34) | 38 files break it: `Program.cs`'s startup migration, 7 in Application (the five query handlers, `MoveEmbeddingSql`, `PastMoveSeeder`), 9 in Pricing (the timers, importers, cache and engine warm-ups, `PriceEventSql`, `PriceMoveGrouping`, `PostgresQuotaGovernor`), `AppLogDrainService` in Logging, and 20 test files. `DbContextBoundaryTests` holds the exact list. The fix is in `ops/phase-2-todo.md`. |
 | Redux, Expo Router, `components/` | None installed. The app is an empty shell, and these are the target from the Phase 1 dashboard onward. |
 | Mapping between database rows and DTOs (the plain classes the API sends) | Done by hand in each handler. AutoMapper is not used, because every version has an unfixed security advisory. |
 

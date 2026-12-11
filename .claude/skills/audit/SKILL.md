@@ -245,6 +245,11 @@ body.
   mapping, no pass-through handlers, constants instead of literal symbols and source codes.
 - A validator, controller or handler without its matching test file.
 - A registration anywhere other than `Program.cs`.
+- `AurumDbContext` used outside `Aurum.App.Infrastructure.Data` (D-34): in a handler, a timer, an
+  importer, Logging, `Aurum.Api` beyond the one `AddDbContext` line in `Program.cs`, or a test that
+  isn't testing a Data-project class. Raw SQL outside the Data project counts too. A file on
+  `DbContextBoundaryTests`' known-violations list is already reported once; a file that isn't on it
+  is a new finding, and so is any line added to that list.
 - Raw SQL that does not pass `CreatedAt` / `UpdatedAt` from the injected clock, or that calls `now()`.
 - Anything that reads the wall clock instead of the injected `TimeProvider`.
 - K.I.S.S. breaks: unused code, abstractions with one caller and no reason, guards for states the
