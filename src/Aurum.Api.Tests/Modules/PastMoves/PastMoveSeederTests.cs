@@ -84,8 +84,10 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
         await db.SaveChangesAsync(Ct);
     }
 
-    private async Task RunAsync(string? path = null)
+    private async Task RunAsync(string? path = null, TimeProvider? clock = null)
     {
+        clock ??= Clock;
+
         var significance = new SignificanceOptions();
         significance.Windows[DeltaWindow.OneDay.Code] = new() { MinPercent = 2.00m, Cooldown = TimeSpan.FromDays(1) };
 
@@ -95,9 +97,9 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
         var ollama = new FakeOllamaClient();
         ollama.EmbedAny(Enumerable.Repeat(0.1f, 768).ToArray());
 
-        await using var db = fixture.CreateDbContext(Clock);
+        await using var db = fixture.CreateDbContext(clock);
         var seeder = new PastMoveSeeder(
-            db, ollama, Clock,
+            db, ollama, clock,
             Options.Create(new PastMovesOptions { SeedFile = path ?? _path }),
             Options.Create(significance),
             Options.Create(new MacroPollingOptions { HistoryStart = HistoryStart }),
@@ -134,6 +136,18 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
 
         // 2005-12-30 rose 3%, over the threshold, but has no economic figures to go with it.
         Assert.DoesNotContain(MoveFacts.DailyCloseAt(new DateOnly(2005, 12, 30)), await StoredAsync());
+    }
+
+    [Fact]
+    public async Task A_day_not_yet_closed_is_skipped()
+    {
+        await SeedMacroHistoryAsync();
+
+        // One minute before 2006-01-06's 17:00 New York close: its -4.0% is only part of the day.
+        var beforeClose = new FakeTimeProvider(MoveFacts.DailyCloseAt(new DateOnly(2006, 1, 6)).AddMinutes(-1));
+        await RunAsync(clock: beforeClose);
+
+        Assert.Equal([MoveFacts.DailyCloseAt(Qualifying[0])], await StoredAsync());
     }
 
     [Fact]

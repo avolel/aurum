@@ -60,12 +60,16 @@ public sealed class PastMoveSeeder(
         var stored = await MoveEmbeddingSql.SeedTimesAsync(db, model, ct);
         var snapshot = new GetMacroSnapshotQueryHandler(db, clock);
         var closes = DailyPriceCsv.Read(path);
+        var now = clock.GetUtcNow();
         int added = 0, alreadyThere = 0;
 
         for (var i = 1; i < closes.Count; i++)
         {
             var (previous, today) = (closes[i - 1], closes[i]);
+
+            // A day not yet closed has a part-day price; stored now, a later file could never replace it.
             if (today.Day < historyStart
+                || MoveFacts.DailyCloseAt(today.Day) > now
                 || Math.Abs(MoveFacts.ChangePercent(previous.Close, today.Close)) < oneDay.MinPercent)
             {
                 continue;

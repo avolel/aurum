@@ -1214,7 +1214,7 @@ The seed, at each startup:
    `PastMoveSeedWaiting` row. The next restart tries again.
 3. Otherwise every day since `HistoryStart` whose close moved at least
    `Significance:Windows:1d:MinPercent` from the day before is embedded and saved, unless it's
-   already stored for the current model. One `PastMovesSeeded` row says how many.
+   already stored for the current model or its 17:00 New York close hasn't passed yet. One `PastMovesSeeded` row says how many.
 4. Any error: one `PastMoveSeedFailed` row. Saved rows stay, and the next restart carries on.
 
 Things that will catch you out:

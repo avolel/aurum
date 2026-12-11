@@ -3116,7 +3116,16 @@ search would find nothing. The store is therefore seeded with past one-day moves
      already there.
   4. Any error: one `PastMoveSeedFailed` row. The rows already saved stay, and the next restart
      carries on.
-- **The seed's size:** not counted yet. It is written here after the first run with the real file.
+- **A day isn't seeded until its close has passed.** A file downloaded during the trading day ends
+  with a part-day price. Stored then, the day could never be corrected, because a later run skips
+  days already stored.
+- **The seed's size: 397 one-day moves** (194 up, 203 down), from 2006-01-03 to 2026-12-10. They come
+  from the Stooq file downloaded on 2026-12-11. The file had no gap over 4 days after 2006. The years
+  are uneven: 62 moves in 2008 and 56 in 2026, but 1 each in 2017 and 2018. So a 2026 live move will
+  often match other 2026 days.
+- **The first check by hand passed.** The 8 nearest matches to 2013-04-15 (a fall of 8.8%) were all
+  extreme falls, 5.3% to 9.9%. The cosine distances were very close together, 0.0018 to 0.0021. The
+  texts share one template, so the ranking rests on small differences.
 
 **Known limits.**
 

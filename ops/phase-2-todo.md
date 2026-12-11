@@ -409,12 +409,12 @@ details. Built 2026-11-24 to 2026-11-25.
       poll interval.
 - [x] Decision written up: one explanation per move, and the rule for when events belong together
       (D-32).
-- [ ] By hand: `docker compose up --build`, then check `price_moves` and `explanations` after a poll
+- [x] By hand: `docker compose up --build`, then check `price_moves` and `explanations` after a poll
       that fires an event.
 
 ---
 
-## 5. The store of past moves · FR-2.2 · built, seed not run yet
+## 5. The store of past moves · FR-2.2 · built
 
 - [x] A `move_embeddings` table with a `vector` column and an HNSW index (a fast index for finding
       nearest matches), compared by cosine distance (how closely two lists of numbers point the same
@@ -426,11 +426,10 @@ details. Built 2026-11-24 to 2026-11-25.
       Stooq asks for an API key before it hands over the CSV, and a script gets a browser check
       instead of the file. Find out whether the key is free, or pick another source, and decide
       whether this is a one-off import or a client. **Decided (D-33):** a one-off import from the
-      file downloaded by hand into `ops/data/xauusd_d.csv`. Whether the key is free is still to be
-      confirmed at the first download.
+      file downloaded by hand into `ops/data/xauusd_d.csv`, downloaded on 2026-12-11.
 - [x] Seed it from daily price history plus the economic figures for those dates (item 1).
-- [ ] Write down how many moves the seed holds, and that they're daily only (finding 7). Daily only
-      is in D-33. The count needs the first run with the real file: add it to D-33.
+- [x] Write down how many moves the seed holds, and that they're daily only (finding 7): 397
+      one-day moves since 2006 (D-33).
 - [x] Decision written up: what the seed holds and what it can't do (D-33).
 
 ---
