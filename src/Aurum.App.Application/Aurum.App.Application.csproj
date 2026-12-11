@@ -20,6 +20,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The past-move seeder embeds through IOllamaClient (D-33). -->
+    <ProjectReference Include="..\Aurum.App.Infrastructure.AI\Aurum.App.Infrastructure.AI.csproj" />
     <!-- The session handlers use the password service and the session store directly, as the price
          handlers use Pricing (D-20). -->
     <ProjectReference Include="..\Aurum.App.Infrastructure.Auth\Aurum.App.Infrastructure.Auth.csproj" />

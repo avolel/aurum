@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Jobs;
@@ -43,6 +44,7 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture 
         var services = _factory.Services;
 
         Assert.DoesNotContain(services.GetServices<IHostedService>(), s => s is OllamaStartupCheck);
+        Assert.DoesNotContain(services.GetServices<IHostedService>(), s => s is PastMoveSeedService);
         // The same instance, so what a test sets up on the factory is what the app's code calls.
         Assert.Same(_factory.Ollama, services.GetRequiredService<IOllamaClient>());
     }

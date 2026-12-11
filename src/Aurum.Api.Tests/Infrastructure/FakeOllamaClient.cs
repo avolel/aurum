@@ -27,6 +27,7 @@ public sealed class FakeOllamaClient : IOllamaClient
     private readonly Lock _gate = new();
     private readonly Dictionary<OllamaJob, Func<object>> _answers = [];
     private readonly Dictionary<string, float[]> _embeddings = [];
+    private float[]? _anyEmbedding;
     private readonly List<Call> _calls = [];
 
     public IReadOnlyList<Call> Calls { get { lock (_gate) { return [.. _calls]; } } }
@@ -53,6 +54,15 @@ public sealed class FakeOllamaClient : IOllamaClient
     public void Embed(string text, float[] vector)
     {
         lock (_gate) { _embeddings[text] = vector; }
+    }
+
+    /// <summary>
+    /// <c>EmbedAsync</c> of any text not set up with <see cref="Embed"/> returns <paramref name="vector"/>,
+    /// for tests that embed text they don't write themselves, such as the seeder's.
+    /// </summary>
+    public void EmbedAny(float[] vector)
+    {
+        lock (_gate) { _anyEmbedding = vector; }
     }
 
     public async Task<OllamaAnswer<T>> ChatAsync<T>(OllamaJob job, string system, string user, CancellationToken ct)
@@ -90,7 +100,7 @@ public sealed class FakeOllamaClient : IOllamaClient
         lock (_gate)
         {
             _calls.Add(new(nameof(EmbedAsync), null, null, text));
-            _embeddings.TryGetValue(text, out vector);
+            vector = _embeddings.GetValueOrDefault(text) ?? _anyEmbedding;
         }
 
         return vector
