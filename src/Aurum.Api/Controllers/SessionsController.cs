@@ -1,6 +1,6 @@
 using Aurum.Api.Auth;
 using Aurum.App.Application.Sessions.Commands;
-using Aurum.App.Application.Sessions.DTOs;
+using Aurum.App.DTOs.Sessions;
 using Aurum.App.Application.Validation;
 using Aurum.App.Logging;
 using Aurum.App.SharedKernel.Common;

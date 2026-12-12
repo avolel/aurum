@@ -27,7 +27,7 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
   - [The circuit breaker (`SourceCircuit`)](#the-circuit-breaker-sourcecircuit)
   - [The latest price (`LatestQuoteCache`)](#the-latest-price-latestquotecache)
   - [Price moves (`DeltaEngine`)](#price-moves-deltaengine)
-  - [From a move to a saved event (`SignificanceClassifier`, `PriceEventSql`)](#from-a-move-to-a-saved-event-significanceclassifier-priceeventsql)
+  - [From a move to a saved event (`SignificanceClassifier`, `IPriceEventRepository`)](#from-a-move-to-a-saved-event-significanceclassifier-ipriceeventrepository)
   - [From saved events to one move (`PriceMoveGrouping`)](#from-saved-events-to-one-move-pricemovegrouping)
   - [The store of past moves (`PastMoves/`, D-33)](#the-store-of-past-moves-pastmoves-d-33)
 - [9. Live updates to apps (`PriceHub`)](#9-live-updates-to-apps-pricehub)
@@ -133,7 +133,7 @@ flowchart TD
     B -. "5c PriceUpdate" .-> A
     P <-- "⑥ in: symbol<br/>out: DeltaSnapshot, built again" --> D
     P <-- "⑦ in: DeltaSnapshot + settings<br/>out: list of PriceEvent" --> S
-    P -- "⑧ in: each PriceEvent<br/>via PriceEventSql, then<br/>grouped by PriceMoveGrouping" --> DB
+    P -- "⑧ in: each NewPriceEvent<br/>via IPriceEventRepository, then<br/>grouped by PriceMoveGrouping" --> DB
 ```
 
 | Step | Who calls whom | In | Out | Why |
@@ -148,7 +148,7 @@ flowchart TD
 | 5c | Sender → apps | One `PriceUpdate`, built by `PriceUpdate.From` | Nothing | The only place pricing records become app messages (section 9). |
 | ⑥ | Poller → engine | The symbol | The `DeltaSnapshot`, built again | **The engine works out the snapshot twice per poll**, at 5b and here. It is cheap: six searches over about 150 prices, once every 15 minutes. |
 | ⑦ | Poller → classifier | The snapshot and the settings | A list of `PriceEvent`s | The classifier only decides which moves count. It has no clock and no database, so it is tested without either. |
-| ⑧ | Poller → database | Each event, through `PriceEventSql.InsertAsync`, then `PriceMoveGrouping.AttachAsync` | The new event's id, or nothing if it was skipped; then its move's id | The insert is skipped if the same window fired within its waiting period (D-18). Each saved event joins a move or opens one, and a new move is queued for explanation (D-32). One poll's events are all kept or all undone. |
+| ⑧ | Poller → database | Each event, through `IPriceEventRepository.InsertUnlessRecentAsync`, then `PriceMoveGrouping.AttachAsync` | The new event's id, or nothing if it was skipped; then its move's id | The insert is skipped if the same window fired within its waiting period (D-18). Each saved event joins a move or opens one, and a new move is queued for explanation (D-32). One poll's events are all kept or all undone. |
 
 ---
 
@@ -193,7 +193,8 @@ flowchart TD
     App[Aurum.App.Application<br/>endpoints' handlers, request pipeline]
     Pricing[Aurum.App.Infrastructure.Pricing<br/>price services, counter, cache, moves]
     Log[Aurum.App.Logging<br/>app log service, queue, background writer]
-    Data[Aurum.App.Infrastructure.Data<br/>DbContext, tables, migrations, user repository]
+    Data[Aurum.App.Infrastructure.Data<br/>DbContext, tables, migrations, repositories]
+    Dtos[Aurum.App.DTOs<br/>DTOs and input records]
     AI[Aurum.App.Infrastructure.AI<br/>Ollama client, prompts, startup check]
     Auth[Aurum.App.Infrastructure.Auth<br/>password hashing, Redis sessions]
     Kernel[Aurum.App.SharedKernel<br/>ApiResponse, constants, base entity]
@@ -218,10 +219,15 @@ flowchart TD
     AI --> Kernel
     Log --> Data
     Log --> Kernel
+    Data --> Dtos
     Data --> Kernel
+    Dtos --> Kernel
 ```
 
-`Aurum.Api` uses all seven other projects because it is the one place that creates every object
+Every project above Data also uses `Aurum.App.DTOs`. Those arrows are left out to keep the picture
+readable.
+
+`Aurum.Api` uses all eight other projects because it is the one place that creates every object
 the app needs (see section 3). `Aurum.App.Infrastructure.Pricing` is a project the layer table in
 `docs/best-practices-api.md` does not list. It exists because calling outside web services and
 running a background timer are neither "database code" nor "business rules", which are the only two
@@ -238,8 +244,8 @@ D-30). It uses Logging and SharedKernel only and writes nothing to the database.
 too, since Phase 2 item 5: the store of past moves embeds its text through `IOllamaClient` (D-33).
 
 `Aurum.App.Infrastructure.Auth` holds the two outside pieces sign-in needs: password hashing and
-the session store in Redis (D-31). It uses Data, for the `User` type the hasher is keyed on, and
-SharedKernel. It doesn't use Logging, because nothing in it logs. Application uses it directly,
+the session store in Redis (D-31). It references Data and DTOs, but its code uses neither: the
+hasher works on plain strings, so it never sees a user row (D-35). It doesn't use Logging, because nothing in it logs. Application uses it directly,
 the same way the price handlers use Pricing (D-20): the sign-in and user handlers call the hasher
 and the session store themselves. Its classes are `internal` (hidden outside the project), and only
 `Aurum.Api` and the tests may see them, so `Program.cs` can register them.
@@ -268,13 +274,15 @@ and the session store themselves. Its classes are `internal` (hidden outside the
 | `Entities/AuditableEntity.cs` | Base class that gives every table `CreatedAt` and `UpdatedAt`. |
 
 **`Aurum.App.Infrastructure.Data`** — the database layer. **It's the only project that may use
-`AurumDbContext`** (D-34). Everything else reaches the database through its repositories and
-`IUnitOfWork`. Section 17 lists the code that doesn't follow this yet.
+`AurumDbContext`** (D-34), **and no entity leaves it** (D-35). Everything else reaches the database
+through its repositories and `IUnitOfWork`, and gets DTOs back. `DbContextBoundaryTests` and
+`EntityBoundaryTests` fail on any file outside it that breaks either rule.
 
 | File | What it is |
 |---|---|
 | `AurumDbContext.cs` | The Entity Framework (EF, the library that maps C# classes to tables) context. Defines every table, column size and index. Fills in `CreatedAt`/`UpdatedAt` on save, using the injected clock. |
 | `AurumDbContextFactory.cs` | Used only by the `dotnet ef` command-line tool, so migrations can run without starting the app. Never runs in production. |
+| `DatabaseMigrator.cs` | `MigrateAsync`, which `Program.cs` calls at startup to apply the migrations. |
 | `Entities/Pricing/*.cs` | `PriceTick`, `PriceSource`, `PriceEvent`, `PriceMove`, `ApiQuotaWindow`. A `PriceMove` is one real move made of several events (D-32). |
 | `Entities/Explanations/Explanation.cs` | One move's explanation. For now only its move and a status: a `Waiting` row is the move's place in the queue for item 6 (`AddPriceMoves`). |
 | `Entities/Macro/*.cs` | `MacroSeries`, `MacroObservation` (the first migration creates their tables) and `MacroRelease`, one calendar row (`AddMacroReleases`). `FredImporter` writes all three, called by `MacroPollingService`. |
@@ -283,6 +291,19 @@ and the session store themselves. Its classes are `internal` (hidden outside the
 | `Entities/Users/User.cs` | One account (`AddUsers`). Never deleted. `User.NormalizeUserName` trims a name and puts it in capitals, so "Admin" and " admin" are one account. |
 | `Repositories/IUnitOfWork.cs` | `IUnitOfWork` and `UnitOfWork`: save changes, or run work inside one database transaction. |
 | `Repositories/Users/IUserRepository.cs` | `IUserRepository` and `UserRepository`: the reads and writes the sign-in and user commands need, including the two that lock a user's row and the one that takes the user-administration lock (section 13). |
+| `Repositories/Prices/` | `IPriceTickRepository`, `IPriceEventRepository` (including the one-statement "save unless too recent", D-18), `IPriceMoveRepository`, `IPriceSourceRepository`. |
+| `Repositories/Explanations/`, `Quota/`, `Macro/`, `News/`, `PastMoves/`, `Logging/` | One repository each: `IExplanationRepository`, `IQuotaWindowRepository` (the counter's raw SQL, D-7), `IMacroRepository`, `INewsArticleRepository`, `IMoveEmbeddingRepository` (the `move_embeddings` SQL, D-33), `IAppLogRepository`. |
+
+Each repository file holds the interface and its class. Reads return DTOs, writes take input
+records, and the fields are copied by hand. A write that a method doesn't save itself is saved by
+the caller's `IUnitOfWork`.
+
+**`Aurum.App.DTOs`** — the records passed between layers (D-35). It uses SharedKernel only.
+Folders by area: `Prices/`, `Users/`, `Sessions/`, `Macro/`, `PastMoves/`, `Logging/`, `News/`,
+`Quota/`. A `...Dto` or `...Row` record is what a repository or endpoint returns (`PriceTickDto`,
+`PriceSourceRow`). A `New...` record is what a repository saves (`NewPriceTick`, `NewAppLog`).
+`UserCredentials` carries a password hash, so it is only ever returned by the two "lock and read"
+methods and never sent by a controller (D-31).
 | `Migrations/` | Eleven migrations: initial schema, extra price-service rows, app logs, price events, dropping the unused `price_sources.IsEnabled` and `price_sources.Priority` columns (one each), the log level column, the release calendar, news articles, users, and price moves with their explanations. |
 
 **`Aurum.App.Infrastructure.Pricing`** — almost all of the real logic lives here.
@@ -358,7 +379,6 @@ Aurum.App.Infrastructure.Pricing/
     ├── DeltaSnapshot.cs                ← the result: one move per window, or "no answer"
     ├── SignificanceOptions.cs          ← the threshold and waiting period per window, and the two move limits (settings)
     ├── SignificanceClassifier.cs       ← decides which moves are big enough to be events
-    ├── PriceEventSql.cs                ← saves an event, unless one was saved too recently; returns its id
     └── PriceMoveGrouping.cs            ← puts a saved event into a move, and queues a new move (D-32)
 ```
 
@@ -369,8 +389,8 @@ section 12).
 |---|---|
 | `IAppLogService.cs` | `IAppLogService<T>`, the interface every class in the app logs through, and the `LogType` list. |
 | `AppLogService.cs` | Builds each row, fills in the request details, cuts each field to its column size, and queues it. |
-| `IAppLogQueue.cs` | The queue between the caller and the background writer. It holds up to 10,000 rows. |
-| `AppLogDrainService.cs` | The background writer: saves queued rows in batches of up to 100. |
+| `IAppLogQueue.cs` | The queue between the caller and the background writer. It holds up to 10,000 `NewAppLog` rows. |
+| `AppLogDrainService.cs` | The background writer: saves queued rows in batches of up to 100, each through `IAppLogRepository` and `IUnitOfWork` from its own scope. |
 | `IRequestContextAccessor.cs` | How a row gets the user, address and request id without this project knowing about web requests. `Aurum.Api` supplies the real one. |
 
 **`Aurum.App.Infrastructure.AI`** — the connection to the local AI model (D-30). Everything is in
@@ -392,7 +412,7 @@ section 12).
 
 | File | What it is |
 |---|---|
-| `Passwords/IPasswordService.cs`, `PasswordService.cs` | `Hash` and `Verify`, using ASP.NET's `PasswordHasher<User>`. It uses PBKDF2, a hash made slow on purpose and mixed with a random salt (extra random bytes), so two users with one password get different hashes. `Verify` counts "right password, but the hash uses older settings" as right. |
+| `Passwords/IPasswordService.cs`, `PasswordService.cs` | `Hash` and `Verify`, using ASP.NET's `PasswordHasher<object>`: the type is never part of the hash, so hashes stored before D-35 still verify. It uses PBKDF2, a hash made slow on purpose and mixed with a random salt (extra random bytes), so two users with one password get different hashes. `Verify` counts "right password, but the hash uses older settings" as right. |
 | `Sessions/ISessionStore.cs`, `RedisSessionStore.cs` | Sessions in Redis: `CreateAsync` (sign in), `GetAndSlideAsync` (check a token and restart its 8 hours), `RevokeAsync` (sign out one session), `RevokeAllAsync` (end all of a user's sessions) and `RevokeOthersAsync` (end all but the caller's). Only the token's hash is stored, never the token. |
 
 **`Aurum.App.Application`** — the logic behind the endpoints, and the steps every request passes
@@ -400,11 +420,11 @@ through.
 
 | Folder | What it is |
 |---|---|
-| `Prices/` | Four queries, their handlers, input checks (validators) and the records they return (section 12). |
-| `Macro/` | One query, the economic-figures snapshot, with its handler, input check and record (section 12, D-27). |
-| `Sessions/` | Two commands, `SignInCommand` and `SignOutCommand`, with their handlers, validators and the `SessionDto` reply (section 13). |
-| `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), one query (`GetCurrentUserQuery`), their handlers and validators, the `UserCommandOutcome` list of results, and the request bodies (section 13). |
-| `PastMoves/` | The store of past moves: the text a move is described with, the SQL for `move_embeddings`, and the one-off seed from a daily price file (section 8, D-33). |
+| `Prices/` | Four queries, their handlers and input checks (validators) (section 12). The records they return are in `Aurum.App.DTOs`. |
+| `Macro/` | One query, the economic-figures snapshot, with its handler and input check (section 12, D-27). |
+| `Sessions/` | Two commands, `SignInCommand` and `SignOutCommand`, with their handlers and validators. The `SessionDto` reply is in `Aurum.App.DTOs` (section 13). |
+| `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), one query (`GetCurrentUserQuery`), their handlers and validators, and the request bodies, which stay here because they carry a raw password (D-35). The `UserCommandOutcome` list of results is in `Aurum.App.DTOs` (section 13). |
+| `PastMoves/` | The store of past moves: the text a move is described with, and the one-off seed from a daily price file (section 8, D-33). The SQL for `move_embeddings` is in `IMoveEmbeddingRepository`, in Data. |
 | `Validation/ValidationErrors.cs` | Turns a failed input check into the `Errors` list of an `ApiResponse`. |
 | `Common/CQRS/` | `ICommand<T>` (a request that changes data) and `IQuery<T>` (a request that only reads). CQRS stands for "command query responsibility segregation", which here means reads and writes are separate request types. |
 | `Common/Behaviors/` | Three steps every request passes through before its handler: logging, validation, and a database transaction for commands. |
@@ -452,7 +472,7 @@ it goes in this file.
    from it, which lets tests swap in a fake clock.
 4. **The database.** Reads `ConnectionStrings:DefaultConnection`. **If it is empty, the app refuses
    to start.** `docker-compose.yml` fills it from `.env`'s `ConnectionStrings__Aurum`. Registers
-   `AurumDbContext`, `IUnitOfWork` and `IUserRepository`.
+   `AurumDbContext`, `IUnitOfWork` and the eleven repositories.
 5. **Redis.** Reads `Redis:ConnectionString`. **If it is empty, the app refuses to start.** Compose
    fills it with `redis:6379` unless `.env` sets another. Registers one `IConnectionMultiplexer`
    (StackExchange.Redis's connection to Redis) for the whole app. It connects on first use, with
@@ -534,7 +554,7 @@ This matters, because getting it wrong causes bugs that only show up under load.
 | `PasswordService` (as `IPasswordService`), `RedisSessionStore` (as `ISessionStore`) | Singleton | Neither holds request state. The store keeps everything in Redis and uses the one shared connection. |
 | `SignalRPriceBroadcaster` | Singleton | The poller is a singleton and holds it. It keeps no state; SignalR's hub context, which it uses, is a singleton too. |
 | `PriceHub` | New for every call from an app | SignalR creates a hub for each call and throws it away. Anything that must last goes in the cache, the engine or SignalR's groups. |
-| `AurumDbContext`, `IQuotaGovernor`, `IPriceFeed`, `IUnitOfWork`, `UserRepository` (as `IUserRepository`), `FredImporter`, `NewsImporter` | One per scope ("scoped") | A `DbContext` is not safe to share between threads. A scope is one web request, one poll, or one series or feed in the macro and news timers. |
+| `AurumDbContext`, `IUnitOfWork`, every repository, `IQuotaGovernor`, `IPriceFeed`, `FredImporter`, `NewsImporter`, `PastMoveSeeder` | One per scope ("scoped") | A `DbContext` is not safe to share between threads. A scope is one web request, one poll, one series or feed in the macro and news timers, or one batch of log rows. Everything one piece of work writes comes from its one scope, so it shares one context and one transaction (D-34). |
 | Each price service class, `FredClient`, `BlsClient` and `RssClient` | New every time ("transient") | It holds a web client, and .NET recycles the network connections behind those every few minutes. |
 
 **The singletons never hold a `DbContext`.** When they need the database (for warm-up at startup),
@@ -587,8 +607,8 @@ Which class owns each box:
 |---|---|
 | Timer, the two "Save" boxes, the "every service failed" branch | `PricePollingService` |
 | "Send price and moves" | `PricePollingService.TryPublishAsync` calls `IPriceBroadcaster`, which is `SignalRPriceBroadcaster` |
-| "Check each window's move" | `SignificanceClassifier` decides, `PriceEventSql` saves, `PricePollingService` calls both |
-| "Put each saved event into a move" | `PriceMoveGrouping.AttachAsync`, called by `PricePollingService.SaveEventsAsync` inside the same transaction as the event saves (section 8, D-32) |
+| "Check each window's move" | `SignificanceClassifier` decides, `IPriceEventRepository.InsertUnlessRecentAsync` saves, `PricePollingService` calls both |
+| "Put each saved event into a move" | `PriceMoveGrouping.AttachAsync`, called by `PricePollingService.SaveEventsAsync` with the poll's own repositories and unit of work, inside the same transaction as the event saves (section 8, D-32) |
 | "Get the list", the loop over services, the breaker checks | `FailoverPriceFeed` |
 | "Is its circuit breaker open?", "Add one failure" | `SourceCircuit` |
 | ★ "Ask it for a price" | `ApiNinjasSource`, `GoldApiIoSource` or `MetalPriceApiSource`, plus the layers in Zoom 2 |
@@ -1066,11 +1086,11 @@ At startup the engine loads 36 hours of saved prices, not 24. The 1d window's st
 to 12 hours before "one day ago", so stopping at 24 hours would leave the 1d window empty for a day
 after every restart.
 
-### From a move to a saved event (`SignificanceClassifier`, `PriceEventSql`)
+### From a move to a saved event (`SignificanceClassifier`, `IPriceEventRepository`)
 
 After each poll's price is saved, the poller asks the engine for the symbol's snapshot and passes it
 to `SignificanceClassifier.Classify`. That is a plain function with no clock and no database: it
-takes the six moves and the settings, and returns the events.
+takes the six moves and the settings, and returns the events as `NewPriceEvent` records.
 
 For each window, it fires when:
 
@@ -1095,11 +1115,11 @@ Each event row also saves `ThresholdProfile` (the name of the threshold set, `de
 still says why it fired after someone changes the numbers.
 
 **The waiting period is checked by the database, not held in memory.** After an event, the same
-symbol and window stay quiet for that window's `Cooldown`. `PriceEventSql.InsertAsync` does the check
-inside the insert:
+symbol and window stay quiet for that window's `Cooldown`. `IPriceEventRepository.InsertUnlessRecentAsync`
+does the check inside the insert:
 
 ```sql
--- src/Aurum.App.Infrastructure.Pricing/Deltas/PriceEventSql.cs — simplified
+-- src/Aurum.App.Infrastructure.Data/Repositories/Prices/IPriceEventRepository.cs — simplified
 INSERT INTO price_events (...)
 SELECT ...
 WHERE NOT EXISTS (                       -- skip if this window already fired within the waiting period
@@ -1125,7 +1145,7 @@ Things to know:
   section).
 - **Only one copy of the app may poll.** Two copies inserting at the same moment could both pass the
   `NOT EXISTS` check. The unique rule still stops exact repeats.
-- **`InsertAsync` returns the new event's id**, or nothing when the waiting period or the unique rule
+- **`InsertUnlessRecentAsync` returns the new event's id**, or nothing when the waiting period or the unique rule
   held it back. Grouping needs the id. The SQL ends in `RETURNING "Id"`.
 
 ### From saved events to one move (`PriceMoveGrouping`)
@@ -1168,16 +1188,19 @@ Worked example with the shipped settings:
    row for one move.
 4. Set the event's `MoveId`.
 
+Each step is a repository call: `IPriceMoveRepository` (`GetNewestAsync`, `AddAsync`,
+`ExtendMoveAsync`), `IExplanationRepository.AddWaiting` and `IPriceEventRepository.SetMoveIdAsync`.
+`AddAsync` saves straight away, because the waiting row needs the new move's id.
+
 `PricePollingService.SaveEventsAsync` runs the inserts and `AttachAsync` for all of one poll's events
-inside one transaction, through `UnitOfWork.ExecuteInTransactionAsync`. `AttachAsync` has its own
+inside one transaction, through `IUnitOfWork.ExecuteInTransactionAsync`. `AttachAsync` has its own
 transaction too, but when one is already open it joins it instead of starting a second. So either
 every event, move and waiting row from the poll is kept, or none is.
 
-Both build `new UnitOfWork(db)` around the poll's own `DbContext` instead of taking one from the
-service container. The transaction must wrap the same context that does the writes. **This breaks
-D-34** (only the Data project uses the context) and is on the list to fix. Once fixed, the poll asks
-its scope for `IUnitOfWork` and the repositories. They share the scope's one context, so the
-transaction still wraps the writes.
+That only works because the poll gets `IUnitOfWork` and every repository from its one scope and
+passes them down. They share the scope's one context, so the transaction wraps every write. If
+`AttachAsync` got them from a scope of its own, its writes would be saved even when the poll's roll
+back. `Failed_poll_leaves_no_event_move_or_waiting_row` fails if that happens.
 
 Things to know:
 
@@ -1195,13 +1218,16 @@ meaning. The code is in `src/Aurum.App.Application/PastMoves/`. Item 6 calls it;
 
 | File | What it does |
 |---|---|
-| `MoveFacts.cs` | The facts a text is written from: direction, size in percent, length, start time, and the macro snapshot at that time. Built by `FromDailyCloses` (a seed day) or `FromLiveMove` (a `price_moves` row and its events). |
+| `MoveFacts.cs` | The facts a text is written from: direction, size in percent, length, start time, and the macro snapshot at that time. Built by `FromDailyCloses` (a seed day) or `FromLiveMove` (a `PriceMoveDto` and its events). |
 | `MoveText.cs` | `Describe(facts)`: the one way a move becomes text, for seed and live moves alike. No clock and no database. |
-| `MoveEmbeddingSql.cs` | The only SQL that touches `move_embeddings`: insert, find nearest, and list the seed days already stored. Raw SQL, because EF can't map a `vector` column without another package. |
 | `DailyPriceCsv.cs` | Reads Stooq's daily CSV. Uses only the date and the close. A row it can't read stops the import and names the line. |
 | `PastMoveSeeder.cs` | One seed pass: read the file, pick the days, and for each new day get the snapshot, write the text, embed it and save it. |
 | `PastMoveSeedService.cs` | Runs the seeder once at startup in the background, then stops. Never stops the app. |
 | `PastMovesOptions.cs` | `PastMoves:SeedFile`, the path of the price file. |
+
+The SQL that touches `move_embeddings` (insert, find nearest, and list the seed days already
+stored) is in `IMoveEmbeddingRepository`, in the Data project. It is raw SQL, because EF can't map a
+`vector` column without another package.
 
 A text looks like this (an invented day):
 
@@ -1432,10 +1458,10 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 | `price_ticks` | One price from one service. Key is `(ObservedAt, Id)`. Kept 30 days. | `PricePollingService` | Cache and delta warm-up at startup; `/api/v1/price/history` |
 | `price_sources` | One price service: name, last success, last failure and why. | Seeded in migrations; `PricePollingService` updates the times | `/api/v1/price/sources`, and people looking at the database |
 | `api_quota_windows` | One service's request count for one month. | `PostgresQuotaGovernor` | `PostgresQuotaGovernor`, which `/api/v1/price/sources` also asks |
-| `price_events` | A price move over one window that crossed its threshold. Not split by time, so never deleted after 30 days. Unique on `(Symbol, WindowCode, WindowEndedAt)`. `MoveId` points at its move in `price_moves`; it is empty on events saved before moves existed. | `PriceEventSql`, called by `PricePollingService`; `PriceMoveGrouping` sets `MoveId` | `PriceEventSql`, for the waiting-period check; `/api/v1/events` |
+| `price_events` | A price move over one window that crossed its threshold. Not split by time, so never deleted after 30 days. Unique on `(Symbol, WindowCode, WindowEndedAt)`. `MoveId` points at its move in `price_moves`; it is empty on events saved before moves existed. | `IPriceEventRepository.InsertUnlessRecentAsync`, called by `PricePollingService`; `PriceMoveGrouping` sets `MoveId` | The same insert, for the waiting-period check; `/api/v1/events` |
 | `price_moves` | One real price move, made of one or more events of one symbol and direction: `StartedAt` (earliest window start of its events), `FirstEventAt` and `LastEventAt` (the end times of its first and latest events). No "closed" flag (D-32). | `PriceMoveGrouping`, called by `PricePollingService` | `PriceMoveGrouping`, to find the newest move to join |
 | `explanations` | One move's explanation. For now only `MoveId` and `Status` (`Waiting`). **Unique on `MoveId`**, so one move never gets two. `CreatedAt` is when the move was queued. Item 6 adds the rest of the columns and reads the waiting rows. | `PriceMoveGrouping`, when it opens a move | Nothing yet; item 6 will |
-| `move_embeddings` | One past move's text and its embedding: `MoveId` (null for a seed row), `Source` (`seed` or `live`), `OccurredAt`, `Text`, `Model`, `Embedding` (`vector(768)`). HNSW index on `Embedding` by cosine distance. **One seed row per day per model, one live row per move per model.** Not in EF's model: its migration is written by hand. | `MoveEmbeddingSql`, called by `PastMoveSeeder`; item 6 will add live rows | `MoveEmbeddingSql.FindNearestAsync`; item 6 will call it |
+| `move_embeddings` | One past move's text and its embedding: `MoveId` (null for a seed row), `Source` (`seed` or `live`), `OccurredAt`, `Text`, `Model`, `Embedding` (`vector(768)`). HNSW index on `Embedding` by cosine distance. **One seed row per day per model, one live row per move per model.** Not in EF's model: its migration is written by hand. | `IMoveEmbeddingRepository.InsertAsync`, called by `PastMoveSeeder`; item 6 will add live rows | `IMoveEmbeddingRepository.FindNearestAsync`; item 6 will call it |
 | `app_logs` | One durable log entry. | `AppLogDrainService` | Nothing in code — for people |
 | `macro_series`, `macro_observations` | Economic data series and their values. A release figure's `ReleasedAt` is its release's New York time (08:30 for all three today) on its publish date; a daily market figure's is empty. On release morning BLS writes the month's row and FRED's value replaces it later (D-23). | `FredImporter`, called by `MacroPollingService` | `FredImporter`, to compare before it writes; `MacroPollingService`, for each series' newest date; `/api/v1/macro/snapshot` |
 | `macro_releases` | One CPI, jobs or PCE release at its publish time, or one Fed rate decision (`fomc`, 14:00 New York), in UTC. Unique on `(ReleaseCode, ScheduledAt)`. Never deleted, so a date FRED or the Fed later moves stays behind. | `FredImporter.SaveReleaseDatesAsync` and `SaveReleaseTimesAsync`, called by `MacroPollingService` | `MacroPollingService`, to decide when to wake; it skips `fomc` rows (D-26, D-28) |
@@ -1463,7 +1489,7 @@ Things that will catch you out:
   migration that touches `price_ticks`.
 - **Every timestamp comes from the injected clock.** `AurumDbContext` takes a `TimeProvider` and uses
   it to fill `CreatedAt` and `UpdatedAt`. Raw SQL skips that, so raw SQL must pass those two values
-  itself, as the quota governor and `PriceEventSql` do. The app's own SQL never uses the SQL
+  itself, as `IQuotaWindowRepository` and `IPriceEventRepository` do. The app's own SQL never uses the SQL
   `now()` function. The two migrations that add `price_sources` rows do use it, because a migration
   runs outside the app and the app's clock can't reach it.
 - **The two add-ons are listed in two places**: `ops/db/init/01-extensions.sql` and
@@ -1507,7 +1533,7 @@ Web request
   → LoggingBehavior                 times it, writes a row to app_logs (Warning if over 500ms)
   → ValidationBehavior              runs the FluentValidation rules; throws if any fail
   → TransactionBehavior             commands only: wraps the handler in one database transaction
-  → Handler                         the actual logic; maps entities to response objects by hand
+  → Handler                         the actual logic; gets DTOs from repositories and returns them
   → ApiResponse<T>                  the one response shape every endpoint returns
 ```
 
@@ -1528,7 +1554,7 @@ means `XAUUSD` when left out.
 | Address | Handler reads | Answer |
 |---|---|---|
 | `GET /api/v1/price/live?symbol=` | `ILatestQuoteCache` | `LivePriceDto`: the price, `AgeSeconds`, `IsStale`, `IsFallback`, and the services tried (empty for a price loaded at startup). **503** with `ErrorMessages.NoPriceMessage` when nothing is held. |
-| `GET /api/v1/price/history?symbol=&from=&to=&limit=&cursor=` | `price_ticks` | Saved prices, oldest first, from `from` up to but not including `to` (`to` left out means now). **400** when `from` is older than `PriceTick.Retention` (30 days). |
+| `GET /api/v1/price/history?symbol=&from=&to=&limit=&cursor=` | `price_ticks` | Saved prices, oldest first, from `from` up to but not including `to` (`to` left out means now). **400** when `from` is older than `PriceTickConstants.Retention` (30 days). |
 | `GET /api/v1/events?symbol=&window=&minPercent=&limit=&cursor=` | `price_events` | Saved events, newest first. `minPercent` is compared with the size of the move, so a fall counts the same as a rise. |
 | `GET /api/v1/price/sources` | settings, `price_sources`, `SourceCircuitStore`, `IQuotaGovernor` | Every configured service in priority order, switched-off ones included, with its breaker and requests used, limit, remaining and reset time. |
 
@@ -1600,11 +1626,12 @@ log can't report its own failure through itself (D-25):
 caller (request or job)            background
 ───────────────────────            ──────────
 AppLogService.LogAsync
-   │ builds an AppLog row,
+   │ builds a NewAppLog row,
    │ fills user, address, request id
    ▼
 AppLogQueue (holds up to 10,000) ──► AppLogDrainService
    full? drops the new row,            reads rows, saves them in batches of up to 100
+                                       through IAppLogRepository, one scope per batch
    warns at 1st, 10th, 100th drop      a failed batch is logged to the console and dropped
 ```
 
@@ -1821,7 +1848,8 @@ using Testcontainers (a library that starts Docker containers from test code).
 ```
 Aurum.Api.Tests/
 ├── Infrastructure/            ← shared test helpers
-│   ├── PostgresFixture.cs     ← starts one TimescaleDB container, migrates it once
+│   ├── PostgresFixture.cs     ← starts one TimescaleDB container, migrates it once; scopes, clearing, SQL checks
+│   ├── TestEvents.cs          ← builds a gold NewPriceEvent for one window, and the PriceEventDto it stores as
 │   ├── RedisFixture.cs        ← starts one Redis container, the same image compose runs
 │   ├── ScriptedPriceSource.cs ← a fake price service that returns what the test says
 │   ├── ScriptedPriceFeed.cs   ← a fake feed, for poller tests
@@ -1850,7 +1878,7 @@ Aurum.Api.Tests/
 | Needs Docker (real Postgres, Redis or both) | No container, runs in milliseconds |
 |---|---|
 | `QuotaGovernorTests`, `QuotaHandlerTests`, `SchemaTests`, `ResilienceWiringTests` | `SourceCircuitTests`, `FailoverPriceFeedTests` |
-| `PricePollingServiceTests`, `PriceEventSqlTests`, `AurumApiFactoryTests` | `LatestQuoteCacheTests`, `DeltaEngineTests`, `DeltaEngineReplayTests`, `TickRingBufferTests` |
+| `PricePollingServiceTests`, `PollRollbackTests`, `PriceEventRepositoryTests`, `QuotaWindowRepositoryTests`, `AurumApiFactoryTests` | `LatestQuoteCacheTests`, `DeltaEngineTests`, `DeltaEngineReplayTests`, `TickRingBufferTests` |
 | `PriceMoveGroupingDatabaseTests` (which move an event lands in, one waiting explanation per move, the open move found after a restart, the rollback) | `PriceMoveGroupingTests` (the joining rule: nested windows, exactly at and past the gap and the length limit, a 1-day event after a gap, a fall after a rise) |
 | `LatestQuoteCacheWarmupTests`, `DeltaEngineWarmupTests` | `PriceQuoteTests`, `SignificanceClassifierTests`, the `*OptionsTests` classes |
 | `FredImporterTests`, `NewsImporterTests` | `FredImporterReleasedAtTests` (a series takes its release's time), `FredReleaseTests` (08:30 New York in winter and summer; each release series in exactly one release), `FomcCalendarTests` (14:00 New York; every date a Wednesday; not a FRED release; when the stale warning starts) |
@@ -1948,16 +1976,21 @@ prices are the same every run. The test checks the exact list of events that com
 the file, keep every move at least $0.80 away from its threshold, more than the noise can shift
 two prices, or the noise decides the result (D-21).
 
-Two tests check that a failure part-way through grouping leaves nothing half-saved (D-32). Both use
-`FailingExplanationSaveInterceptor`, a hook that runs before every save and fails the one that adds an
-explanation. That is the last write of a new move, so it leaves the most behind if a transaction is
-missing.
+Three tests check that a failure part-way through grouping leaves nothing half-saved (D-32). The
+first two use `FailingExplanationSaveInterceptor`, a hook that runs before every save and fails the
+one that adds an explanation. That is the last write saved through EF for a new move, so it leaves
+the most behind if a transaction is missing.
 
 - `Failed_explanation_insert_leaves_no_move`: `AttachAsync`'s own transaction undoes the move. The
   event stays, with no `MoveId`, because the test inserted it outside that transaction.
 - `A_failed_grouping_saves_no_event`: the poller's transaction undoes the event, the move and the
   waiting row. "No rows" is true before the poll even runs, so the test waits for the interceptor's
   `Tripped` signal first. With the poller's transaction removed, this test fails.
+- `Failed_poll_leaves_no_event_move_or_waiting_row` (`PollRollbackTests`) runs the real poller from
+  `Program.cs`'s registrations, with only the price feed swapped. A Postgres trigger, added with
+  `PostgresFixture.AddRaiseTriggerAsync`, fails the poll's last write: setting the event's `MoveId`,
+  an `ExecuteUpdateAsync` an interceptor never sees. With `PriceMoveGrouping` given a scope of its
+  own, this test fails, because the move and its waiting row are saved apart from the poll.
 
 `ShippedConfigurationTests.Shipped_move_limits_are_valid_at_the_shipped_cadence` runs the two move
 checks against the real `appsettings.json` and its `PollInterval`. With the two settings deleted, it
@@ -1988,10 +2021,17 @@ Things to know before writing a test:
 9. **Adding an optional parameter to `IAppLogService<T>` breaks the tests that use `Verify`**, because
    Moq makes each one name every parameter.
 10. **A failing lock test in `OllamaClientTests` takes 30 seconds**, so it hasn't hung.
-11. **Only tests of Data-project classes use `AurumDbContext`** (D-34). `PostgresFixture`,
-   `UserRepositoryTests` and `SchemaTests` may call `CreateDbContext()`. Every other test sets up and
-   checks rows through repositories and `IUnitOfWork`. `DbContextBoundaryTests` fails on a new use,
-   and lists the 20 test files that still break the rule.
+11. **Only tests of Data-project classes use `AurumDbContext` or an entity** (D-34, D-35).
+   `PostgresFixture`, the repository tests (`UserRepositoryTests`, `PriceEventRepositoryTests`,
+   `QuotaWindowRepositoryTests`, `MoveEmbeddingRepositoryTests`) and `SchemaTests` may. Every other
+   test gets a scope from `PostgresFixture.CreateScope()` (or `CreateScopeFactory`, or `AddDatabase`
+   for a test that builds its own container) and sets up rows through repositories and
+   `IUnitOfWork`. To check a column no repository returns, such as `UpdatedAt` or an event's
+   `MoveId`, it uses `PostgresFixture.QueryAsync` with SQL into a small record of its own. To clear a
+   table it uses `ClearAsync`. `DbContextBoundaryTests` and `EntityBoundaryTests` fail on any new use.
+12. **Raw SQL in a test needs care with quotes.** Column names mix capital and small letters, so
+   Postgres needs them in double quotes (`"MoveId"`), and a C# raw string can't end with a quote right before its closing `"""`:
+   leave a space.
 
 ---
 
@@ -2060,10 +2100,9 @@ come from another project, and their names do not exist here. The main gaps:
 | The docs describe | In this repository |
 |---|---|
 | Controllers | Five: three serving five read endpoints (section 12), and two for sign-in and users (section 13). |
-| Commands, feature repositories, the generic repository | Four features. `Sessions` and `Users` have six commands between them, each with a validator, and one feature repository, `Repositories/Users/UserRepository`. There is no generic repository. `Prices` and `Macro` have no repository yet: their handlers read through `AurumDbContext`, which breaks D-34. |
-| Only the Data project uses `AurumDbContext` (D-34) | 38 files break it: `Program.cs`'s startup migration, 7 in Application (the five query handlers, `MoveEmbeddingSql`, `PastMoveSeeder`), 9 in Pricing (the timers, importers, cache and engine warm-ups, `PriceEventSql`, `PriceMoveGrouping`, `PostgresQuotaGovernor`), `AppLogDrainService` in Logging, and 20 test files. `DbContextBoundaryTests` holds the exact list. The fix is in `ops/phase-2-todo.md`. |
+| Commands, feature repositories, the generic repository | Four features. `Sessions` and `Users` have six commands between them, each with a validator. Eleven repositories, one per group of tables (section 2). There is no generic repository. |
 | Redux, Expo Router, `components/` | None installed. The app is an empty shell, and these are the target from the Phase 1 dashboard onward. |
-| Mapping between database rows and DTOs (the plain classes the API sends) | Done by hand in each handler. AutoMapper is not used, because every version has an unfixed security advisory. |
+| Mapping between database rows and DTOs (the plain classes the API sends) | Done by hand in each repository, in the Data project (D-35). AutoMapper is not used, because every version has an unfixed security advisory. |
 
 ---
 

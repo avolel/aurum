@@ -64,6 +64,7 @@ When you add a decision, add a line for it here too.
 - [D-32 — Events are grouped into moves by their end times, and each move is explained once](#d-32--events-are-grouped-into-moves-by-their-end-times-and-each-move-is-explained-once)
 - [D-33 — The store of past moves is seeded once from a hand-downloaded daily price file, through raw SQL](#d-33--the-store-of-past-moves-is-seeded-once-from-a-hand-downloaded-daily-price-file-through-raw-sql)
 - [D-34 — Only the Data project uses `AurumDbContext`](#d-34--only-the-data-project-uses-aurumdbcontext)
+- [D-35 — No entity leaves the Data project: repositories return DTOs and take input records](#d-35--no-entity-leaves-the-data-project-repositories-return-dtos-and-take-input-records)
 
 ## The machine these decisions were made on
 
@@ -3174,6 +3175,8 @@ the Data project:
 Both are gone. A handler that needs a query a repository doesn't have adds a method to that
 repository.
 
+*Since D-35,* that method returns a DTO, not an entity.
+
 **Raw SQL moves too.** `MoveEmbeddingSql`, `PriceEventSql` and `PostgresQuotaGovernor`'s statements
 become repository methods in the Data project. They stay raw SQL: D-7 and D-33 still hold. Only
 where the SQL lives changes.
@@ -3204,6 +3207,23 @@ violations, so it passes today and fails on any new one. The list may only shrin
 fails when a listed file no longer uses the context, so its line has to be removed. The fix is
 planned in `ops/phase-2-todo.md`, before item 6.
 
+*Since 2026-12-12,* no file breaks the rule. The list of known violations is empty and has been
+removed from the test, as has `EntityBoundaryTests`'s (D-35). Tests check a column no repository
+returns with `PostgresFixture.QueryAsync`, plain SQL into a record of the test's own, rather than
+through the context. The startup migration is `DatabaseMigrator.MigrateAsync`, in the Data project.
+
+**One scope for one piece of work.** A transaction belongs to one context, and each service scope
+has its own. So a timer gets `IUnitOfWork` and every repository from one scope and passes them
+down. `PricePollingService.PollOnceAsync` does this for the whole poll, the macro and news timers do
+it for each series or feed, and the log writer does it for each batch. A helper that opened a scope
+of its own would get its own context and transaction, and its writes would be saved even when the
+caller's roll back. `Failed_poll_leaves_no_event_move_or_waiting_row` fails if `PriceMoveGrouping`
+does that.
+
+`QuotaHandler` is the exception, on purpose. It opens its own short scope for each request it
+counts, so the count is saved even when the poll that sent the request fails. A provider bills the
+request either way (D-7).
+
 **Known limits.**
 
 - The test reads text. Code that reaches the context without naming it slips past. For example, code
@@ -3221,3 +3241,90 @@ Turned down:
   next step.
 - **Keeping the query-handler exception.** A read through the context skips the one place queries
   are meant to live, the same as a write does.
+
+## D-35 — No entity leaves the Data project: repositories return DTOs and take input records
+
+**DECIDED (2026-12-11).** An entity is a C# class in `Aurum.App.Infrastructure.Data.Entities` that
+EF maps to a table row, such as `User` or `PriceTick`. Only code in the Data project may name one.
+Repositories return DTOs (data transfer objects: plain records that hold values and no behaviour)
+and take input records. They never return or accept an entity.
+
+All DTOs and input records live in a new project, `Aurum.App.DTOs`, in one folder per area:
+`Prices/`, `Users/`, `Sessions/`, `Macro/`, and later `PastMoves/`, `Logging/`, `News/` and
+`Quota/`. The project references nothing, so any project can use it without pulling in EF or the
+entities. Data, Application, Pricing, Logging, Auth and Api reference it.
+
+*Amended 2026-12-12:* it references SharedKernel, which itself references nothing, so the reason
+holds. `NewMoveEmbedding` is built only through `Seed` and `Live` factories that take
+`MoveEmbeddingSources` from there, so a caller can't mismatch `Source` and `MoveId`.
+
+It builds on D-34. D-34 keeps the database context inside Data. D-35 keeps the table classes there
+too, so nothing outside Data sees how a table is shaped.
+
+**What this replaces.**
+
+- `docs/best-practices-api.md` said a repository "Returns entities only, never DTOs", in its
+  Repositories section and its checklist.
+- `docs/cqrs-guide.md` shows a handler copying an entity into a DTO, and a command handler changing
+  a field on a tracked entity (`entity.IsEnabled = …`). "Tracked" means EF watches the object and
+  saves any field that changed when the unit of work saves.
+- The 9 DTO files in Application's `*/DTOs/` folders. They moved to `Aurum.App.DTOs` unchanged,
+  apart from their namespaces.
+
+Those docs are rewritten when the move is finished (the last pass of the plan in
+`ops/phase-2-todo.md`, before item 6). Until then, D-35 wins where they disagree.
+
+**How it works.**
+
+- Reads turn rows into the DTO inside the SQL query (`Select(...)` straight to the DTO), with
+  `AsNoTracking`.
+- When a handler adds something the database doesn't hold, such as `MacroFigureDto.AgeDays` or the
+  circuit state in `PriceSourceStatusDto`, the repository returns a plain row DTO and the handler
+  builds the reply from it.
+- Writes are named methods, such as `SetPasswordHashAsync(id, hash)` or `ExtendMoveAsync(id,
+  lastEventAt)`, not edits to a tracked entity. `Add` methods take an input record (`NewUser`,
+  `NewPriceTick`) and build the entity inside Data. The caller's `IUnitOfWork` still saves.
+- The `FOR UPDATE` reads (D-31) return a DTO too. The row lock belongs to the transaction, not to
+  EF's tracking, so it still holds until the commit.
+
+**Why.**
+
+- A tracked entity handed to a caller is a hidden write. Any field the caller changes is saved by
+  the next `SaveChangesAsync`, whoever calls it. A named write method shows each write in the code
+  that makes it.
+- Every write and read of a table lives in one project. A change to a table's shape is a change to
+  Data and the DTOs, and to nothing that only uses them.
+- A read that returns a DTO fetches only the columns it needs.
+
+**How it's enforced.** `EntityBoundaryTests` works like `DbContextBoundaryTests`. It reads every
+`.cs` file under `src/` and fails when a file outside the allowed list names
+`Infrastructure.Data.Entities` in code (comments don't count). Allowed for good: the Data project,
+`PostgresFixture`, tests of Data classes (`UserRepositoryTests`, `SchemaTests`, and each new
+repository's tests), and the two `Failing*SaveInterceptor`s, which hook EF's save of one entity
+type.
+
+**When this was decided, 39 files broke the rule:** 17 production files (4 in Application, 1 in
+Auth, 9 in Pricing, 3 in Logging) and 22 test files. They are on the test's list of known
+violations, which may only shrink, as in D-34.
+
+*Since 2026-12-12,* no file breaks the rule, and the list is removed. No Data method returns an
+entity any more, so the `var` loophole below can't happen. `best-practices-api.md` and
+`cqrs-guide.md` are rewritten to match.
+
+**Known limits.**
+
+- The test reads text, so it only sees files that name the namespace. A file that holds an entity
+  in a `var`, returned by a Data method, slips past. `SetUserStatusCommandHandler` and
+  `SetUserPasswordCommandHandler` do this today: they change fields on the `User` that
+  `GetByIdForUpdateAsync` returns. Once no Data method returns an entity, it can't happen.
+- The projects still reference Data, so the entities stay visible to them. As in D-34, moving them
+  out would make a break fail to compile, at the cost of a much larger change.
+- The DTO a `FOR UPDATE` read returns for a user carries the password hash. It gets a name that is
+  obviously internal, such as `UserCredentials`, and must never be returned from a controller
+  (D-31).
+- `Aurum.App.DTOs` holds what repositories return and take, and the API's reply bodies
+  (`SessionDto`). They sit together because a handler often passes one straight through as the
+  other.
+- The request bodies (`RegisterRequest` and the rest, in `UserRequests.cs`) stay in Application's
+  `Users/Requests/`. Data can't reference Application, so a repository can never take one, and a raw
+  password can't reach the data layer.

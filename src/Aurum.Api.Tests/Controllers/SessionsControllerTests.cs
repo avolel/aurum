@@ -3,7 +3,7 @@ using System.Security.Claims;
 using Aurum.Api.Auth;
 using Aurum.Api.Controllers;
 using Aurum.App.Application.Sessions.Commands;
-using Aurum.App.Application.Sessions.DTOs;
+using Aurum.App.DTOs.Sessions;
 using Aurum.App.Logging;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;

@@ -1,12 +1,12 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Application.Prices.DTOs;
 using Aurum.App.Application.Prices.Handlers.Queries;
 using Aurum.App.Application.Prices.Queries;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aurum.Api.Tests.Handlers;
 
@@ -19,51 +19,54 @@ public class GetPriceEventsQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
 {
     private static readonly DateTimeOffset T0 = new(2026, 10, 15, 9, 0, 0, TimeSpan.Zero);
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.PriceEvents.ExecuteDeleteAsync();
-    }
+    // Moves too: the event table points at them.
+    public Task InitializeAsync() => fixture.ClearAsync("explanations", "price_events", "price_moves");
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+    // A negative waiting period switches that check off, so seeds can go in any order.
+    private static readonly TimeSpan NoWaitingPeriod = TimeSpan.FromDays(-3650);
 
     /// <summary>One save per call, so Ids follow call order.</summary>
     private async Task SeedAsync(
         DateTimeOffset detectedAt, decimal deltaPercent, string window = "5m", string symbol = SupportedSymbol.Gold)
     {
-        await using var db = fixture.CreateDbContext();
+        await using var scope = fixture.CreateScope();
 
         // WindowEndedAt is unique per (Symbol, WindowCode); offset by the label to keep rows distinct.
         var endedAt = detectedAt.AddTicks((long)(deltaPercent * 1000) * 10);
-        db.PriceEvents.Add(new PriceEvent
-        {
-            Symbol = symbol,
-            DetectedAt = detectedAt,
-            WindowCode = window,
-            WindowStartedAt = endedAt.AddMinutes(-5),
-            WindowEndedAt = endedAt,
-            Direction = deltaPercent >= 0 ? PriceEventDirection.Up : PriceEventDirection.Down,
-            StartMid = 2650m,
-            EndMid = 2650m * (1 + deltaPercent / 100),
-            DeltaAbsolute = 2650m * deltaPercent / 100,
-            DeltaPercent = deltaPercent,
-            VelocityPercentPerMinute = deltaPercent / 5,
-            SampleCount = 2,
-            SourceCode = GoldApiIoSource.SourceCode,
-            BaselineSourceCode = GoldApiIoSource.SourceCode,
-            ThresholdProfile = "default",
-            TriggeredRule = $"|{window}| >= 0.25%",
-        });
-        await db.SaveChangesAsync();
+        var e = new NewPriceEvent(
+            Symbol: symbol,
+            DetectedAt: detectedAt,
+            WindowCode: window,
+            WindowStartedAt: endedAt.AddMinutes(-5),
+            WindowEndedAt: endedAt,
+            Direction: deltaPercent >= 0 ? PriceEventDirection.Up : PriceEventDirection.Down,
+            StartMid: 2650m,
+            EndMid: 2650m * (1 + deltaPercent / 100),
+            DeltaAbsolute: 2650m * deltaPercent / 100,
+            DeltaPercent: deltaPercent,
+            VelocityPercentPerMinute: deltaPercent / 5,
+            Volatility: null,
+            SampleCount: 2,
+            SourceCode: GoldApiIoSource.SourceCode,
+            BaselineSourceCode: GoldApiIoSource.SourceCode,
+            IsCrossSource: false,
+            ThresholdProfile: "default",
+            TriggeredRule: $"|{window}| >= 0.25%");
+
+        _ = await scope.ServiceProvider.GetRequiredService<IPriceEventRepository>()
+                .InsertUnlessRecentAsync(e, NoWaitingPeriod, detectedAt)
+            ?? throw new InvalidOperationException("The seed event was not saved.");
     }
 
     private async Task<CursorPage<PriceEventDto>> HandleAsync(
         int? limit = null, string? cursor = null, string symbol = SupportedSymbol.Gold,
         string? window = null, decimal? minPercent = null)
     {
-        await using var db = fixture.CreateDbContext();
+        await using var scope = fixture.CreateScope();
 
-        return await new GetPriceEventsQueryHandler(db).Handle(
+        return await new GetPriceEventsQueryHandler(scope.ServiceProvider.GetRequiredService<IPriceEventRepository>()).Handle(
             new GetPriceEventsQuery(symbol, window, minPercent, limit, cursor), CancellationToken.None);
     }
 

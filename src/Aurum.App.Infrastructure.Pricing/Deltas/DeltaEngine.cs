@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
 using Aurum.App.Logging;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Aurum.App.Infrastructure.Pricing.Deltas;
@@ -165,22 +164,17 @@ internal sealed class DeltaEngine(
 
     private async Task WarmAsync(CancellationToken ct)
     {
-        // A scope per load, never a held DbContext: this object lives for the whole process.
+        // A scope per load, never a held repository: this object lives for the whole process.
         using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
+        var ticks = scope.ServiceProvider.GetRequiredService<IPriceTickRepository>();
 
         // Lookback, not one day: see DeltaEngineOptions.Lookback.
         var since = clock.GetUtcNow() - _options.Lookback;
 
         foreach (var symbol in SupportedSymbol.All)
         {
-            // Newest first so the LIMIT keeps the newest rows; flipped into time order below.
-            var rows = await db.PriceTicks.AsNoTracking()
-                .Where(t => t.Symbol == symbol && t.ObservedAt >= since)
-                .OrderByDescending(t => t.ObservedAt)
-                .Take(_options.MaxSamplesPerSymbol)
-                .Select(t => new { t.ObservedAt, t.Mid, t.SourceCode })
-                .ToListAsync(ct);
+            // The newest rows, in time order.
+            var rows = await ticks.GetRecentAsync(symbol, since, _options.MaxSamplesPerSymbol, ct);
 
             if (rows.Count == 0)
             {
@@ -193,8 +187,6 @@ internal sealed class DeltaEngine(
                 );
                 continue;
             }
-
-            rows.Reverse();
 
             var history = History(symbol);
             var loaded = 0;

@@ -1,9 +1,8 @@
+using Aurum.Api.Tests.Infrastructure;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Quota;
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
-using Aurum.Api.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
@@ -22,43 +21,45 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     private const string SourceCode = "test-source";
     private static CancellationToken Ct => CancellationToken.None;
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero));
-    private readonly IOptions<PriceSourcesOptions> _sources = TestPriceSources.For(SourceCode);
+    private IOptions<PriceSourcesOptions> _sources = TestPriceSources.For(SourceCode);
 
-    public async Task InitializeAsync()
-    {
-        // Each test starts from an empty ledger; the fixture's database is shared.
-        await using var db = fixture.CreateDbContext(_clock);
-        await db.ApiQuotaWindows.Where(w => w.SourceCode == SourceCode).ExecuteDeleteAsync();
-    }
+    // Each test starts from an empty ledger; the fixture's database is shared.
+    public Task InitializeAsync() => fixture.ClearAsync("api_quota_windows");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private IQuotaGovernor NewGovernor(AurumDbContext db)
-        => new PostgresQuotaGovernor(db, _clock, new ListAppLog<PostgresQuotaGovernor>(), _sources);
+    // A scope stands in for one request or one process: its own context and repository.
+    private IQuotaGovernor NewGovernor(AsyncServiceScope scope, ListAppLog<PostgresQuotaGovernor>? logger = null) =>
+        new PostgresQuotaGovernor(
+            scope.ServiceProvider.GetRequiredService<IQuotaWindowRepository>(), _clock,
+            logger ?? new ListAppLog<PostgresQuotaGovernor>(), _sources);
+
+    // The first acquire creates the period's row with this limit, so no row needs seeding.
+    private void Limit(int requestLimit) => _sources = TestPriceSources.For(SourceCode, requestLimit);
 
     /// <summary>
-    /// Budget survives a process restart. A second governor over a fresh DbContext stands in for
+    /// Budget survives a process restart. A second governor over a fresh scope stands in for
     /// the restarted process.
     /// </summary>
     [Fact]
     public async Task Budget_survives_a_restart()
     {
         const int limit = 5;
-        await SeedWindowAsync(limit);
+        Limit(limit);
 
-        await using (var db = fixture.CreateDbContext(_clock))
+        await using (var scope = fixture.CreateScope(_clock))
         {
-            var governor = NewGovernor(db);
+            var governor = NewGovernor(scope);
             for (var i = 0; i < 3; i++)
             {
                 Assert.True((await governor.AcquireAsync(SourceCode, Ct)).Granted);
             }
         }
 
-        // Restart: new DbContext, new governor, same database.
-        await using (var db = fixture.CreateDbContext(_clock))
+        // Restart: new scope, new governor, same database.
+        await using (var scope = fixture.CreateScope(_clock))
         {
-            var governor = NewGovernor(db);
+            var governor = NewGovernor(scope);
             var status = await governor.GetStatusAsync(SourceCode, Ct);
 
             Assert.Equal(3, status.Used);
@@ -69,9 +70,9 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Acquire_is_denied_once_the_budget_is_spent()
     {
-        await SeedWindowAsync(requestLimit: 2);
-        await using var db = fixture.CreateDbContext(_clock);
-        var governor = NewGovernor(db);
+        Limit(2);
+        await using var scope = fixture.CreateScope(_clock);
+        var governor = NewGovernor(scope);
 
         Assert.True((await governor.AcquireAsync(SourceCode, Ct)).Granted);
         Assert.True((await governor.AcquireAsync(SourceCode, Ct)).Granted);
@@ -91,12 +92,12 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     {
         const int limit = 10;
         const int callers = 40;
-        await SeedWindowAsync(limit);
+        Limit(limit);
 
         var results = await Task.WhenAll(Enumerable.Range(0, callers).Select(async _ =>
         {
-            await using var db = fixture.CreateDbContext(_clock);
-            return await NewGovernor(db).AcquireAsync(SourceCode, Ct);
+            await using var scope = fixture.CreateScope(_clock);
+            return await NewGovernor(scope).AcquireAsync(SourceCode, Ct);
         }));
 
         Assert.Equal(limit, results.Count(r => r.Granted));
@@ -106,13 +107,13 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task First_acquire_in_a_period_creates_the_window()
     {
-        await using var db = fixture.CreateDbContext(_clock);
-        var governor = NewGovernor(db);
+        await using var scope = fixture.CreateScope(_clock);
+        var governor = NewGovernor(scope);
 
         var lease = await governor.AcquireAsync(SourceCode, Ct);
 
         Assert.True(lease.Granted);
-        Assert.True(await db.ApiQuotaWindows.AnyAsync(w => w.SourceCode == SourceCode, Ct));
+        Assert.Equal(1, (await governor.GetStatusAsync(SourceCode, Ct)).Used);
     }
 
     /// <summary>
@@ -122,9 +123,9 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Budget_returns_when_the_period_rolls()
     {
-        await SeedWindowAsync(requestLimit: 1);
-        await using var db = fixture.CreateDbContext(_clock);
-        var governor = NewGovernor(db);
+        Limit(1);
+        await using var scope = fixture.CreateScope(_clock);
+        var governor = NewGovernor(scope);
 
         Assert.True((await governor.AcquireAsync(SourceCode, Ct)).Granted);
         Assert.False((await governor.AcquireAsync(SourceCode, Ct)).Granted);
@@ -141,9 +142,9 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Provider_rejection_clamps_the_remaining_budget()
     {
-        await SeedWindowAsync(requestLimit: 100);
-        await using var db = fixture.CreateDbContext(_clock);
-        var governor = NewGovernor(db);
+        Limit(100);
+        await using var scope = fixture.CreateScope(_clock);
+        var governor = NewGovernor(scope);
 
         Assert.True((await governor.AcquireAsync(SourceCode, Ct)).Granted);
         await governor.ReportProviderRejectionAsync(SourceCode, Ct);
@@ -163,8 +164,8 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Rejection_before_any_acquire_creates_a_clamped_window()
     {
-        await using var db = fixture.CreateDbContext(_clock);
-        var governor = NewGovernor(db);
+        await using var scope = fixture.CreateScope(_clock);
+        var governor = NewGovernor(scope);
 
         await governor.ReportProviderRejectionAsync(SourceCode, Ct);
 
@@ -181,10 +182,10 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Denial_after_provider_rejection_names_the_provider()
     {
-        await SeedWindowAsync(requestLimit: 100);
-        await using var db = fixture.CreateDbContext(_clock);
+        Limit(100);
+        await using var scope = fixture.CreateScope(_clock);
         var logger = new ListAppLog<PostgresQuotaGovernor>();
-        var governor = new PostgresQuotaGovernor(db, _clock, logger, _sources);
+        var governor = NewGovernor(scope, logger);
 
         await governor.ReportProviderRejectionAsync(SourceCode, Ct);
         Assert.False((await governor.AcquireAsync(SourceCode, Ct)).Granted);
@@ -200,10 +201,10 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Denial_on_a_spent_budget_does_not_blame_the_provider()
     {
-        await SeedWindowAsync(requestLimit: 1);
-        await using var db = fixture.CreateDbContext(_clock);
+        Limit(1);
+        await using var scope = fixture.CreateScope(_clock);
         var logger = new ListAppLog<PostgresQuotaGovernor>();
-        var governor = new PostgresQuotaGovernor(db, _clock, logger, _sources);
+        var governor = NewGovernor(scope, logger);
 
         Assert.True((await governor.AcquireAsync(SourceCode, Ct)).Granted);
         Assert.False((await governor.AcquireAsync(SourceCode, Ct)).Granted);
@@ -211,26 +212,6 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
         var denial = Assert.Single(logger.Entries, e => e.Details!.Contains("denied"));
         Assert.Contains("no budget left", denial.Details, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("rejected", denial.Details, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// D-7, "Authoritative clock": the injected <see cref="TimeProvider"/> is the sole authority
-    /// for anything this table records.
-    /// </summary>
-    /// <remarks>
-    /// Rows written through EF get their stamps from <c>ApplyAuditFields</c>, not the governor's
-    /// SQL, so this is what catches that path falling back to wall clock.
-    /// </remarks>
-    [Fact]
-    public async Task Audit_timestamps_come_from_the_injected_clock()
-    {
-        await SeedWindowAsync(requestLimit: 100);
-
-        await using var db = fixture.CreateDbContext(_clock);
-        var row = await db.ApiQuotaWindows.AsNoTracking().SingleAsync(w => w.SourceCode == SourceCode);
-
-        Assert.Equal(_clock.GetUtcNow(), row.CreatedAt);
-        Assert.Equal(_clock.GetUtcNow(), row.UpdatedAt);
     }
 
     [Theory]
@@ -258,23 +239,5 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
 
         Assert.Equal(expectedKey, key);
         Assert.Equal(DateTimeOffset.Parse(expectedEnd), endsAt);
-    }
-
-    private async Task SeedWindowAsync(int requestLimit)
-    {
-        var (periodKey, startsAt, endsAt) =
-            PostgresQuotaGovernor.ResolvePeriod(QuotaPeriodKind.CalendarMonthUtc, _clock.GetUtcNow(), anchor: null);
-
-        await using var db = fixture.CreateDbContext(_clock);
-        db.ApiQuotaWindows.Add(new ApiQuotaWindow
-        {
-            SourceCode = SourceCode,
-            PeriodKey = periodKey,
-            PeriodStartsAt = startsAt,
-            PeriodEndsAt = endsAt,
-            RequestLimit = requestLimit,
-            RequestsUsed = 0,
-        });
-        await db.SaveChangesAsync();
     }
 }

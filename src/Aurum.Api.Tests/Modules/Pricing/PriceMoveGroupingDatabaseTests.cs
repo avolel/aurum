@@ -1,12 +1,12 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Explanations;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Explanations;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Deltas;
-using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aurum.Api.Tests.Modules.Pricing;
 
@@ -21,14 +21,8 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
 
     private static readonly DateTimeOffset Opened = PostgresFixture.RecentMinute;
 
-    public async Task InitializeAsync()
-    {
-        // Children first: both tables point at price_moves with Restrict.
-        await using var db = fixture.CreateDbContext();
-        await db.Explanations.ExecuteDeleteAsync(Ct);
-        await db.PriceEvents.ExecuteDeleteAsync(Ct);
-        await db.PriceMoves.ExecuteDeleteAsync(Ct);
-    }
+    // Children first: both tables point at price_moves with Restrict.
+    public Task InitializeAsync() => fixture.ClearAsync("explanations", "price_events", "price_moves");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -40,52 +34,52 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
         MoveMaxLength = TimeSpan.FromHours(2),
     };
 
-    private static PriceEvent Event(DeltaWindow window, DateTimeOffset endedAt, string direction = PriceEventDirection.Up) => new()
-    {
-        Symbol = SupportedSymbol.Gold,
-        DetectedAt = endedAt,
-        WindowCode = window.Code,
-        WindowStartedAt = endedAt - window.Length,
-        WindowEndedAt = endedAt,
-        Direction = direction,
-        StartMid = 4_000m,
-        EndMid = direction == PriceEventDirection.Up ? 4_020m : 3_980m,
-        DeltaAbsolute = direction == PriceEventDirection.Up ? 20m : -20m,
-        DeltaPercent = direction == PriceEventDirection.Up ? 0.5m : -0.5m,
-        VelocityPercentPerMinute = 0.01m,
-        Volatility = 0.1m,
-        SampleCount = 6,
-        SourceCode = ApiNinjasSource.SourceCode,
-        BaselineSourceCode = ApiNinjasSource.SourceCode,
-        IsCrossSource = false,
-        ThresholdProfile = "test-v1",
-        TriggeredRule = "magnitude >= 0.25%",
-    };
+    private static NewPriceEvent Event(DeltaWindow window, DateTimeOffset endedAt, string direction = PriceEventDirection.Up) =>
+        TestEvents.Gold(window, endedAt, direction);
 
-    // Saves the event as the poller does, then groups it on the same context.
-    private static async Task<long> SaveAndAttachAsync(AurumDbContext db, PriceEvent e)
+    private static Task<long?> InsertAsync(AsyncServiceScope scope, NewPriceEvent e) =>
+        scope.ServiceProvider.GetRequiredService<IPriceEventRepository>()
+            .InsertUnlessRecentAsync(e, TimeSpan.FromMinutes(1), e.DetectedAt, Ct);
+
+    private static Task<long> AttachAsync(AsyncServiceScope scope, long eventId, NewPriceEvent e)
     {
-        var eventId = await PriceEventSql.InsertAsync(db, e, TimeSpan.FromMinutes(1), e.DetectedAt, Ct)
+        var services = scope.ServiceProvider;
+        return PriceMoveGrouping.AttachAsync(
+            services.GetRequiredService<IPriceMoveRepository>(),
+            services.GetRequiredService<IExplanationRepository>(),
+            services.GetRequiredService<IPriceEventRepository>(),
+            services.GetRequiredService<IUnitOfWork>(),
+            eventId, e, Options(), e.DetectedAt, Ct);
+    }
+
+    // Saves the event as the poller does, then groups it in the same scope.
+    private static async Task<long> SaveAndAttachAsync(AsyncServiceScope scope, NewPriceEvent e)
+    {
+        var eventId = await InsertAsync(scope, e)
             ?? throw new InvalidOperationException("The test event was held back by the waiting period.");
-        await PriceMoveGrouping.AttachAsync(db, eventId, e, Options(), e.DetectedAt, Ct);
+        await AttachAsync(scope, eventId, e);
         return eventId;
     }
 
-    // One context per call, so a second call behaves like a later poll.
-    private async Task<long> SaveAndAttachAsync(PriceEvent e)
+    // One scope per call, so a second call behaves like a later poll.
+    private async Task<long> SaveAndAttachAsync(NewPriceEvent e)
     {
-        await using var db = fixture.CreateDbContext();
-        return await SaveAndAttachAsync(db, e);
+        await using var scope = fixture.CreateScope();
+        return await SaveAndAttachAsync(scope, e);
     }
 
-    private async Task<(List<PriceMove> Moves, List<Explanation> Explanations, List<PriceEvent> Events)> ReadAllAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        return (
-            await db.PriceMoves.OrderBy(m => m.FirstEventAt).ToListAsync(Ct),
-            await db.Explanations.ToListAsync(Ct),
-            await db.PriceEvents.OrderBy(x => x.Id).ToListAsync(Ct));
-    }
+    private sealed record StoredExplanation(long MoveId, string Status);
+
+    private sealed record StoredEvent(long Id, long? MoveId);
+
+    // Every row, by SQL: the repositories read only the newest move, and no event's MoveId.
+    private async Task<(List<PriceMoveDto> Moves, List<StoredExplanation> Explanations, List<StoredEvent> Events)> ReadAllAsync() => (
+        await fixture.QueryAsync<PriceMoveDto>($"""
+            SELECT "Id", "Symbol", "Direction", "StartedAt", "FirstEventAt", "LastEventAt"
+            FROM price_moves ORDER BY "FirstEventAt"
+            """),
+        await fixture.QueryAsync<StoredExplanation>($"""SELECT "MoveId", "Status" FROM explanations"""),
+        await fixture.QueryAsync<StoredEvent>($"""SELECT "Id", "MoveId" FROM price_events ORDER BY "Id" """));
 
     [Fact]
     public async Task New_move_queues_one_waiting_explanation()
@@ -119,11 +113,11 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
     [Fact]
     public async Task Nested_windows_in_one_poll_share_one_move()
     {
-        // One context for both, as one poll will use: the second query must see the first's move.
-        await using (var db = fixture.CreateDbContext())
+        // One scope for both, as one poll will use: the second query must see the first's move.
+        await using (var scope = fixture.CreateScope())
         {
-            await SaveAndAttachAsync(db, Event(DeltaWindow.FifteenMinutes, Opened));
-            await SaveAndAttachAsync(db, Event(DeltaWindow.OneHour, Opened));
+            await SaveAndAttachAsync(scope, Event(DeltaWindow.FifteenMinutes, Opened));
+            await SaveAndAttachAsync(scope, Event(DeltaWindow.OneHour, Opened));
         }
 
         var (moves, explanations, _) = await ReadAllAsync();
@@ -137,7 +131,7 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
     {
         await SaveAndAttachAsync(Event(DeltaWindow.FifteenMinutes, Opened));
 
-        // A new context stands in for a restarted process: nothing about the move is in memory.
+        // A new scope stands in for a restarted process: nothing about the move is in memory.
         await SaveAndAttachAsync(Event(DeltaWindow.FifteenMinutes, Opened.AddMinutes(15)));
 
         var (moves, explanations, _) = await ReadAllAsync();
@@ -190,13 +184,12 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
         // The move is saved before the explanation. Without one transaction it would be left with
         // no explanation, and nothing would ever queue one.
         long eventId;
-        await using (var db = fixture.CreateDbContext(interceptor: new FailingExplanationSaveInterceptor()))
+        await using (var scope = fixture.CreateScope(interceptor: new FailingExplanationSaveInterceptor()))
         {
             var e = Event(DeltaWindow.FifteenMinutes, Opened);
-            eventId = (await PriceEventSql.InsertAsync(db, e, TimeSpan.FromMinutes(1), e.DetectedAt, Ct))!.Value;
+            eventId = (await InsertAsync(scope, e))!.Value;
 
-            await Assert.ThrowsAsync<DbUpdateException>(() =>
-                PriceMoveGrouping.AttachAsync(db, eventId, e, Options(), e.DetectedAt, Ct));
+            await Assert.ThrowsAsync<DbUpdateException>(() => AttachAsync(scope, eventId, e));
         }
 
         var (moves, explanations, events) = await ReadAllAsync();

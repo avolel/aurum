@@ -1,4 +1,5 @@
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.Api.Tests.Infrastructure;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.SharedKernel.Constants;
 
@@ -21,24 +22,11 @@ public class PriceMoveGroupingTests
     };
 
     // A rising move opened by a 15m event at Opened, last joined at lastEventAt.
-    private static PriceMove Move(DateTimeOffset lastEventAt, string direction = PriceEventDirection.Up) => new()
-    {
-        Symbol = SupportedSymbol.Gold,
-        Direction = direction,
-        StartedAt = Opened - DeltaWindow.FifteenMinutes.Length,
-        FirstEventAt = Opened,
-        LastEventAt = lastEventAt,
-    };
+    private static PriceMoveDto Move(DateTimeOffset lastEventAt, string direction = PriceEventDirection.Up) =>
+        new(1, SupportedSymbol.Gold, direction, Opened - DeltaWindow.FifteenMinutes.Length, Opened, lastEventAt);
 
-    // Only the fields the rule may read are set, plus a realistic start time.
-    private static PriceEvent Event(DeltaWindow window, DateTimeOffset endedAt, string direction = PriceEventDirection.Up) => new()
-    {
-        Symbol = SupportedSymbol.Gold,
-        Direction = direction,
-        WindowCode = window.Code,
-        WindowStartedAt = endedAt - window.Length,
-        WindowEndedAt = endedAt,
-    };
+    private static NewPriceEvent Event(DeltaWindow window, DateTimeOffset endedAt, string direction = PriceEventDirection.Up) =>
+        TestEvents.Gold(window, endedAt, direction);
 
     [Fact]
     public void Nested_windows_in_one_poll_join_one_move()
@@ -89,8 +77,7 @@ public class PriceMoveGroupingTests
     public void Max_length_is_measured_from_the_first_event_not_the_window_start()
     {
         // A move opened by a 1d event: StartedAt is 24 hours back, FirstEventAt is Opened.
-        var move = Move(Opened);
-        move.StartedAt = Opened - DeltaWindow.OneDay.Length;
+        var move = Move(Opened) with { StartedAt = Opened - DeltaWindow.OneDay.Length };
         Assert.True(PriceMoveGrouping.Joins(move, Event(DeltaWindow.FifteenMinutes, Opened.AddMinutes(15)), Options()));
     }
 

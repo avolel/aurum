@@ -1,5 +1,5 @@
 using Aurum.App.Application.Users.Commands;
-using Aurum.App.Application.Users.DTOs;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
@@ -25,7 +25,7 @@ public sealed class ChangeOwnPasswordCommandHandler(IUserRepository users, IPass
             return UserCommandOutcome.WrongPassword;
         }
 
-        user.PasswordHash = passwords.Hash(command.NewPassword);
+        await users.SetPasswordHashAsync(user.Id, passwords.Hash(command.NewPassword), ct);
         await sessions.RevokeOthersAsync(user.Id, command.SessionHash, ct);
         return UserCommandOutcome.Done;
     }

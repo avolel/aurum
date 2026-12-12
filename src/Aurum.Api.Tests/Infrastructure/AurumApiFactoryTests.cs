@@ -49,6 +49,15 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture 
         Assert.Same(_factory.Ollama, services.GetRequiredService<IOllamaClient>());
     }
 
+    [Fact]
+    public void The_past_move_seeder_resolves_from_the_app_container()
+    {
+        // The test host drops PastMoveSeedService, so nothing else checks Program.cs registers what the seeder takes.
+        using var scope = _factory.Services.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<PastMoveSeeder>());
+    }
+
     [Theory]
     [InlineData("00:00:00")]
     [InlineData("-00:15:00")]

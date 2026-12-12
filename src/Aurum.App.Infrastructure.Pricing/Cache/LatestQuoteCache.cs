@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
 using Aurum.App.Logging;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Aurum.App.Infrastructure.Pricing.Cache;
@@ -62,17 +61,13 @@ internal sealed class LatestQuoteCache(
         // PriceSourcesOptionsValidator guarantees at least one enabled source at boot.
         var primary = sources.Value.EnabledInFailoverOrder()[0].SourceCode;
 
-        // A scope per warm-up: this singleton must not hold a DbContext.
+        // A scope per warm-up: this singleton must not hold a repository.
         using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
+        var ticks = scope.ServiceProvider.GetRequiredService<IPriceTickRepository>();
 
         foreach (var symbol in SupportedSymbol.All)
         {
-            // Served by the (Symbol, ObservedAt DESC) index; one row per symbol.
-            var tick = await db.PriceTicks.AsNoTracking()
-                .Where(t => t.Symbol == symbol)
-                .OrderByDescending(t => t.ObservedAt)
-                .FirstOrDefaultAsync(ct);
+            var tick = await ticks.GetLatestAsync(symbol, ct);
 
             if (tick is null)
             {
@@ -87,7 +82,7 @@ internal sealed class LatestQuoteCache(
 
             // Not Normalize: a since-tightened band must not fail startup over stored data (D-16).
             var quote = new PriceQuote(
-                tick.Symbol, tick.ObservedAt, tick.ReceivedAt, tick.Bid, tick.Ask, tick.Mid, tick.SourceCode);
+                symbol, tick.ObservedAt, tick.ReceivedAt, tick.Bid, tick.Ask, tick.Mid, tick.SourceCode);
 
             Record(new PriceFeedResult(quote, primary, Attempts: []));
 

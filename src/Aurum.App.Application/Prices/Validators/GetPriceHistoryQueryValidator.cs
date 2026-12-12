@@ -1,5 +1,4 @@
 using Aurum.App.Application.Prices.Queries;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
 using FluentValidation;
@@ -22,11 +21,11 @@ public sealed class GetPriceHistoryQueryValidator : AbstractValidator<GetPriceHi
 
         // Older than retention would come back empty or partial and look like "no prices then".
         RuleFor(q => q.From)
-            .Must(from => from >= clock.GetUtcNow() - PriceTick.Retention)
+            .Must(from => from >= clock.GetUtcNow() - PriceTickConstants.Retention)
             .When(q => q.From is not null)
             .WithMessage(_ =>
-                $"The database keeps {PriceTick.Retention.TotalDays:0} days of prices, so 'from' must be on or after " +
-                $"{clock.GetUtcNow() - PriceTick.Retention:O}.");
+                $"The database keeps {PriceTickConstants.Retention.TotalDays:0} days of prices, so 'from' must be on or after " +
+                $"{clock.GetUtcNow() - PriceTickConstants.Retention:O}.");
 
         RuleFor(q => q.To)
             .Must((q, to) => q.From < (to ?? clock.GetUtcNow()))

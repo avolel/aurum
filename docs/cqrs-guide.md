@@ -62,8 +62,10 @@ Aurum.App.Application/
     Validators/
       SetPriceSourceEnabledCommandValidator.cs
       SetPriceSourcePriorityCommandValidator.cs
-    DTOs/
-      PriceSourceDto.cs
+
+Aurum.App.DTOs/
+  Prices/
+    PriceSourceDto.cs        ← shared by the repository, the handler and the controller (D-35)
 ```
 
 There's no `Services/` folder. Handlers replace services for all new work.
@@ -118,9 +120,9 @@ public record SetPriceSourceEnabledCommand(string SourceCode, bool Enabled) : IC
 **Query handler**: `Handlers/Queries/GetPriceSourceByCodeQueryHandler.cs`
 
 ```csharp
-using Aurum.App.Application.PriceSources.DTOs;
 using Aurum.App.Application.PriceSources.Queries;
-using Aurum.App.Infrastructure.Data.Repositories.PriceSources;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using MediatR;
 
 namespace Aurum.App.Application.PriceSources.Handlers.Queries;
@@ -129,16 +131,10 @@ namespace Aurum.App.Application.PriceSources.Handlers.Queries;
 public class GetPriceSourceByCodeQueryHandler(IPriceSourceRepository repository)
     : IRequestHandler<GetPriceSourceByCodeQuery, PriceSourceDto?>
 {
-    public async Task<PriceSourceDto?> Handle(GetPriceSourceByCodeQuery request, CancellationToken cancellationToken)
-    {
-        // The repository's read methods use AsNoTracking(): these rows are never saved back.
-        var entity = await repository.FindByCodeAsync(request.SourceCode, cancellationToken);
-
-        // Copy by hand. AutoMapper isn't used here (unfixed security advisory).
-        return entity is null
-            ? null
-            : new PriceSourceDto(entity.Code, entity.LastSuccessAt, entity.LastFailureAt);
-    }
+    // The repository reads with AsNoTracking() and copies the row into the DTO by hand, in the
+    // Data project. The handler never sees the entity (D-35).
+    public Task<PriceSourceDto?> Handle(GetPriceSourceByCodeQuery request, CancellationToken cancellationToken) =>
+        repository.FindByCodeAsync(request.SourceCode, cancellationToken);
 }
 ```
 
@@ -146,40 +142,40 @@ public class GetPriceSourceByCodeQueryHandler(IPriceSourceRepository repository)
 
 ```csharp
 using Aurum.App.Application.PriceSources.Commands;
-using Aurum.App.Application.PriceSources.DTOs;
-using Aurum.App.Infrastructure.Data.Repositories.PriceSources;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using MediatR;
 
 namespace Aurum.App.Application.PriceSources.Handlers.Commands;
 
 public class SetPriceSourceEnabledCommandHandler(IPriceSourceRepository repository)
-    : IRequestHandler<SetPriceSourceEnabledCommand, PriceSourceDto>
+    : IRequestHandler<SetPriceSourceEnabledCommand, PriceSourceDto?>
 {
-    public async Task<PriceSourceDto> Handle(SetPriceSourceEnabledCommand request, CancellationToken cancellationToken)
+    public async Task<PriceSourceDto?> Handle(SetPriceSourceEnabledCommand request, CancellationToken cancellationToken)
     {
-        var entity = await repository.GetByCodeAsync(request.SourceCode, cancellationToken)
-            ?? throw new KeyNotFoundException(request.SourceCode);
+        // A named write, not a field set on a loaded entity (D-35). It runs inside the transaction
+        // TransactionBehavior opened, so it commits or rolls back with the rest of the command.
+        var changed = await repository.SetEnabledAsync(request.SourceCode, request.Enabled, cancellationToken);
 
-        entity.IsEnabled = request.Enabled;
-
-        // No SaveChanges here: TransactionBehavior saves and commits after the handler returns.
-        return new PriceSourceDto(entity.Code, entity.LastSuccessAt, entity.LastFailureAt);
+        return changed ? await repository.FindByCodeAsync(request.SourceCode, cancellationToken) : null;
     }
 }
 ```
 
-`FindByCodeAsync` reads without tracking, for queries. `GetByCodeAsync` tracks the row, so the
-command's change is saved. `PriceSourceDto`'s fields, both repository methods and `entity.IsEnabled` are made up
-for the example. The real `price_sources` table has no `IsEnabled` column: item 8 deleted it,
-because the settings file alone decides which services are switched on (D-20).
+`FindByCodeAsync` returns a DTO, or nothing. `SetEnabledAsync` is an `ExecuteUpdateAsync` in the
+repository, which also sets `UpdatedAt` itself, as `IUserRepository.SetPasswordHashAsync` does.
+`PriceSourceDto`'s fields, both repository methods and the `IsEnabled` column are made up for the
+example. The real `price_sources` table has no `IsEnabled` column: item 8 deleted it, because the
+settings file alone decides which services are switched on (D-20).
 
 **Handler rules:**
 
 - Every handler, query or command, uses repositories, never `AurumDbContext` (D-34, rule 9 below).
+- A handler never sees an entity. Repositories return DTOs and take input records (D-35).
+- A change to a row is a named repository method, never a field set on a loaded entity.
 - A repository method that only reads uses `AsNoTracking()`.
 - Always pass `cancellationToken` to async calls.
 - The handler holds the business rules, not the controller.
-- Never return an entity. Always copy it into a DTO.
 
 ### 4. Add a validator (commands only)
 
@@ -418,7 +414,7 @@ public record SetPriceSourceEnabledCommand(...) : ICommand<PriceSource>;
 public record SetPriceSourceEnabledCommand(...) : ICommand<PriceSourceDto>;
 ```
 
-Copy the entity into a DTO inside the handler before returning.
+Since D-35 a handler can't get an entity at all: repositories return DTOs.
 
 ### 2. Every async controller action takes a CancellationToken
 
@@ -547,6 +543,19 @@ public class GetPriceSourceByCodeQueryHandler(IPriceSourceRepository repository)
 The same rule covers Pricing, AI, Auth, Logging and the tests. The only exceptions are the line in
 `Program.cs` that registers the context, and tests of Data-project classes. `DbContextBoundaryTests`
 fails when anything else names the context in code.
+
+**No entity leaves the Data project either** (D-35). A repository returns a DTO from
+`Aurum.App.DTOs` and takes an input record (`NewPriceTick`, `NewUser`). `EntityBoundaryTests` fails
+when a file outside the Data project names the entities' namespace.
+
+```csharp
+// ❌ BAD: an entity outside the Data project, changed by setting a field
+var source = await repository.GetByCodeAsync(code, ct);
+source.IsEnabled = false;
+
+// ✅ GOOD: a named write; reads come back as DTOs
+await repository.SetEnabledAsync(code, false, ct);
+```
 
 ### 10. Say so when a command holds something that can't be turned into JSON
 
@@ -733,33 +742,32 @@ A handler that reads the database runs against the real Postgres test collection
 Postgres locking, so it would prove nothing. Test that data comes back, that an empty result comes back
 empty, and that a missing ID returns nothing.
 
-**Set up and check rows through repositories and `IUnitOfWork`, not `AurumDbContext`** (D-34). Only
-tests of a class in the Data project, such as `UserRepositoryTests`, may call
+**Set up and check rows through repositories and `IUnitOfWork`, not `AurumDbContext`** (D-34).
+`PostgresFixture.CreateScope()` gives a scope with every repository and `IUnitOfWork`, as the app
+has. To check a column no repository returns, such as `UpdatedAt`, use `PostgresFixture.QueryAsync`
+with SQL. Only tests of a class in the Data project, such as `UserRepositoryTests`, may call
 `PostgresFixture.CreateDbContext()`, and then only to build the class under test.
 
 ```csharp
 [Fact]
 public async Task Handle_WithExistingSource_ReturnsTrue()
 {
-    var entity = new PriceSource { Code = "goldapi.io" };
-    _mockRepository.Setup(r => r.GetByCodeAsync("goldapi.io", It.IsAny<CancellationToken>())).ReturnsAsync(entity);
+    _mockRepository.Setup(r => r.DeleteAsync("goldapi.io", It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
     var result = await _handler.Handle(new DeletePriceSourceCommand("goldapi.io"), CancellationToken.None);
 
     Assert.True(result);
-    _mockRepository.Verify(r => r.Remove(entity), Times.Once);
-    _mockUnitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    _mockRepository.Verify(r => r.DeleteAsync("goldapi.io", It.IsAny<CancellationToken>()), Times.Once);
 }
 
 [Fact]
 public async Task Handle_WithUnknownSource_ReturnsFalse()
 {
-    _mockRepository.Setup(r => r.GetByCodeAsync("nope", It.IsAny<CancellationToken>())).ReturnsAsync((PriceSource?)null);
+    _mockRepository.Setup(r => r.DeleteAsync("nope", It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
     var result = await _handler.Handle(new DeletePriceSourceCommand("nope"), CancellationToken.None);
 
     Assert.False(result);
-    _mockUnitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
 }
 ```
 
@@ -815,6 +823,8 @@ public async Task Validate_SourceCodeOneOverMaxLength_HasError()
 | `src/Aurum.App.Application/Common/Behaviors/TransactionBehavior.cs` | The transaction step |
 | `src/Aurum.App.Infrastructure.Data/Repositories/IUnitOfWork.cs` | Saving, and running work in one transaction |
 | `src/Aurum.Api.Tests/Common/DbContextBoundaryTests.cs` | Fails when code outside the Data project uses `AurumDbContext` (D-34) |
+| `src/Aurum.Api.Tests/Common/EntityBoundaryTests.cs` | Fails when code outside the Data project names an entity (D-35) |
+| `src/Aurum.App.DTOs/` | Every DTO and input record, by area (D-35) |
 | `src/Aurum.App.SharedKernel/Common/CursorPage.cs` | `CursorPage<T>` and `Cursor`, for lists that come back one page at a time |
 | `src/Aurum.App.SharedKernel/Common/Pagination.cs` | `PaginationHelper.ClampPageSize`, which keeps a page size between 1 and 500 |
 | `src/Aurum.App.Logging/` | App logging, in its own project (D-24). It's not a command/query feature. Every controller uses it. |

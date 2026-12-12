@@ -10,6 +10,13 @@ using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Explanations;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.Logging;
+using Aurum.App.Infrastructure.Data.Repositories.News;
+using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
@@ -57,6 +64,16 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddDbContext<AurumDbContext>(o => o.UseNpgsql(connectionString));
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IMoveEmbeddingRepository, MoveEmbeddingRepository>();
+builder.Services.AddScoped<IMacroRepository, MacroRepository>();
+builder.Services.AddScoped<IPriceTickRepository, PriceTickRepository>();
+builder.Services.AddScoped<IPriceEventRepository, PriceEventRepository>();
+builder.Services.AddScoped<IPriceSourceRepository, PriceSourceRepository>();
+builder.Services.AddScoped<IPriceMoveRepository, PriceMoveRepository>();
+builder.Services.AddScoped<IExplanationRepository, ExplanationRepository>();
+builder.Services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
+builder.Services.AddScoped<INewsArticleRepository, NewsArticleRepository>();
+builder.Services.AddScoped<IAppLogRepository, AppLogRepository>();
 
 // ── Redis ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -242,7 +259,7 @@ builder.Services.AddHttpClient<BlsClient>((sp, http) =>
         http.BaseAddress = sp.GetRequiredService<IOptions<BlsOptions>>().Value.BaseUrl)
     .AddStandardResilienceHandler();
 
-// Scoped: it holds the request's AurumDbContext.
+// Scoped: it holds the scope's repositories.
 builder.Services.AddScoped<FredImporter>();
 
 // The only macro writer (D-23).
@@ -261,7 +278,7 @@ builder.Services.AddOptions<NewsPollingOptions>()
 // the request, so no BaseAddress.
 builder.Services.AddHttpClient<RssClient>().AddStandardResilienceHandler();
 
-// Scoped: it holds the request's AurumDbContext.
+// Scoped: it holds the scope's repositories.
 builder.Services.AddScoped<NewsImporter>();
 
 // The only news writer, so NewsImporter's load-then-insert is safe.
@@ -278,7 +295,7 @@ builder.Services.AddOptions<PastMovesOptions>()
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
-// Scoped: it holds the scope's AurumDbContext.
+// Scoped: it holds the scope's repositories.
 builder.Services.AddScoped<PastMoveSeeder>();
 
 // Once at startup. In this process so the Ollama lock covers it (D-33).
@@ -319,17 +336,9 @@ app.MapControllers();
 app.MapHealthChecks("/health", new() { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
 
-await MigrateAsync(app);
+await DatabaseMigrator.MigrateAsync(app.Services);
 
 app.Run();
-
-// Single-instance only: concurrent migrations race. Becomes a separate step with Phase 5's replicas.
-static async Task MigrateAsync(WebApplication app)
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
-    await db.Database.MigrateAsync();
-}
 
 /// <summary>
 /// Declared so <see cref="AddPriceSource{T}"/> is reachable from tests; a local function would not be.

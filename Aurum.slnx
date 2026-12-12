@@ -3,6 +3,7 @@
     <Project Path="src/Aurum.Api.Tests/Aurum.Api.Tests.csproj" />
     <Project Path="src/Aurum.Api/Aurum.Api.csproj" />
     <Project Path="src/Aurum.App.Application/Aurum.App.Application.csproj" />
+    <Project Path="src/Aurum.App.DTOs/Aurum.App.DTOs.csproj" />
     <Project Path="src/Aurum.App.Infrastructure.AI/Aurum.App.Infrastructure.AI.csproj" />
     <Project Path="src/Aurum.App.Infrastructure.Auth/Aurum.App.Infrastructure.Auth.csproj" />
     <Project Path="src/Aurum.App.Infrastructure.Data/Aurum.App.Infrastructure.Data.csproj" />

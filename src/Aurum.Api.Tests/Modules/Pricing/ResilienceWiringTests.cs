@@ -1,12 +1,10 @@
 using System.Diagnostics;
 using System.Net;
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data;
 using Aurum.App.Logging;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Quota;
 using Aurum.App.Infrastructure.Pricing.Sources;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,11 +32,8 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
     /// </summary>
     private readonly TimeProvider _clock = TimeProvider.System;
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext(_clock);
-        await db.ApiQuotaWindows.Where(w => w.SourceCode == SourceCode).ExecuteDeleteAsync(Ct);
-    }
+    public Task InitializeAsync() =>
+        fixture.ExecuteSqlAsync($"""DELETE FROM api_quota_windows WHERE "SourceCode" = {SourceCode}""");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -78,7 +73,7 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
         });
 
         // A real governor: the lease count must be the one a provider would have billed.
-        services.AddScoped(_ => fixture.CreateDbContext(_clock));
+        fixture.AddDatabase(services, _clock);
         services.AddScoped<IQuotaGovernor, PostgresQuotaGovernor>();
 
         Program.AddPriceSource<WiringProbeSource>(services, SourceCode, (_, _) => { });
@@ -90,11 +85,14 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
         return services.BuildServiceProvider();
     }
 
+    private sealed record StoredWindow(int RequestsUsed, DateTimeOffset? ProviderRejectedAt);
+
+    // By SQL: the repository's read needs the period key, which only the governor works out.
     private async Task<(int Used, DateTimeOffset? ProviderRejectedAt)> LedgerAsync()
     {
-        await using var db = fixture.CreateDbContext(_clock);
-        var window = await db.ApiQuotaWindows.AsNoTracking()
-            .SingleOrDefaultAsync(w => w.SourceCode == SourceCode, Ct);
+        var window = (await fixture.QueryAsync<StoredWindow>(
+            $"""SELECT "RequestsUsed", "ProviderRejectedAt" FROM api_quota_windows WHERE "SourceCode" = {SourceCode}"""))
+            .SingleOrDefault();
 
         return (window?.RequestsUsed ?? 0, window?.ProviderRejectedAt);
     }

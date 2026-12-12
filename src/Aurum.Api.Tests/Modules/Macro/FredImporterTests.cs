@@ -1,12 +1,14 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Infrastructure.Pricing.Macro;
-using Microsoft.EntityFrameworkCore;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Aurum.Api.Tests.Modules.Macro;
 
-/// <remarks>Each save uses a fresh <c>DbContext</c>, as each poll would.</remarks>
+/// <remarks>Each save uses a fresh scope, as each poll would.</remarks>
 [Collection(PostgresCollection.Name)]
 public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
 {
@@ -18,29 +20,31 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
     private readonly ListAppLog<FredImporter> _logger = new();
 
     // Deleting the series cascades to its observations.
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.MacroSeries.ExecuteDeleteAsync(Ct);
-        await db.MacroReleases.ExecuteDeleteAsync(Ct);
-    }
+    public Task InitializeAsync() => fixture.ClearAsync("macro_series", "macro_releases");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private async Task<(int Inserted, int Updated)> SaveAsync(FredSeries series, params FredObservation[] rows)
+    // A fresh scope per save, as each poll has.
+    private async Task<T> WithImporterAsync<T>(Func<FredImporter, Task<T>> save)
     {
-        await using var db = fixture.CreateDbContext();
-        return await new FredImporter(db, _logger).SaveAsync(series, rows, Ct);
+        await using var scope = fixture.CreateScope();
+        var services = scope.ServiceProvider;
+        return await save(new FredImporter(
+            services.GetRequiredService<IMacroRepository>(), services.GetRequiredService<IUnitOfWork>(), _logger));
     }
 
-    private async Task<List<MacroObservation>> StoredAsync(FredSeries series)
-    {
-        await using var db = fixture.CreateDbContext();
-        return await db.MacroObservations.AsNoTracking()
-            .Where(o => o.Series.Code == series.Code)
-            .OrderBy(o => o.ObservedOn)
-            .ToListAsync(Ct);
-    }
+    private Task<(int Inserted, int Updated)> SaveAsync(FredSeries series, params FredObservation[] rows) =>
+        WithImporterAsync(importer => importer.SaveAsync(series, rows, Ct));
+
+    // With UpdatedAt, which no repository returns: it shows whether a row was rewritten.
+    private sealed record StoredObservation(DateOnly ObservedOn, decimal? Value, DateTimeOffset? ReleasedAt, DateTimeOffset UpdatedAt);
+
+    private Task<List<StoredObservation>> StoredAsync(FredSeries series) => fixture.QueryAsync<StoredObservation>($"""
+        SELECT o."ObservedOn", o."Value", o."ReleasedAt", o."UpdatedAt"
+        FROM macro_observations o JOIN macro_series s ON s."Id" = o."MacroSeriesId"
+        WHERE s."Code" = {series.Code}
+        ORDER BY o."ObservedOn"
+        """);
 
     private IEnumerable<string> Warnings => _logger.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Details!);
 
@@ -50,8 +54,8 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
         await SaveAsync(FredSeries.Cpi, new FredObservation(Aug, 322.1m, new DateOnly(2025, 9, 11)));
         await SaveAsync(FredSeries.Cpi, new FredObservation(Sept, 323.4m, new DateOnly(2025, 10, 24)));
 
-        await using var db = fixture.CreateDbContext();
-        var series = await db.MacroSeries.AsNoTracking().SingleAsync(Ct);
+        var series = Assert.Single(await fixture.QueryAsync<NewMacroSeries>(
+            $"""SELECT "Provider", "Code", "Title", "Units", "Frequency" FROM macro_series"""));
         Assert.Equal((FredSeries.Provider, FredSeries.Cpi.Code, FredSeries.Cpi.Title, FredSeries.Cpi.Units, FredSeries.Cpi.Frequency),
             (series.Provider, series.Code, series.Title, series.Units, series.Frequency));
     }
@@ -135,16 +139,15 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Null(Assert.Single(await StoredAsync(FredSeries.Treasury10Y)).ReleasedAt);
     }
 
-    private async Task<int> SaveDatesAsync(FredRelease release, params DateOnly[] dates)
-    {
-        await using var db = fixture.CreateDbContext();
-        return await new FredImporter(db, _logger).SaveReleaseDatesAsync(release, dates, Ct);
-    }
+    private Task<int> SaveDatesAsync(FredRelease release, params DateOnly[] dates) =>
+        WithImporterAsync(importer => importer.SaveReleaseDatesAsync(release, dates, Ct));
 
-    private async Task<List<MacroRelease>> StoredReleasesAsync()
+    private async Task<List<MacroReleaseRow>> StoredReleasesAsync()
     {
-        await using var db = fixture.CreateDbContext();
-        return await db.MacroReleases.AsNoTracking().OrderBy(r => r.ScheduledAt).ToListAsync(Ct);
+        await using var scope = fixture.CreateScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<IMacroRepository>()
+            .GetReleasesAfterAsync(DateTimeOffset.UnixEpoch, Ct);
+        return rows.OrderBy(r => r.ScheduledAt).ToList();
     }
 
     [Fact]
@@ -173,11 +176,8 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task FomcCalendar_meeting_is_stored_at_1400_New_York()
     {
-        await using (var db = fixture.CreateDbContext())
-        {
-            await new FredImporter(db, _logger).SaveReleaseTimesAsync(
-                FomcCalendar.Code, [FomcCalendar.At(new DateOnly(2026, 12, 9))], Ct);
-        }
+        await WithImporterAsync(importer => importer.SaveReleaseTimesAsync(
+            FomcCalendar.Code, [FomcCalendar.At(new DateOnly(2026, 12, 9))], Ct));
 
         // 14:00 EST is 19:00 UTC.
         var stored = Assert.Single(await StoredReleasesAsync());

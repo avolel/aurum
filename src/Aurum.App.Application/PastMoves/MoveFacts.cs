@@ -1,5 +1,5 @@
-using Aurum.App.Application.Macro.DTOs;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Macro;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Aurum.App.SharedKernel.Constants;
 
@@ -45,7 +45,7 @@ public sealed record MoveFacts(
     /// services run about 15 minutes behind (finding 4).
     /// </summary>
     public static MoveFacts FromLiveMove(
-        PriceMove move, IReadOnlyList<PriceEvent> events, IReadOnlyList<MacroFigureDto> figures) =>
+        PriceMoveDto move, IReadOnlyList<PriceEventDto> events, IReadOnlyList<MacroFigureDto> figures) =>
         new(
             move.Direction,
             events.Max(e => Math.Abs(e.DeltaPercent)),

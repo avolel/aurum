@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Threading.Channels;
-using Aurum.App.Infrastructure.Data.Entities.Logging;
+using Aurum.App.DTOs.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Aurum.App.Logging;
@@ -13,13 +13,13 @@ public interface IAppLogQueue
     /// <c>ILogger</c>.
     /// </summary>
     /// <returns><see langword="false"/> when the row was dropped.</returns>
-    bool TryEnqueue(AppLog entry);
+    bool TryEnqueue(NewAppLog entry);
 
     /// <summary>Waits until a row is queued. <see langword="false"/> once the queue is closed.</summary>
     ValueTask<bool> WaitToReadAsync(CancellationToken ct);
 
     /// <summary>Takes a row if one is queued. <see langword="false"/> means empty right now.</summary>
-    bool TryRead([MaybeNullWhen(false)] out AppLog entry);
+    bool TryRead([MaybeNullWhen(false)] out NewAppLog entry);
 }
 
 /// <inheritdoc />
@@ -32,7 +32,7 @@ public sealed class AppLogQueue(ILogger<AppLogQueue> logger) : IAppLogQueue
     /// <summary>Roughly a minute of a busy endpoint: enough to ride out a database blip.</summary>
     private const int Capacity = 10_000;
 
-    private readonly Channel<AppLog> _channel = Channel.CreateBounded<AppLog>(
+    private readonly Channel<NewAppLog> _channel = Channel.CreateBounded<NewAppLog>(
         new BoundedChannelOptions(Capacity)
         {
             FullMode = BoundedChannelFullMode.DropWrite,
@@ -41,7 +41,7 @@ public sealed class AppLogQueue(ILogger<AppLogQueue> logger) : IAppLogQueue
 
     private long _dropped;
 
-    public bool TryEnqueue(AppLog entry)
+    public bool TryEnqueue(NewAppLog entry)
     {
         if (_channel.Writer.TryWrite(entry))
         {
@@ -64,7 +64,7 @@ public sealed class AppLogQueue(ILogger<AppLogQueue> logger) : IAppLogQueue
     public ValueTask<bool> WaitToReadAsync(CancellationToken ct) =>
         _channel.Reader.WaitToReadAsync(ct);
 
-    public bool TryRead([MaybeNullWhen(false)] out AppLog entry) =>
+    public bool TryRead([MaybeNullWhen(false)] out NewAppLog entry) =>
         _channel.Reader.TryRead(out entry);
 
     private static bool IsPowerOfTen(long value)

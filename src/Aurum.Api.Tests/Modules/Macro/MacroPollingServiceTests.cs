@@ -1,4 +1,4 @@
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Infrastructure.Pricing.Jobs;
 using Aurum.App.Infrastructure.Pricing.Macro;
 
@@ -129,7 +129,7 @@ public class MacroPollingServiceTests
         Assert.Equal(BlsSeries.Cpi, row.Series);
     }
 
-    private static MacroRelease Row(string code, DateTimeOffset at) => new() { ReleaseCode = code, ScheduledAt = at };
+    private static MacroReleaseRow Row(string code, DateTimeOffset at) => new(code, at);
 
     private static Dictionary<FredSeries, DateOnly?> Stored(params (FredSeries Series, DateOnly? Newest)[] rows) =>
         rows.ToDictionary(r => r.Series, r => r.Newest);

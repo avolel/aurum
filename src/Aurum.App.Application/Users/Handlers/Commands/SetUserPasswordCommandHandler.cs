@@ -1,5 +1,5 @@
 using Aurum.App.Application.Users.Commands;
-using Aurum.App.Application.Users.DTOs;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
@@ -19,7 +19,7 @@ public sealed class SetUserPasswordCommandHandler(IUserRepository users, IPasswo
             return UserCommandOutcome.NotFound;
         }
 
-        user.PasswordHash = passwords.Hash(command.NewPassword);
+        await users.SetPasswordHashAsync(user.Id, passwords.Hash(command.NewPassword), ct);
 
         // Every session, so whoever held the old password is signed out everywhere.
         await sessions.RevokeAllAsync(user.Id, ct);

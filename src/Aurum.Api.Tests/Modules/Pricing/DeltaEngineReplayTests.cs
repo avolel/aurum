@@ -15,7 +15,7 @@ namespace Aurum.Api.Tests.Modules.Pricing;
 /// <remarks>
 /// What each stretch is for is written next to it in <c>DeltaEngineReplay.csv</c>. The classifier
 /// has no waiting period, so one move fires on every poll that still sees it; the waiting period is
-/// the insert's job and is tested in <c>PriceEventSqlTests</c>.
+/// the insert's job and is tested in <c>PriceEventRepositoryTests</c>.
 /// </remarks>
 public class DeltaEngineReplayTests
 {

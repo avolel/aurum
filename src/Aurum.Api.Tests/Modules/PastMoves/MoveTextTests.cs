@@ -1,7 +1,9 @@
 using System.Globalization;
-using Aurum.App.Application.Macro.DTOs;
+using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.PastMoves;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Macro;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Aurum.App.SharedKernel.Constants;
 
@@ -37,14 +39,11 @@ public class MoveTextTests
         // 1,500 to 1,350 is a 10% fall.
         var seed = MoveFacts.FromDailyCloses(Day, 1_500m, 1_350m, Figures);
 
-        var move = new PriceMove
-        {
-            Direction = PriceEventDirection.Down,
-            StartedAt = Close,
-            FirstEventAt = Close.AddDays(1),
-            LastEventAt = Close.AddDays(1),
-        };
-        var events = new List<PriceEvent> { new() { DeltaPercent = -4m }, new() { DeltaPercent = -10m } };
+        var move = new PriceMoveDto(1, SupportedSymbol.Gold, PriceEventDirection.Down, Close, Close.AddDays(1), Close.AddDays(1));
+        var events = new[] { 4m, 10m }
+            .Select(percent => TestEvents.Stored(
+                TestEvents.Gold(DeltaWindow.OneDay, Close.AddDays(1), PriceEventDirection.Down, percent)))
+            .ToList();
         var live = MoveFacts.FromLiveMove(move, events, Figures);
 
         Assert.Equal(MoveText.Describe(seed), MoveText.Describe(live));

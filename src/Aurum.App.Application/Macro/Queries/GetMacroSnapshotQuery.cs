@@ -1,5 +1,5 @@
 using Aurum.App.Application.Common.CQRS;
-using Aurum.App.Application.Macro.DTOs;
+using Aurum.App.DTOs.Macro;
 
 namespace Aurum.App.Application.Macro.Queries;
 

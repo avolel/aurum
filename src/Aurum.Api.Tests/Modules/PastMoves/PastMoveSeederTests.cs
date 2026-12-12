@@ -1,10 +1,13 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.DTOs.Macro;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Macro;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -50,38 +53,24 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
     }
 
     // Deleting the series cascades to its observations.
-    private async Task ClearAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM move_embeddings");
-        await db.MacroSeries.ExecuteDeleteAsync(Ct);
-    }
+    private Task ClearAsync() => fixture.ClearAsync("move_embeddings", "macro_series");
 
     /// <summary>One figure per series in the first year, which is what the seeder waits for.</summary>
     private async Task SeedMacroHistoryAsync()
     {
-        await using var db = fixture.CreateDbContext();
+        await using var scope = fixture.CreateScope();
+        var macro = scope.ServiceProvider.GetRequiredService<IMacroRepository>();
         foreach (var series in FredSeries.All)
         {
-            db.MacroSeries.Add(new MacroSeries
-            {
-                Provider = FredSeries.Provider,
-                Code = series.Code,
-                Title = series.Title,
-                Units = series.Units,
-                Frequency = series.Frequency,
-                Observations =
-                [
-                    new MacroObservation
-                    {
-                        ObservedOn = new DateOnly(2006, 1, 2),
-                        Value = 4.2m,
-                        ReleasedAt = series.IsRelease ? new DateTimeOffset(2006, 1, 2, 13, 30, 0, TimeSpan.Zero) : null,
-                    },
-                ],
-            });
+            await macro.UpsertObservationsAsync(
+                new NewMacroSeries(FredSeries.Provider, series.Code, series.Title, series.Units, series.Frequency),
+                [new MacroObservationValue(
+                    new DateOnly(2006, 1, 2),
+                    4.2m,
+                    series.IsRelease ? new DateTimeOffset(2006, 1, 2, 13, 30, 0, TimeSpan.Zero) : null)],
+                Ct);
         }
-        await db.SaveChangesAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     private async Task RunAsync(string? path = null, TimeProvider? clock = null)
@@ -97,9 +86,12 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
         var ollama = new FakeOllamaClient();
         ollama.EmbedAny(Enumerable.Repeat(0.1f, 768).ToArray());
 
-        await using var db = fixture.CreateDbContext(clock);
+        await using var scope = fixture.CreateScope(clock);
+        var services = scope.ServiceProvider;
         var seeder = new PastMoveSeeder(
-            db, ollama, clock,
+            services.GetRequiredService<IMoveEmbeddingRepository>(),
+            services.GetRequiredService<IMacroRepository>(),
+            ollama, clock,
             Options.Create(new PastMovesOptions { SeedFile = path ?? _path }),
             Options.Create(significance),
             Options.Create(new MacroPollingOptions { HistoryStart = HistoryStart }),
@@ -111,8 +103,8 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
 
     private async Task<HashSet<DateTimeOffset>> StoredAsync()
     {
-        await using var db = fixture.CreateDbContext();
-        return await MoveEmbeddingSql.SeedTimesAsync(db, Model, Ct);
+        await using var scope = fixture.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IMoveEmbeddingRepository>().SeedTimesAsync(Model, Ct);
     }
 
     [Fact]

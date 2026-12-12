@@ -1,5 +1,5 @@
 using Aurum.Api.Controllers;
-using Aurum.App.Application.Macro.DTOs;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Application.Macro.Queries;
 using Aurum.App.Logging;
 using Aurum.App.SharedKernel.Common;

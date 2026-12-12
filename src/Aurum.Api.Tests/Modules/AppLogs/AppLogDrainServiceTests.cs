@@ -1,8 +1,6 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Logging;
-using Aurum.App.Infrastructure.Data.Entities.Logging;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
+using Aurum.App.DTOs.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Aurum.Api.Tests.Modules.AppLogs;
@@ -24,21 +22,14 @@ public class AppLogDrainServiceTests(PostgresFixture fixture) : IAsyncLifetime
 
     private const string Action = "AppLogDrainServiceTests";
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.AppLogs.ExecuteDeleteAsync(Ct);
-    }
+    public Task InitializeAsync() => fixture.ClearAsync("app_logs");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
     private (AppLogDrainService Drain, AppLogQueue Queue) Build()
     {
-        var services = new ServiceCollection();
-
-        // Transient: the drain opens a scope per batch.
-        services.AddTransient(_ => fixture.CreateDbContext());
-        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        // The drain opens a scope per batch, with its own repository and unit of work.
+        var scopes = fixture.CreateScopeFactory();
 
         var queue = new AppLogQueue(NullLogger<AppLogQueue>.Instance);
         var drain = new AppLogDrainService(queue, scopes, NullLogger<AppLogDrainService>.Instance);
@@ -50,15 +41,12 @@ public class AppLogDrainServiceTests(PostgresFixture fixture) : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
         for (var i = 0; i < count; i++)
         {
-            queue.TryEnqueue(new AppLog
-            {
-                LogType = LogType.ActionLog.ToString(),
-                Level = nameof(Microsoft.Extensions.Logging.LogLevel.Information),
-                Action = Action,
-                Details = round,
-                CreatedAt = now,
-                UpdatedAt = now,
-            });
+            queue.TryEnqueue(new NewAppLog(
+                LogType.ActionLog.ToString(),
+                nameof(Microsoft.Extensions.Logging.LogLevel.Information),
+                Action,
+                now,
+                Details: round));
         }
     }
 
@@ -69,8 +57,7 @@ public class AppLogDrainServiceTests(PostgresFixture fixture) : IAsyncLifetime
 
         while (DateTime.UtcNow < deadline)
         {
-            await using var db = fixture.CreateDbContext();
-            seen = await db.AppLogs.CountAsync(l => l.Action == Action && l.Details == round, Ct);
+            seen = (await fixture.AppLogsAsTextAsync()).Count(row => row.Contains(Action) && row.Contains(round));
             if (seen == expected)
             {
                 return;

@@ -1,4 +1,3 @@
-using Aurum.App.Infrastructure.Data.Entities.Users;
 using Microsoft.AspNetCore.Identity;
 
 namespace Aurum.App.Infrastructure.Auth.Passwords;
@@ -6,7 +5,8 @@ namespace Aurum.App.Infrastructure.Auth.Passwords;
 /// <summary>ASP.NET's PBKDF2 hasher: a random salt per hash, with the salt and settings stored in the hash.</summary>
 internal sealed class PasswordService : IPasswordService
 {
-    private readonly PasswordHasher<User> _hasher = new();
+    // The type argument is never part of the hash, so any type verifies hashes stored under another.
+    private readonly PasswordHasher<object> _hasher = new();
 
     // The default hasher never reads the user, so null is safe.
     public string Hash(string password) => _hasher.HashPassword(null!, password);

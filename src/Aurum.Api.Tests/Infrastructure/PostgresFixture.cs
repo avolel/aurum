@@ -1,8 +1,18 @@
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Explanations;
+using Aurum.App.Infrastructure.Data.Repositories.Logging;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.News;
+using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
+using Aurum.App.Infrastructure.Data.Repositories.Users;
 using DotNet.Testcontainers.Builders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 
 namespace Aurum.Api.Tests.Infrastructure;
@@ -66,25 +76,151 @@ public class PostgresFixture : IAsyncLifetime
         return new AurumDbContext(builder.Options, clock ?? TimeProvider.System);
     }
 
+    /// <summary>
+    /// A scope holding one context, <see cref="UnitOfWork"/> and every repository, as a piece of
+    /// work in the app gets them. Arguments as for <see cref="CreateDbContext"/>.
+    /// </summary>
+    public AsyncServiceScope CreateScope(TimeProvider? clock = null, IInterceptor? interceptor = null) =>
+        CreateScopeFactory(clock, interceptor).CreateAsyncScope();
+
+    /// <summary>
+    /// What <see cref="CreateScope"/> opens its scope from, for a singleton under test that opens
+    /// its own scopes (the warm-ups, the poller). <paramref name="register"/> adds what the test
+    /// needs besides the database, such as a fake feed.
+    /// </summary>
+    public IServiceScopeFactory CreateScopeFactory(
+        TimeProvider? clock = null, IInterceptor? interceptor = null, Action<IServiceCollection>? register = null)
+    {
+        var services = new ServiceCollection();
+        register?.Invoke(services);
+        services.AddSingleton(clock ?? TimeProvider.System);
+        AddDatabase(services, clock, interceptor);
+
+        // The root provider holds nothing to dispose: everything is scoped and goes with the scope.
+        return services.BuildServiceProvider(validateScopes: true).GetRequiredService<IServiceScopeFactory>();
+    }
+
+    /// <summary>
+    /// Registers a scoped context over this database, <see cref="UnitOfWork"/> and every
+    /// repository, for a test that builds its own container. Arguments as for <see cref="CreateDbContext"/>.
+    /// </summary>
+    public void AddDatabase(IServiceCollection services, TimeProvider? clock = null, IInterceptor? interceptor = null)
+    {
+        services.AddScoped(_ => CreateDbContext(clock, interceptor));
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IPriceTickRepository, PriceTickRepository>();
+        services.AddScoped<IPriceEventRepository, PriceEventRepository>();
+        services.AddScoped<IPriceSourceRepository, PriceSourceRepository>();
+        services.AddScoped<IMoveEmbeddingRepository, MoveEmbeddingRepository>();
+        services.AddScoped<IMacroRepository, MacroRepository>();
+        services.AddScoped<IPriceMoveRepository, PriceMoveRepository>();
+        services.AddScoped<IExplanationRepository, ExplanationRepository>();
+        services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
+        services.AddScoped<INewsArticleRepository, NewsArticleRepository>();
+        services.AddScoped<IAppLogRepository, AppLogRepository>();
+    }
+
     /// <summary>Stores ticks with <c>ReceivedAt</c> equal to <c>ObservedAt</c>. Source codes must be seeded ones.</summary>
     public async Task SeedTicksAsync(
         params (string Symbol, DateTimeOffset ObservedAt, decimal Mid, string SourceCode)[] ticks)
     {
+        await using var scope = CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IPriceTickRepository>().AddRange(ticks
+            .Select(t => new NewPriceTick(t.Symbol, t.ObservedAt, t.ObservedAt, t.Mid, null, null, t.SourceCode))
+            .ToArray());
+
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+    }
+
+    /// <summary>Deletes every row of each table, in the order given, so children go before parents.</summary>
+    public async Task ClearAsync(params string[] tables)
+    {
+        // DELETE, not TRUNCATE ... CASCADE: a wrong order fails on the foreign key instead of
+        // silently emptying a table the test didn't name.
+        var sql = string.Join("; ", tables.Select(t => $"""DELETE FROM "{t}" """));
+
         await using var db = CreateDbContext();
+        await db.Database.ExecuteSqlRawAsync(sql);
+    }
 
-        foreach (var (symbol, observedAt, mid, sourceCode) in ticks)
-        {
-            db.PriceTicks.Add(new PriceTick
-            {
-                Symbol = symbol,
-                ObservedAt = observedAt,
-                ReceivedAt = observedAt,
-                Mid = mid,
-                SourceCode = sourceCode,
-            });
-        }
+    /// <summary>How many rows <paramref name="table"/> holds.</summary>
+    public async Task<int> CountRowsAsync(string table)
+    {
+        // A table name can't be a parameter. Only tests pass it.
+        var sql = $"""SELECT count(*)::int AS "Value" FROM "{table}" """;
 
-        await db.SaveChangesAsync();
+        await using var db = CreateDbContext();
+        return await db.Database.SqlQueryRaw<int>(sql).SingleAsync();
+    }
+
+    /// <summary>
+    /// Rows of <paramref name="sql"/> as <typeparamref name="T"/>, for checking what a test can't
+    /// read through a repository. A record's properties match the columns by name; a single value
+    /// needs the column named <c>"Value"</c>. Interpolated values are sent as parameters.
+    /// </summary>
+    public async Task<List<T>> QueryAsync<T>(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        return await db.Database.SqlQuery<T>(sql).ToListAsync();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="sql"/>, for setting up a row the app can't write, such as clearing a
+    /// seeded row's stamps. Interpolated values are sent as parameters.
+    /// </summary>
+    public async Task ExecuteSqlAsync(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        await db.Database.ExecuteSqlAsync(sql);
+    }
+
+    /// <summary>The index's <c>CREATE INDEX</c> statement, or null when there is no such index.</summary>
+    public async Task<string?> IndexDefinitionAsync(string name)
+    {
+        await using var db = CreateDbContext();
+        return await db.Database
+            .SqlQuery<string>($"""SELECT indexdef AS "Value" FROM pg_indexes WHERE indexname = {name}""")
+            .SingleOrDefaultAsync();
+    }
+
+    /// <summary>Every <c>app_logs</c> row as one string of all its columns, for searching for text anywhere in it.</summary>
+    public async Task<List<string>> AppLogsAsTextAsync()
+    {
+        await using var db = CreateDbContext();
+        return await db.Database
+            .SqlQuery<string>($"""SELECT app_logs::text AS "Value" FROM app_logs""")
+            .ToListAsync();
+    }
+
+    private const string RaiseTrigger = "aurum_test_raise";
+
+    /// <summary>
+    /// Makes every insert or update on <paramref name="table"/> fail when <paramref name="when"/>
+    /// holds for the new row, e.g. <c>NEW."MoveId" IS NOT NULL</c>. A Postgres trigger, so it also
+    /// catches writes EF's interceptors never see, such as <c>ExecuteUpdate</c>. It is global:
+    /// call <see cref="DropTriggerAsync"/> in a <c>finally</c>.
+    /// </summary>
+    public async Task AddRaiseTriggerAsync(string table, string when)
+    {
+        var sql = $"""
+            CREATE OR REPLACE FUNCTION {RaiseTrigger}() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN RAISE EXCEPTION '{RaiseTrigger} on %', TG_TABLE_NAME; END $$;
+            CREATE TRIGGER {RaiseTrigger} BEFORE INSERT OR UPDATE ON "{table}"
+                FOR EACH ROW WHEN ({when}) EXECUTE FUNCTION {RaiseTrigger}();
+            """;
+
+        await using var db = CreateDbContext();
+        await db.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    public async Task DropTriggerAsync(string table)
+    {
+        var sql = $"""DROP TRIGGER IF EXISTS {RaiseTrigger} ON "{table}" """;
+
+        await using var db = CreateDbContext();
+        await db.Database.ExecuteSqlRawAsync(sql);
     }
 
     private async Task ExecuteAsync(string sql)

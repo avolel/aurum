@@ -16,6 +16,17 @@ public class PasswordServiceTests
     }
 
     [Fact]
+    public void Verify_HashStoredBeforeTheHasherTypeChanged_StillMatches()
+    {
+        // Made by PasswordHasher<User> before PasswordService moved to PasswordHasher<object> (D-35).
+        // Stored hashes must keep working: the type argument is not part of the format.
+        const string storedHash = "AQAAAAIAAYagAAAAELjCy6P3p3oarjpREHQd38Mr4EpkK6vJpzvmaxM0/9SbpbKu5ZOclpdv396Kx4sZNg==";
+
+        Assert.True(_passwords.Verify(storedHash, Password));
+        Assert.False(_passwords.Verify(storedHash, Password + "!"));
+    }
+
+    [Fact]
     public void Verify_WrongPassword_ReturnsFalse()
     {
         Assert.False(_passwords.Verify(_passwords.Hash(Password), Password + "!"));

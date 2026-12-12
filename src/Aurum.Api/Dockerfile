@@ -10,6 +10,7 @@ WORKDIR /src
 # Testcontainers and the xunit runner into the restore for a production image.
 COPY src/Aurum.Api/Aurum.Api.csproj src/Aurum.Api/
 COPY src/Aurum.App.Application/Aurum.App.Application.csproj src/Aurum.App.Application/
+COPY src/Aurum.App.DTOs/Aurum.App.DTOs.csproj src/Aurum.App.DTOs/
 COPY src/Aurum.App.Infrastructure.AI/Aurum.App.Infrastructure.AI.csproj src/Aurum.App.Infrastructure.AI/
 COPY src/Aurum.App.Infrastructure.Auth/Aurum.App.Infrastructure.Auth.csproj src/Aurum.App.Infrastructure.Auth/
 COPY src/Aurum.App.Infrastructure.Data/Aurum.App.Infrastructure.Data.csproj src/Aurum.App.Infrastructure.Data/
@@ -20,6 +21,7 @@ RUN dotnet restore src/Aurum.Api/Aurum.Api.csproj
 
 COPY src/Aurum.Api/ src/Aurum.Api/
 COPY src/Aurum.App.Application/ src/Aurum.App.Application/
+COPY src/Aurum.App.DTOs/ src/Aurum.App.DTOs/
 COPY src/Aurum.App.Infrastructure.AI/ src/Aurum.App.Infrastructure.AI/
 COPY src/Aurum.App.Infrastructure.Auth/ src/Aurum.App.Infrastructure.Auth/
 COPY src/Aurum.App.Infrastructure.Data/ src/Aurum.App.Infrastructure.Data/

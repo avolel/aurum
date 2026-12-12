@@ -1,5 +1,5 @@
 using Aurum.App.Application.Common.CQRS;
-using Aurum.App.Application.Sessions.DTOs;
+using Aurum.App.DTOs.Sessions;
 
 namespace Aurum.App.Application.Sessions.Commands;
 

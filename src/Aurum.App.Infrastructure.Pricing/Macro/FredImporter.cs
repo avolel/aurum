@@ -1,7 +1,7 @@
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.DTOs.Macro;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Logging;
-using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.App.Infrastructure.Pricing.Macro;
 
@@ -10,58 +10,34 @@ namespace Aurum.App.Infrastructure.Pricing.Macro;
 /// dates into <c>macro_releases</c>. Database only; the caller fetches.
 /// </summary>
 /// <remarks>
-/// Loads, compares in C# and saves through EF rather than one raw upsert, because a changed release
-/// value has to be logged with its old value (D-23). Safe only with one writer, which holds while the
+/// Loads, compares in C# and then upserts only the new and changed rows, rather than one raw upsert,
+/// because a changed release value has to be logged with its old value (D-23). Safe only with one writer, which holds while the
 /// app is single-instance and FRED is its only macro writer.
 /// </remarks>
-internal sealed class FredImporter(AurumDbContext db, IAppLogService<FredImporter> logger)
+internal sealed class FredImporter(IMacroRepository macro, IUnitOfWork unitOfWork, IAppLogService<FredImporter> logger)
 {
     /// <returns>Rows inserted and updated, for the caller's log line.</returns>
     public async Task<(int Inserted, int Updated)> SaveAsync(
         FredSeries series, IReadOnlyList<FredObservation> rows, CancellationToken ct)
     {
-        var seriesRow = await db.MacroSeries
-            .SingleOrDefaultAsync(s => s.Provider == FredSeries.Provider && s.Code == series.Code, ct);
-
-        if (seriesRow is null)
-        {
-            seriesRow = new MacroSeries
-            {
-                Provider = FredSeries.Provider,
-                Code = series.Code,
-                Title = series.Title,
-                Units = series.Units,
-                Frequency = series.Frequency,
-            };
-            db.MacroSeries.Add(seriesRow);
-        }
-
-        // Tracked, not AsNoTracking: changed rows are updated in place.
         var dates = rows.Select(r => r.ObservedOn).ToList();
-        var existing = seriesRow.Id == 0
-            ? []
-            : await db.MacroObservations
-                .Where(o => o.MacroSeriesId == seriesRow.Id && dates.Contains(o.ObservedOn))
-                .ToDictionaryAsync(o => o.ObservedOn, ct);
+        var existing = (await macro.GetObservationsAsync(FredSeries.Provider, series.Code, dates, ct))
+            .ToDictionary(o => o.ObservedOn);
 
+        var changed = new List<MacroObservationValue>();
         int inserted = 0, updated = 0;
         foreach (var row in rows)
         {
-            var releasedAt = ReleasedAt(series, row.ReleasedOn);
+            var value = new MacroObservationValue(row.ObservedOn, row.Value, ReleasedAt(series, row.ReleasedOn));
 
             if (!existing.TryGetValue(row.ObservedOn, out var stored))
             {
-                seriesRow.Observations.Add(new MacroObservation
-                {
-                    ObservedOn = row.ObservedOn,
-                    Value = row.Value,
-                    ReleasedAt = releasedAt,
-                });
+                changed.Add(value);
                 inserted++;
                 continue;
             }
 
-            if (stored.Value == row.Value && stored.ReleasedAt == releasedAt)
+            if (stored == value)
             {
                 continue;
             }
@@ -77,13 +53,16 @@ internal sealed class FredImporter(AurumDbContext db, IAppLogService<FredImporte
                     ct: ct);
             }
 
-            stored.Value = row.Value;
-            stored.ReleasedAt = releasedAt;
+            changed.Add(value);
             updated++;
         }
 
+        // Also creates the series on its first save, even with no rows.
+        await macro.UpsertObservationsAsync(
+            new NewMacroSeries(FredSeries.Provider, series.Code, series.Title, series.Units, series.Frequency), changed, ct);
+
         // ApplyAuditFields stamps CreatedAt/UpdatedAt from the injected TimeProvider.
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveChangesAsync(ct);
         return (inserted, updated);
     }
 
@@ -105,16 +84,9 @@ internal sealed class FredImporter(AurumDbContext db, IAppLogService<FredImporte
     public async Task<int> SaveReleaseTimesAsync(
         string code, IReadOnlyList<DateTimeOffset> times, CancellationToken ct)
     {
-        var stored = await db.MacroReleases.AsNoTracking()
-            .Where(r => r.ReleaseCode == code && times.Contains(r.ScheduledAt))
-            .Select(r => r.ScheduledAt)
-            .ToListAsync(ct);
-
-        var added = times.Except(stored).ToList();
-        db.MacroReleases.AddRange(added.Select(t => new MacroRelease { ReleaseCode = code, ScheduledAt = t }));
-
-        await db.SaveChangesAsync(ct);
-        return added.Count;
+        var added = await macro.AddMissingReleaseTimesAsync(code, times, ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return added;
     }
 
     /// <summary>The series' release time on <paramref name="releasedOn"/>, in UTC. Null for market series.</summary>

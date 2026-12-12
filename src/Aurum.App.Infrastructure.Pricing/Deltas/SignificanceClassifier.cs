@@ -1,5 +1,5 @@
 using System.Globalization;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.SharedKernel.Constants;
 
 namespace Aurum.App.Infrastructure.Pricing.Deltas;
@@ -13,9 +13,9 @@ namespace Aurum.App.Infrastructure.Pricing.Deltas;
 /// </remarks>
 public static class SignificanceClassifier
 {
-    public static IReadOnlyList<PriceEvent> Classify(DeltaSnapshot snapshot, SignificanceOptions options)
+    public static IReadOnlyList<NewPriceEvent> Classify(DeltaSnapshot snapshot, SignificanceOptions options)
     {
-        var events = new List<PriceEvent>();
+        var events = new List<NewPriceEvent>();
 
         foreach (var (window, delta) in snapshot.Windows)
         {
@@ -34,27 +34,25 @@ public static class SignificanceClassifier
                 continue;
             }
 
-            events.Add(new PriceEvent
-            {
-                Symbol = snapshot.Symbol,
-                DetectedAt = snapshot.AsOf,
-                WindowCode = window.Code,
-                WindowStartedAt = delta.Start.ObservedAt,
-                WindowEndedAt = delta.End.ObservedAt,
-                Direction = delta.DeltaPercent >= 0 ? PriceEventDirection.Up : PriceEventDirection.Down,
-                StartMid = delta.Start.Mid,
-                EndMid = delta.End.Mid,
-                DeltaAbsolute = delta.DeltaAbsolute,
-                DeltaPercent = delta.DeltaPercent,
-                VelocityPercentPerMinute = delta.VelocityPercentPerMinute,
-                Volatility = (decimal?)delta.Volatility,
-                SampleCount = delta.SampleCount,
-                SourceCode = delta.EndSourceCode,
-                BaselineSourceCode = delta.StartSourceCode,
-                IsCrossSource = delta.CrossSource,
-                ThresholdProfile = options.ThresholdProfile,
-                TriggeredRule = Rule(required, threshold.MinPercent, options.CrossSourceMagnitudeMultiplier, delta.CrossSource),
-            });
+            events.Add(new NewPriceEvent(
+                Symbol: snapshot.Symbol,
+                DetectedAt: snapshot.AsOf,
+                WindowCode: window.Code,
+                WindowStartedAt: delta.Start.ObservedAt,
+                WindowEndedAt: delta.End.ObservedAt,
+                Direction: delta.DeltaPercent >= 0 ? PriceEventDirection.Up : PriceEventDirection.Down,
+                StartMid: delta.Start.Mid,
+                EndMid: delta.End.Mid,
+                DeltaAbsolute: delta.DeltaAbsolute,
+                DeltaPercent: delta.DeltaPercent,
+                VelocityPercentPerMinute: delta.VelocityPercentPerMinute,
+                Volatility: (decimal?)delta.Volatility,
+                SampleCount: delta.SampleCount,
+                SourceCode: delta.EndSourceCode,
+                BaselineSourceCode: delta.StartSourceCode,
+                IsCrossSource: delta.CrossSource,
+                ThresholdProfile: options.ThresholdProfile,
+                TriggeredRule: Rule(required, threshold.MinPercent, options.CrossSourceMagnitudeMultiplier, delta.CrossSource)));
         }
 
         return events;
