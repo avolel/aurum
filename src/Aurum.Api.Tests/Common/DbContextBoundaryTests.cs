@@ -18,6 +18,8 @@ public class DbContextBoundaryTests
         "src/Aurum.Api.Tests/Infrastructure/PostgresFixture.cs",
         "src/Aurum.Api.Tests/Modules/Users/UserRepositoryTests.cs",
         "src/Aurum.Api.Tests/Modules/PastMoves/MoveEmbeddingRepositoryTests.cs",
+        "src/Aurum.Api.Tests/Modules/Pricing/PriceEventRepositoryTests.cs",
+        "src/Aurum.Api.Tests/Modules/Pricing/QuotaWindowRepositoryTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/SchemaTests.cs",
         "src/Aurum.Api.Tests/Common/DbContextBoundaryTests.cs",   // this file: the pattern names the class
     ];
@@ -29,8 +31,6 @@ public class DbContextBoundaryTests
     private static readonly HashSet<string> KnownViolations =
     [
         "src/Aurum.Api/Program.cs",
-        "src/Aurum.Api.Tests/Handlers/GetMacroSnapshotQueryHandlerTests.cs",
-        "src/Aurum.Api.Tests/Handlers/GetPriceEventsQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Handlers/GetPriceSourcesQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Modules/AppLogs/AppLogDrainServiceTests.cs",
         "src/Aurum.Api.Tests/Modules/Auth/AuthEndpointsTests.cs",
@@ -38,23 +38,10 @@ public class DbContextBoundaryTests
         "src/Aurum.Api.Tests/Modules/Macro/FredImporterTests.cs",
         "src/Aurum.Api.Tests/Modules/News/NewsImporterTests.cs",
         "src/Aurum.Api.Tests/Modules/PastMoves/PastMoveSeederTests.cs",
-        "src/Aurum.Api.Tests/Modules/Pricing/DeltaEngineWarmupTests.cs",
-        "src/Aurum.Api.Tests/Modules/Pricing/LatestQuoteCacheWarmupTests.cs",
-        "src/Aurum.Api.Tests/Modules/Pricing/PriceEventSqlTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/PriceMoveGroupingDatabaseTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/PricePollingServiceTests.cs",
-        "src/Aurum.Api.Tests/Modules/Pricing/QuotaGovernorTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/QuotaHandlerTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/ResilienceWiringTests.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Cache/LatestQuoteCache.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Deltas/DeltaEngine.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Deltas/PriceEventSql.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Deltas/PriceMoveGrouping.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Jobs/MacroPollingService.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Jobs/PricePollingService.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Macro/FredImporter.cs",
-        "src/Aurum.App.Infrastructure.Pricing/News/NewsImporter.cs",
-        "src/Aurum.App.Infrastructure.Pricing/Quota/PostgresQuotaGovernor.cs",
         "src/Aurum.App.Logging/AppLogDrainService.cs",
     ];
 

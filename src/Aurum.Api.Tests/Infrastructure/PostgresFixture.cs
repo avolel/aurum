@@ -1,9 +1,12 @@
 using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Explanations;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.News;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Data.Repositories.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using DotNet.Testcontainers.Builders;
 using Microsoft.EntityFrameworkCore;
@@ -76,9 +79,19 @@ public class PostgresFixture : IAsyncLifetime
     /// A scope holding one context, <see cref="UnitOfWork"/> and every repository, as a piece of
     /// work in the app gets them. Arguments as for <see cref="CreateDbContext"/>.
     /// </summary>
-    public AsyncServiceScope CreateScope(TimeProvider? clock = null, IInterceptor? interceptor = null)
+    public AsyncServiceScope CreateScope(TimeProvider? clock = null, IInterceptor? interceptor = null) =>
+        CreateScopeFactory(clock, interceptor).CreateAsyncScope();
+
+    /// <summary>
+    /// What <see cref="CreateScope"/> opens its scope from, for a singleton under test that opens
+    /// its own scopes (the warm-ups, the poller). <paramref name="register"/> adds what the test
+    /// needs besides the database, such as a fake feed.
+    /// </summary>
+    public IServiceScopeFactory CreateScopeFactory(
+        TimeProvider? clock = null, IInterceptor? interceptor = null, Action<IServiceCollection>? register = null)
     {
         var services = new ServiceCollection();
+        register?.Invoke(services);
         services.AddSingleton(clock ?? TimeProvider.System);
         services.AddScoped(_ => CreateDbContext(clock, interceptor));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -88,9 +101,13 @@ public class PostgresFixture : IAsyncLifetime
         services.AddScoped<IPriceSourceRepository, PriceSourceRepository>();
         services.AddScoped<IMoveEmbeddingRepository, MoveEmbeddingRepository>();
         services.AddScoped<IMacroRepository, MacroRepository>();
+        services.AddScoped<IPriceMoveRepository, PriceMoveRepository>();
+        services.AddScoped<IExplanationRepository, ExplanationRepository>();
+        services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
+        services.AddScoped<INewsArticleRepository, NewsArticleRepository>();
 
         // The root provider holds nothing to dispose: everything is scoped and goes with the scope.
-        return services.BuildServiceProvider(validateScopes: true).CreateAsyncScope();
+        return services.BuildServiceProvider(validateScopes: true).GetRequiredService<IServiceScopeFactory>();
     }
 
     /// <summary>Stores ticks with <c>ReceivedAt</c> equal to <c>ObservedAt</c>. Source codes must be seeded ones.</summary>

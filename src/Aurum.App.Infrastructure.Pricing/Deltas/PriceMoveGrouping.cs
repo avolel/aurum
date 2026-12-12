@@ -1,8 +1,7 @@
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Explanations;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Data.Repositories;
-using Microsoft.EntityFrameworkCore;
+using Aurum.App.Infrastructure.Data.Repositories.Explanations;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 
 namespace Aurum.App.Infrastructure.Pricing.Deltas;
 
@@ -22,7 +21,7 @@ internal static class PriceMoveGrouping
     /// Pure: no clock, no database. WindowStartedAt is ignored on purpose: a 1d window overlaps
     /// almost any move from today.
     /// </remarks>
-    public static bool Joins(PriceMove priceMove, PriceEvent priceEvent, SignificanceOptions options) =>
+    public static bool Joins(PriceMoveDto priceMove, NewPriceEvent priceEvent, SignificanceOptions options) =>
         priceMove.Symbol == priceEvent.Symbol
         && priceMove.Direction == priceEvent.Direction
         && priceEvent.WindowEndedAt - priceMove.LastEventAt <= options.MoveJoinGap
@@ -33,64 +32,48 @@ internal static class PriceMoveGrouping
     /// queues its explanation. Sets the event row's MoveId. Returns the move's Id.
     /// </summary>
     /// <remarks>
-    /// Its three writes run in one transaction, so a failure never leaves a move without its
-    /// explanation. If the caller already has one open, this joins it instead.
-    /// <paramref name="now"/> is only the event row's UpdatedAt: that update bypasses ApplyAuditFields.
+    /// Its writes run in one transaction, so a failure never leaves a move without its explanation.
+    /// If the caller already has one open, this joins it instead. The repositories and
+    /// <paramref name="unitOfWork"/> must come from one scope, so they share one context and so one
+    /// transaction. <paramref name="now"/> is the <c>UpdatedAt</c> of the rows updated directly.
     /// </remarks>
     public static Task<long> AttachAsync(
-        AurumDbContext db,
+        IPriceMoveRepository moves,
+        IExplanationRepository explanations,
+        IPriceEventRepository events,
+        IUnitOfWork unitOfWork,
         long eventId,
-        PriceEvent e,
+        NewPriceEvent e,
         SignificanceOptions options,
         DateTimeOffset now,
         CancellationToken ct) =>
-        // Built here, not injected: it must wrap this same context, and this class is static.
-        new UnitOfWork(db).ExecuteInTransactionAsync(async token =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            // Tracked, not AsNoTracking: the join below updates it.
-            var priceMove = await db.PriceMoves
-                .Where(m => m.Symbol == e.Symbol && m.Direction == e.Direction)
-                .OrderByDescending(m => m.FirstEventAt)
-                .FirstOrDefaultAsync(token);
+            var priceMove = await moves.GetNewestAsync(e.Symbol, e.Direction, token);
+            long moveId;
 
             if (priceMove is null || !Joins(priceMove, e, options))
             {
-                priceMove = new PriceMove
-                {
-                    Symbol = e.Symbol,
-                    Direction = e.Direction,
-                    StartedAt = e.WindowStartedAt,
-                    FirstEventAt = e.WindowEndedAt,
-                    LastEventAt = e.WindowEndedAt,
-                };
-                db.PriceMoves.Add(priceMove);
-
-                // Explanation has no navigation to PriceMove, so the move needs its Id first.
-                await db.SaveChangesAsync(token);
-                db.Explanations.Add(new Explanation { MoveId = priceMove.Id });
+                moveId = await moves.AddAsync(
+                    new NewPriceMove(e.Symbol, e.Direction, e.WindowStartedAt, e.WindowEndedAt, e.WindowEndedAt), token);
+                explanations.AddWaiting(moveId);
+                await unitOfWork.SaveChangesAsync(token);
             }
             else
             {
-                // Never backwards: a replayed event can end before the move's last one.
-                if (e.WindowEndedAt > priceMove.LastEventAt)
-                {
-                    priceMove.LastEventAt = e.WindowEndedAt;
-                }
+                moveId = priceMove.Id;
 
-                if (e.WindowStartedAt < priceMove.StartedAt)
+                // Never backwards: a replayed event can end before the move's last one.
+                var lastEventAt = e.WindowEndedAt > priceMove.LastEventAt ? e.WindowEndedAt : priceMove.LastEventAt;
+                var startedAt = e.WindowStartedAt < priceMove.StartedAt ? e.WindowStartedAt : priceMove.StartedAt;
+
+                if (lastEventAt != priceMove.LastEventAt || startedAt != priceMove.StartedAt)
                 {
-                    priceMove.StartedAt = e.WindowStartedAt;
+                    await moves.ExtendMoveAsync(moveId, startedAt, lastEventAt, now, token);
                 }
             }
 
-            await db.SaveChangesAsync(token);
-
-            await db.PriceEvents
-                .Where(x => x.Id == eventId)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(x => x.MoveId, priceMove.Id)
-                    .SetProperty(x => x.UpdatedAt, now), token);
-
-            return priceMove.Id;
+            await events.SetMoveIdAsync(eventId, moveId, now, token);
+            return moveId;
         }, ct);
 }

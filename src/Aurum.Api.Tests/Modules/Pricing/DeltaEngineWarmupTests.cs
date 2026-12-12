@@ -32,11 +32,7 @@ public class DeltaEngineWarmupTests(PostgresFixture fixture) : IAsyncLifetime
     {
         var clock = new FakeTimeProvider(Now);
 
-        var services = new ServiceCollection();
-        services.AddScoped(_ => fixture.CreateDbContext(clock));
-
-        var scopes = new CountingScopeFactory(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        var scopes = new CountingScopeFactory(fixture.CreateScopeFactory(clock));
 
         var engine = new DeltaEngine(
             scopes, Options.Create(new DeltaEngineOptions()), clock, new ListAppLog<DeltaEngine>());

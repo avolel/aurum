@@ -1,5 +1,5 @@
 using Aurum.App.SharedKernel.Constants;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
 
 namespace Aurum.App.Infrastructure.Pricing.Sources;
 
@@ -77,14 +77,5 @@ public sealed record PriceQuote(
         return new PriceQuote(symbol, observedAt.ToUniversalTime(), receivedAt.ToUniversalTime(), bid, ask, mid, sourceCode);
     }
 
-    public PriceTick ToTick() => new()
-    {
-        Symbol = Symbol,
-        ObservedAt = ObservedAt,
-        ReceivedAt = ReceivedAt,
-        Bid = Bid,
-        Ask = Ask,
-        Mid = Mid,
-        SourceCode = SourceCode,
-    };
+    public NewPriceTick ToTick() => new(Symbol, ObservedAt, ReceivedAt, Mid, Bid, Ask, SourceCode);
 }

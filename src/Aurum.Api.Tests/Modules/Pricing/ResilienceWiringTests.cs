@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.App.Logging;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Quota;
@@ -79,6 +80,7 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
 
         // A real governor: the lease count must be the one a provider would have billed.
         services.AddScoped(_ => fixture.CreateDbContext(_clock));
+        services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
         services.AddScoped<IQuotaGovernor, PostgresQuotaGovernor>();
 
         Program.AddPriceSource<WiringProbeSource>(services, SourceCode, (_, _) => { });

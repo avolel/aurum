@@ -2,6 +2,7 @@ using System.Net;
 using Aurum.App.Infrastructure.Pricing.Quota;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.Api.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -77,8 +78,9 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
         var services = new ServiceCollection();
         services.AddDbContext<AurumDbContext>(o => o.UseNpgsql(fixture.ConnectionString));
         services.AddSingleton<TimeProvider>(_clock);
+        services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
         services.AddScoped<IQuotaGovernor>(sp => new PostgresQuotaGovernor(
-            sp.GetRequiredService<AurumDbContext>(), _clock, new ListAppLog<PostgresQuotaGovernor>(),
+            sp.GetRequiredService<IQuotaWindowRepository>(), _clock, new ListAppLog<PostgresQuotaGovernor>(),
             TestPriceSources.For(SourceCode)));
 
         var provider = services.BuildServiceProvider();

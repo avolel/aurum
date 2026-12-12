@@ -1,5 +1,5 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.Api.Tests.Modules.Pricing;
@@ -34,12 +34,12 @@ public class SchemaTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task PriceTicks_retention_policy_matches_PriceTick_Retention()
+    public async Task PriceTicks_retention_policy_matches_PriceTickConstants_Retention()
     {
         await using var db = fixture.CreateDbContext();
 
         // SingleAsync also fails on zero or two policies. The history endpoint refuses `from`
-        // older than PriceTick.Retention, so the two drifting apart would serve silent gaps.
+        // older than PriceTickConstants.Retention, so the two drifting apart would serve silent gaps.
         var dropAfterSeconds = await db.Database
             .SqlQuery<long>($"""
                 SELECT extract(epoch FROM (config->>'drop_after')::interval)::bigint AS "Value"
@@ -49,7 +49,7 @@ public class SchemaTests(PostgresFixture fixture)
                 """)
             .SingleAsync();
 
-        Assert.Equal((long)PriceTick.Retention.TotalSeconds, dropAfterSeconds);
+        Assert.Equal((long)PriceTickConstants.Retention.TotalSeconds, dropAfterSeconds);
     }
 
     [Fact]

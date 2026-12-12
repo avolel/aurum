@@ -20,6 +20,15 @@ public interface IPriceTickRepository
     Task<List<(long Id, PriceTickDto Tick)>> GetPageAsync(
         string symbol, DateTimeOffset from, DateTimeOffset to, Cursor? after, int take,
         CancellationToken ct = default);
+
+    /// <summary>The newest tick for <paramref name="symbol"/>, or null when none is stored.</summary>
+    Task<PriceTickDto?> GetLatestAsync(string symbol, CancellationToken ct = default);
+
+    /// <summary>
+    /// The newest <paramref name="take"/> ticks for <paramref name="symbol"/> observed at or after
+    /// <paramref name="since"/>, returned oldest first.
+    /// </summary>
+    Task<List<PriceTickDto>> GetRecentAsync(string symbol, DateTimeOffset since, int take, CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -57,5 +66,28 @@ public sealed class PriceTickRepository(AurumDbContext db) : IPriceTickRepositor
             .ToListAsync(ct);
 
         return rows.Select(r => (r.Id, r.Tick)).ToList();
+    }
+
+    // Served by the (Symbol, ObservedAt DESC) index; one row.
+    public Task<PriceTickDto?> GetLatestAsync(string symbol, CancellationToken ct = default) =>
+        db.PriceTicks.AsNoTracking()
+            .Where(t => t.Symbol == symbol)
+            .OrderByDescending(t => t.ObservedAt)
+            .Select(t => new PriceTickDto(t.ObservedAt, t.ReceivedAt, t.Mid, t.Bid, t.Ask, t.SourceCode))
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<List<PriceTickDto>> GetRecentAsync(
+        string symbol, DateTimeOffset since, int take, CancellationToken ct = default)
+    {
+        // Newest first so the LIMIT keeps the newest rows; flipped into time order below.
+        var rows = await db.PriceTicks.AsNoTracking()
+            .Where(t => t.Symbol == symbol && t.ObservedAt >= since)
+            .OrderByDescending(t => t.ObservedAt)
+            .Take(take)
+            .Select(t => new PriceTickDto(t.ObservedAt, t.ReceivedAt, t.Mid, t.Bid, t.Ask, t.SourceCode))
+            .ToListAsync(ct);
+
+        rows.Reverse();
+        return rows;
     }
 }

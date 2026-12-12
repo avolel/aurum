@@ -10,7 +10,7 @@ public class GetPriceHistoryQueryValidatorTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
 
-    // Typed in, not computed from PriceTick.Retention, so a changed constant shows up here too.
+    // Typed in, not computed from PriceTickConstants.Retention, so a changed constant shows up here too.
     private static readonly DateTimeOffset Cutoff = new(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
 
     private readonly GetPriceHistoryQueryValidator _validator = new(new FakeTimeProvider(Now));

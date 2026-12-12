@@ -2,10 +2,9 @@ using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.Macro.Handlers.Queries;
 using Aurum.App.Application.Macro.Queries;
 using Aurum.App.DTOs.Macro;
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Pricing.Macro;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
@@ -26,30 +25,17 @@ public class GetMacroSnapshotQueryHandlerTests(PostgresFixture fixture) : IAsync
     private static readonly DateOnly Sept = new(2026, 9, 1);
     private static readonly DateOnly Oct = new(2026, 10, 1);
 
-    // Deleting the series cascades to its observations.
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.MacroSeries.ExecuteDeleteAsync();
-    }
+    public Task InitializeAsync() => fixture.ClearAsync("macro_observations", "macro_series");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
     private async Task SeedAsync(FredSeries series, params (DateOnly ObservedOn, decimal? Value, DateTimeOffset? ReleasedAt)[] rows)
     {
-        await using var db = fixture.CreateDbContext();
-        db.MacroSeries.Add(new MacroSeries
-        {
-            Provider = FredSeries.Provider,
-            Code = series.Code,
-            Title = series.Title,
-            Units = series.Units,
-            Frequency = series.Frequency,
-            Observations = rows
-                .Select(r => new MacroObservation { ObservedOn = r.ObservedOn, Value = r.Value, ReleasedAt = r.ReleasedAt })
-                .ToList(),
-        });
-        await db.SaveChangesAsync();
+        await using var scope = fixture.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IMacroRepository>().UpsertObservationsAsync(
+            new NewMacroSeries(FredSeries.Provider, series.Code, series.Title, series.Units, series.Frequency),
+            rows.Select(r => new MacroObservationValue(r.ObservedOn, r.Value, r.ReleasedAt)).ToList());
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
     }
 
     private async Task<IReadOnlyList<MacroFigureDto>> HandleAsync(DateTimeOffset? asOf = null)

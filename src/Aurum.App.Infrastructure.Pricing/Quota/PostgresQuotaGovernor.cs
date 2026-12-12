@@ -1,71 +1,35 @@
 using System.Globalization;
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Quota;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.App.Logging;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
-using Npgsql;
 
 namespace Aurum.App.Infrastructure.Pricing.Quota;
 
 /// <summary>
-/// Durable request budget backed by Postgres: one <see cref="ApiQuotaWindow"/> row per
-/// (source, accounting period), and the row itself is the bucket.
+/// Durable request budget backed by Postgres: one <c>api_quota_windows</c> row per (source,
+/// accounting period), and the row itself is the bucket. The SQL is in
+/// <see cref="IQuotaWindowRepository"/>; this class works out the period and logs (D-7, D-9).
 /// </summary>
 /// <remarks>
-/// <para>Do not rewrite acquire in EF. Load, decide, save leaves a gap between check and increment.
-/// <see cref="AcquireSql"/> does both in one <c>INSERT … ON CONFLICT DO UPDATE … WHERE … RETURNING</c>:
-/// Postgres re-reads the row under a lock, which is the whole concurrency guarantee (D-7). The unique
-/// index on (SourceCode, PeriodKey) is what makes <c>ON CONFLICT</c> fire.</para>
-/// <para>A returned row is a grant; no row is a denial (spent, or provider rejected). A new period
-/// is just a new key, so rollover needs no job. Timestamps come from the injected clock, never
-/// <c>now()</c>.</para>
+/// A granted acquire is a returned count; a denial is none (spent, or provider rejected). Timestamps
+/// come from the injected clock, never <c>now()</c>.
 /// </remarks>
 public class PostgresQuotaGovernor(
-    AurumDbContext db,
+    IQuotaWindowRepository windows,
     TimeProvider clock,
     IAppLogService<PostgresQuotaGovernor> logger,
     IOptions<PriceSourcesOptions> sources) : IQuotaGovernor
 {
-    private const string AcquireSql = """
-    INSERT INTO api_quota_windows
-        ("SourceCode", "PeriodKey", "PeriodStartsAt", "PeriodEndsAt",
-         "RequestLimit", "RequestsUsed", "CreatedAt", "UpdatedAt")
-    VALUES (@code, @period, @startsAt, @endsAt, @limit, 1, @now, @now)
-    ON CONFLICT ("SourceCode", "PeriodKey") DO UPDATE
-       SET "RequestsUsed" = api_quota_windows."RequestsUsed" + 1,
-           "UpdatedAt"    = @now
-     WHERE api_quota_windows."RequestsUsed" < api_quota_windows."RequestLimit"
-       AND api_quota_windows."ProviderRejectedAt" IS NULL
-    RETURNING "RequestLimit" - "RequestsUsed";
-    """;
-    // An upsert, because the period may have no row yet (D-7). RequestsUsed stays the honest
-    // count; the clamp is ProviderRejectedAt. COALESCE keeps the first rejection's time.
-    private const string ClampSql = """
-    INSERT INTO api_quota_windows
-        ("SourceCode", "PeriodKey", "PeriodStartsAt", "PeriodEndsAt",
-         "RequestLimit", "RequestsUsed", "ProviderRejectedAt", "CreatedAt", "UpdatedAt")
-    VALUES (@code, @period, @startsAt, @endsAt, @limit, 0, @now, @now, @now)
-    ON CONFLICT ("SourceCode", "PeriodKey") DO UPDATE
-       SET "ProviderRejectedAt" = COALESCE(api_quota_windows."ProviderRejectedAt", @now),
-           "UpdatedAt"          = @now;
-    """;
-
     public async Task<QuotaLease> AcquireAsync(string sourceCode, CancellationToken ct)
     {
-        DateTimeOffset now = clock.GetUtcNow();
-        var (periodKey, periodStartsAt, periodEndsAt, requestLimit) = GetCurrentPeriod(sourceCode, now);
+        var now = clock.GetUtcNow();
+        var period = GetCurrentPeriod(sourceCode, now);
 
-        var remaining = await TryConsumeAsync(sourceCode,
-            periodKey,
-            periodStartsAt,
-            periodEndsAt,
-            now,
-            requestLimit, ct);
+        var remaining = await windows.TryAcquireAsync(period, now, ct);
 
         if (remaining is not null)
-            return new QuotaLease(Granted: true, Remaining: remaining.Value, ResetsAt: periodEndsAt);
+            return new QuotaLease(Granted: true, Remaining: remaining.Value, ResetsAt: period.EndsAt);
 
         // Read back only to log the cause. Outside the atomic statement, so it can be stale:
         // nothing may branch on it (D-7).
@@ -74,7 +38,7 @@ public class PostgresQuotaGovernor(
         {
             await logger.LogAsync(LogType.SystemLog,
                 "ProviderRejected",
-                $"{sourceCode} denied: provider rejected us earlier in period {periodKey}; budget clamped until {periodEndsAt:O}.",
+                $"{sourceCode} denied: provider rejected us earlier in period {period.PeriodKey}; budget clamped until {period.EndsAt:O}.",
                 level: LogLevel.Information,
                 ct: ct
             );
@@ -83,45 +47,32 @@ public class PostgresQuotaGovernor(
         {
             await logger.LogAsync(LogType.SystemLog,
                 "BudgetExhausted",
-                $"{sourceCode} denied: no budget left in period {periodKey} ({status.Used}/{status.Limit}); resets at {periodEndsAt:O}.",
+                $"{sourceCode} denied: no budget left in period {period.PeriodKey} ({status.Used}/{status.Limit}); resets at {period.EndsAt:O}.",
                 level: LogLevel.Information,
                 ct: ct
             );
         }
-        return new QuotaLease(Granted: false, Remaining: 0, ResetsAt: periodEndsAt);
+        return new QuotaLease(Granted: false, Remaining: 0, ResetsAt: period.EndsAt);
     }
 
-    public async Task ReportProviderRejectionAsync(string sourceCode, CancellationToken ct)
+    public Task ReportProviderRejectionAsync(string sourceCode, CancellationToken ct)
     {
-        DateTimeOffset now = clock.GetUtcNow();
-        var (periodKey, periodStartsAt, periodEndsAt, requestLimit) = GetCurrentPeriod(sourceCode, now);
-
-        // No result to read back, so ExecuteSqlRawAsync is enough here.
-        await db.Database.ExecuteSqlRawAsync(ClampSql, [
-            new NpgsqlParameter("code",     sourceCode),
-            new NpgsqlParameter("period",   periodKey),
-            new NpgsqlParameter("startsAt", periodStartsAt),
-            new NpgsqlParameter("endsAt",   periodEndsAt),
-            new NpgsqlParameter("limit",    requestLimit),
-            new NpgsqlParameter("now",      now),
-        ], ct);
+        var now = clock.GetUtcNow();
+        return windows.ClampAsync(GetCurrentPeriod(sourceCode, now), now, ct);
     }
 
     public async Task<QuotaStatus> GetStatusAsync(string sourceCode, CancellationToken ct)
     {
-        DateTimeOffset now = clock.GetUtcNow();
-        var (periodKey, periodStartsAt, periodEndsAt, requestLimit) = GetCurrentPeriod(sourceCode, now);
+        var period = GetCurrentPeriod(sourceCode, clock.GetUtcNow());
 
-        var row = await db.ApiQuotaWindows
-            .AsNoTracking()
-            .SingleOrDefaultAsync(w => w.SourceCode == sourceCode && w.PeriodKey == periodKey, ct);
+        var row = await windows.GetAsync(sourceCode, period.PeriodKey, ct);
 
         if (row is null)
         {
             return new QuotaStatus(
                 Used: 0,
-                Limit: requestLimit,
-                ResetsAt: periodEndsAt,
+                Limit: period.RequestLimit,
+                ResetsAt: period.EndsAt,
                 ProviderRejected: false);
         }
 
@@ -129,53 +80,18 @@ public class PostgresQuotaGovernor(
             Used: row.RequestsUsed,
             Limit: row.RequestLimit,
             ResetsAt: row.PeriodEndsAt,
-            ProviderRejected: row.ProviderRejectedAt is not null);
+            ProviderRejected: row.ProviderRejected);
     }
 
     /// <summary>
     /// Resolves the accounting period and budget from the source's own configuration (D-9).
     /// </summary>
-    private (string PeriodKey, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int RequestLimit) GetCurrentPeriod(
-        string sourceCode,
-        DateTimeOffset now)
+    private QuotaPeriod GetCurrentPeriod(string sourceCode, DateTimeOffset now)
     {
         var options = sources.Value.RequireByCode(sourceCode);
 
         var (periodKey, startsAt, endsAt) = ResolvePeriod(options.QuotaPeriod, now, options.PeriodAnchor);
-        return (periodKey, startsAt, endsAt, options.MonthlyRequestLimit);
-    }
-
-    private async Task<int?> TryConsumeAsync(
-    string sourceCode, string periodKey,
-    DateTimeOffset startsAt, DateTimeOffset endsAt, DateTimeOffset now, int requestLimit,
-    CancellationToken ct)
-    {
-        var connection = db.Database.GetDbConnection();
-
-        await using var command = connection.CreateCommand();
-        command.CommandText = AcquireSql;
-
-        // Join EF's open transaction, or this runs outside it on the same connection.
-        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
-
-        command.Parameters.Add(new NpgsqlParameter("code", sourceCode));
-        command.Parameters.Add(new NpgsqlParameter("period", periodKey));
-        command.Parameters.Add(new NpgsqlParameter("startsAt", startsAt));
-        command.Parameters.Add(new NpgsqlParameter("endsAt", endsAt));
-        command.Parameters.Add(new NpgsqlParameter("limit", requestLimit));
-        command.Parameters.Add(new NpgsqlParameter("now", now));
-
-        // EF counts explicit opens, so this pairs safely with CloseConnectionAsync.
-        await db.Database.OpenConnectionAsync(ct);
-        try
-        {
-            // Null when no row came back: that is the denial.
-            return await command.ExecuteScalarAsync(ct) as int?;
-        }
-        finally
-        {
-            await db.Database.CloseConnectionAsync();
-        }
+        return new QuotaPeriod(sourceCode, periodKey, startsAt, endsAt, options.MonthlyRequestLimit);
     }
 
     /// <summary>

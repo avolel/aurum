@@ -1,8 +1,7 @@
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.DTOs.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Aurum.App.Logging;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Aurum.App.Infrastructure.Pricing.Jobs;
@@ -90,7 +89,7 @@ internal sealed class MacroPollingService(
     /// The fetches for <paramref name="rows"/> due after <paramref name="after"/>, earliest first. A row
     /// whose code is no longer in <see cref="FredRelease.All"/> is skipped.
     /// </summary>
-    internal static IReadOnlyList<ReleaseFetch> Fetches(IEnumerable<MacroRelease> rows, DateTimeOffset after) =>
+    internal static IReadOnlyList<ReleaseFetch> Fetches(IEnumerable<MacroReleaseRow> rows, DateTimeOffset after) =>
         rows.Select(r => (Row: r, Release: FredRelease.All.FirstOrDefault(x => x.Code == r.ReleaseCode)))
             .Where(x => x.Release is not null)
             .SelectMany(x => BlsSeriesOf(x.Release!).Count > 0
@@ -140,11 +139,10 @@ internal sealed class MacroPollingService(
         try
         {
             using var scope = scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
+            var macro = scope.ServiceProvider.GetRequiredService<IMacroRepository>();
 
             // FredDelay is the longest offset, so earlier rows have nothing left to run.
-            var from = after - FredDelay;
-            var rows = await db.MacroReleases.AsNoTracking().Where(r => r.ScheduledAt > from).ToListAsync(ct);
+            var rows = await macro.GetReleasesAfterAsync(after - FredDelay, ct);
             return Fetches(rows, after);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -187,13 +185,13 @@ internal sealed class MacroPollingService(
         {
             // A scope per attempt, for the same reason as RefreshAsync.
             using var scope = scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
+            var macro = scope.ServiceProvider.GetRequiredService<IMacroRepository>();
             var importer = scope.ServiceProvider.GetRequiredService<FredImporter>();
 
             var stored = new Dictionary<FredSeries, DateOnly?>();
             foreach (var series in waiting)
             {
-                stored[series.Figure] = await NewestStoredAsync(db, series.Figure, ct);
+                stored[series.Figure] = await macro.GetNewestObservedOnAsync(FredSeries.Provider, series.Figure.Code, ct);
             }
 
             var fetched = await scope.ServiceProvider.GetRequiredService<BlsClient>()
@@ -239,10 +237,11 @@ internal sealed class MacroPollingService(
         // A scope per series: a failed save leaves tracked rows in the DbContext, and the next
         // series' SaveChangesAsync would try to write them again.
         using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
+        var macro = scope.ServiceProvider.GetRequiredService<IMacroRepository>();
 
         // HistoryStart is checked at startup, so it is set.
-        var from = FetchFrom(await NewestStoredAsync(db, series, ct), options.Value.HistoryStart!.Value);
+        var newest = await macro.GetNewestObservedOnAsync(FredSeries.Provider, series.Code, ct);
+        var from = FetchFrom(newest, options.Value.HistoryStart!.Value);
 
         var rows = await scope.ServiceProvider.GetRequiredService<FredClient>()
             .GetObservationsAsync(series, from, ct);
@@ -256,11 +255,6 @@ internal sealed class MacroPollingService(
             ct: ct
         );
     }
-
-    private static Task<DateOnly?> NewestStoredAsync(AurumDbContext db, FredSeries series, CancellationToken ct) =>
-        db.MacroObservations.AsNoTracking()
-            .Where(o => o.Series.Provider == FredSeries.Provider && o.Series.Code == series.Code)
-            .MaxAsync(o => (DateOnly?)o.ObservedOn, ct);
 
     private async Task RefreshReleaseDatesAsync(FredRelease release, CancellationToken ct)
     {

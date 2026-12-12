@@ -36,11 +36,8 @@ public class LatestQuoteCacheWarmupTests(PostgresFixture fixture) : IAsyncLifeti
     {
         var clock = new FakeTimeProvider(Now);
 
-        var services = new ServiceCollection();
-        services.AddScoped(_ => fixture.CreateDbContext(clock));
-
         return new LatestQuoteCache(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            fixture.CreateScopeFactory(clock),
             TestPriceSources.ForChain(
                 (primary, 1, true),
                 (primary == GoldApi ? ApiNinjas : GoldApi, 2, true)),

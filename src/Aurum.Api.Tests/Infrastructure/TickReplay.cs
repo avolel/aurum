@@ -1,5 +1,5 @@
 using System.Globalization;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
@@ -8,7 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace Aurum.Api.Tests.Infrastructure;
 
 /// <summary>One replayed price, the snapshot read straight after it, and what the classifier made of it.</summary>
-internal sealed record ReplayStep(PriceQuote Quote, DeltaSnapshot Snapshot, IReadOnlyList<PriceEvent> Events);
+internal sealed record ReplayStep(PriceQuote Quote, DeltaSnapshot Snapshot, IReadOnlyList<NewPriceEvent> Events);
 
 /// <summary>
 /// Turns a hand-written CSV of price stretches into one gold price per minute, and feeds them

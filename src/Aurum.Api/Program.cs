@@ -10,9 +10,12 @@ using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Explanations;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.News;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Data.Repositories.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
@@ -65,6 +68,10 @@ builder.Services.AddScoped<IMacroRepository, MacroRepository>();
 builder.Services.AddScoped<IPriceTickRepository, PriceTickRepository>();
 builder.Services.AddScoped<IPriceEventRepository, PriceEventRepository>();
 builder.Services.AddScoped<IPriceSourceRepository, PriceSourceRepository>();
+builder.Services.AddScoped<IPriceMoveRepository, PriceMoveRepository>();
+builder.Services.AddScoped<IExplanationRepository, ExplanationRepository>();
+builder.Services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
+builder.Services.AddScoped<INewsArticleRepository, NewsArticleRepository>();
 
 // ── Redis ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -250,7 +257,7 @@ builder.Services.AddHttpClient<BlsClient>((sp, http) =>
         http.BaseAddress = sp.GetRequiredService<IOptions<BlsOptions>>().Value.BaseUrl)
     .AddStandardResilienceHandler();
 
-// Scoped: it holds the request's AurumDbContext.
+// Scoped: it holds the scope's repositories.
 builder.Services.AddScoped<FredImporter>();
 
 // The only macro writer (D-23).
@@ -269,7 +276,7 @@ builder.Services.AddOptions<NewsPollingOptions>()
 // the request, so no BaseAddress.
 builder.Services.AddHttpClient<RssClient>().AddStandardResilienceHandler();
 
-// Scoped: it holds the request's AurumDbContext.
+// Scoped: it holds the scope's repositories.
 builder.Services.AddScoped<NewsImporter>();
 
 // The only news writer, so NewsImporter's load-then-insert is safe.

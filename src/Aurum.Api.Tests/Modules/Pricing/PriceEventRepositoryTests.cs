@@ -1,61 +1,40 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Deltas;
-using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.Api.Tests.Modules.Pricing;
 
 /// <summary>
-/// The waiting period and the unique rule on <c>price_events</c>, both enforced by the insert (D-18).
+/// <c>InsertUnlessRecentAsync</c>: the waiting period and the unique rule on <c>price_events</c>, both
+/// enforced by the insert (D-18).
 /// </summary>
 /// <remarks>
 /// Each insert uses a fresh <c>DbContext</c>, as a restarted process would. Nothing is held in memory
 /// between them, which is the point.
 /// </remarks>
 [Collection(PostgresCollection.Name)]
-public class PriceEventSqlTests(PostgresFixture fixture) : IAsyncLifetime
+public class PriceEventRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 {
     private static CancellationToken Ct => CancellationToken.None;
 
     private static readonly DateTimeOffset TenAm = PostgresFixture.RecentMinute;
     private static readonly TimeSpan OneDay = TimeSpan.FromDays(1);
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.PriceEvents.ExecuteDeleteAsync(Ct);
-    }
+    // Children first: price_events points at price_moves.
+    public Task InitializeAsync() => fixture.ClearAsync("explanations", "price_events", "price_moves");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private static PriceEvent Event(DateTimeOffset windowEndedAt, decimal? volatility = 0.1m) => new()
-    {
-        Symbol = SupportedSymbol.Gold,
-        DetectedAt = windowEndedAt,
-        WindowCode = DeltaWindow.OneDay.Code,
-        WindowStartedAt = windowEndedAt - OneDay,
-        WindowEndedAt = windowEndedAt,
-        Direction = PriceEventDirection.Up,
-        StartMid = 4_000m,
-        EndMid = 4_048m,
-        DeltaAbsolute = 48m,
-        DeltaPercent = 1.2m,
-        VelocityPercentPerMinute = 0.000833m,
-        Volatility = volatility,
-        SampleCount = 96,
-        SourceCode = ApiNinjasSource.SourceCode,
-        BaselineSourceCode = ApiNinjasSource.SourceCode,
-        IsCrossSource = false,
-        ThresholdProfile = "test-v1",
-        TriggeredRule = "magnitude >= 1.00%",
-    };
+    private static NewPriceEvent Event(DateTimeOffset windowEndedAt, decimal? volatility = 0.1m) =>
+        TestEvents.Gold(DeltaWindow.OneDay, windowEndedAt, percent: 1.2m, volatility: volatility);
 
-    private async Task<long?> InsertAsync(PriceEvent priceEvent, TimeSpan cooldown)
+    private async Task<long?> InsertAsync(NewPriceEvent priceEvent, TimeSpan cooldown)
     {
         await using var db = fixture.CreateDbContext();
-        return await PriceEventSql.InsertAsync(db, priceEvent, cooldown, priceEvent.DetectedAt, Ct);
+        return await new PriceEventRepository(db).InsertUnlessRecentAsync(priceEvent, cooldown, priceEvent.DetectedAt, Ct);
     }
 
     private async Task<int> CountAsync()
@@ -109,5 +88,19 @@ public class PriceEventSqlTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(saved.Id, id); // the returned Id is the saved row's
         Assert.Null(saved.Volatility);
         Assert.Equal(TenAm, saved.CreatedAt);
+    }
+
+    [Fact]
+    public async Task SetMoveIdAsync_points_the_event_at_its_move()
+    {
+        var eventId = (await InsertAsync(Event(TenAm), OneDay))!.Value;
+        await using var db = fixture.CreateDbContext();
+        var moveId = await new PriceMoveRepository(db).AddAsync(
+            new NewPriceMove(SupportedSymbol.Gold, PriceEventDirection.Up, TenAm - OneDay, TenAm, TenAm), Ct);
+
+        await new PriceEventRepository(db).SetMoveIdAsync(eventId, moveId, TenAm.AddMinutes(1), Ct);
+
+        var saved = await db.PriceEvents.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal((moveId, TenAm.AddMinutes(1)), (saved.MoveId, saved.UpdatedAt));
     }
 }

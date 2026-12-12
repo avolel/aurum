@@ -72,14 +72,8 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
     {
         var clock = new FakeTimeProvider(Start);
 
-        var services = new ServiceCollection();
-        services.AddSingleton(feed);
-
-        // Transient: the poller opens a scope per poll and a DbContext is not reusable across
-        // them once one has failed.
-        services.AddTransient(_ => fixture.CreateDbContext(clock, interceptor));
-
-        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        // Scoped, as in the app: a poll's repositories and unit of work share its scope's one context.
+        var scopes = fixture.CreateScopeFactory(clock, interceptor, services => services.AddSingleton(feed));
         var sources = TestPriceSources.ForChain((Primary, 1, true), (Secondary, 2, true));
         var polling = Options.Create(new PricePollingOptions { PollInterval = PollInterval });
 

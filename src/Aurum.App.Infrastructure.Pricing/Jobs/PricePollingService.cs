@@ -1,13 +1,13 @@
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Explanations;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Realtime;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
 using Aurum.App.Logging;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Aurum.App.Infrastructure.Pricing.Jobs;
@@ -167,8 +167,11 @@ public class PricePollingService(
     private async Task PollOnceAsync(CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
-        var feed = scope.ServiceProvider.GetRequiredService<IPriceFeed>();
-        var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
+        var services = scope.ServiceProvider;
+        var feed = services.GetRequiredService<IPriceFeed>();
+        var unitOfWork = services.GetRequiredService<IUnitOfWork>();
+        var ticks = services.GetRequiredService<IPriceTickRepository>();
+        var sources = services.GetRequiredService<IPriceSourceRepository>();
 
         PriceFeedResult result;
         try
@@ -178,8 +181,8 @@ public class PricePollingService(
         catch (AllSourcesFailedException ex)
         {
             // Save before rethrowing: price_sources is where an operator sees why the feed is dark.
-            await ProjectAttemptsAsync(db, ex.Attempts, ct);
-            await db.SaveChangesAsync(ct);
+            await RecordAttemptsAsync(sources, ex.Attempts, ct);
+            await unitOfWork.SaveChangesAsync(ct);
             throw;
         }
 
@@ -187,15 +190,22 @@ public class PricePollingService(
         cache.Record(result);
         deltas.Record(result.Quote);
 
-        db.PriceTicks.Add(result.Quote.ToTick());
-        await ProjectAttemptsAsync(db, result.Attempts, ct);
-        await db.SaveChangesAsync(ct);
+        // One save for the tick and the source stamps.
+        ticks.AddRange(result.Quote.ToTick());
+        await RecordAttemptsAsync(sources, result.Attempts, ct);
+        await unitOfWork.SaveChangesAsync(ct);
 
         // After the save, so an app is never told a price the database does not hold (D-19).
         await TryPublishAsync(result.Quote.Symbol, ct);
 
         // After the save: an event must never point at prices the database failed to keep (D-18).
-        await SaveEventsAsync(db, result.Quote.Symbol, ct);
+        await SaveEventsAsync(
+            services.GetRequiredService<IPriceEventRepository>(),
+            services.GetRequiredService<IPriceMoveRepository>(),
+            services.GetRequiredService<IExplanationRepository>(),
+            unitOfWork,
+            result.Quote.Symbol,
+            ct);
 
         if (result.UsedFallback)
         {
@@ -247,7 +257,13 @@ public class PricePollingService(
     /// left without a move would never be explained. A failure throws into the poll's catch; the
     /// next poll measures again. Logged after the commit, so a rolled-back event is never logged.
     /// </remarks>
-    private async Task SaveEventsAsync(AurumDbContext db, string symbol, CancellationToken ct)
+    private async Task SaveEventsAsync(
+        IPriceEventRepository events,
+        IPriceMoveRepository moves,
+        IExplanationRepository explanations,
+        IUnitOfWork unitOfWork,
+        string symbol,
+        CancellationToken ct)
     {
         if (deltas.GetSnapshot(symbol) is not { } snapshot)
         {
@@ -261,12 +277,11 @@ public class PricePollingService(
             return;
         }
 
-        // Built here, not taken from the scope: it must wrap this same context, the one that saves
-        // the events.
-        var saved = await new UnitOfWork(db).ExecuteInTransactionAsync(async token =>
+        // From the poll's scope, like the repositories: one context, so one transaction.
+        var saved = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             // Built inside the delegate: a retry of the transaction starts the list again.
-            var written = new List<PriceEvent>();
+            var written = new List<NewPriceEvent>();
 
             foreach (var priceEvent in classified)
             {
@@ -274,10 +289,11 @@ public class PricePollingService(
                 var cooldown = options.Windows[priceEvent.WindowCode].Cooldown;
                 var now = clock.GetUtcNow();
 
-                if (await PriceEventSql.InsertAsync(db, priceEvent, cooldown, now, token) is { } eventId)
+                if (await events.InsertUnlessRecentAsync(priceEvent, cooldown, now, token) is { } eventId)
                 {
                     // Joins this transaction rather than opening its own.
-                    await PriceMoveGrouping.AttachAsync(db, eventId, priceEvent, options, now, token);
+                    await PriceMoveGrouping.AttachAsync(
+                        moves, explanations, events, unitOfWork, eventId, priceEvent, options, now, token);
                     written.Add(priceEvent);
                 }
             }
@@ -295,47 +311,23 @@ public class PricePollingService(
     }
 
     /// <summary>
-    /// Writes one poll's per-source outcomes onto <c>price_sources</c> for operators.
+    /// Writes one poll's per-source outcomes onto <c>price_sources</c> for operators. Saved by the
+    /// caller.
     /// </summary>
     /// <remarks>
-    /// Success leaves the last failure in place; compare <c>LastFailureAt</c> with
-    /// <c>LastSuccessAt</c> to tell current from past. A skipped source writes nothing, so the fault
-    /// that opened its circuit is kept.
+    /// A skipped source writes nothing, so the fault that opened its circuit is kept.
     /// </remarks>
-    private async Task ProjectAttemptsAsync(
-        AurumDbContext db, IReadOnlyList<SourceAttempt> attempts, CancellationToken ct)
+    private Task RecordAttemptsAsync(
+        IPriceSourceRepository sources, IReadOnlyList<SourceAttempt> attempts, CancellationToken ct)
     {
-        var codes = attempts.Select(a => a.SourceCode).ToList();
+        var recorded = attempts
+            .Where(a => a.Outcome is SourceAttemptOutcome.Success
+                or SourceAttemptOutcome.Faulted
+                or SourceAttemptOutcome.QuotaExhausted)
+            .Select(a => new PriceSourceAttempt(
+                a.SourceCode, a.Outcome == SourceAttemptOutcome.Success, a.FailureReason))
+            .ToList();
 
-        // One query per poll, not one per attempt.
-        var registrations = await db.PriceSources
-            .Where(source => codes.Contains(source.Code))
-            .ToDictionaryAsync(source => source.Code, ct);
-
-        foreach (var attempt in attempts)
-        {
-            if (!registrations.TryGetValue(attempt.SourceCode, out var registration))
-            {
-                // Missing from the seed. Not worth failing the poll over.
-                continue;
-            }
-
-            switch (attempt.Outcome)
-            {
-                case SourceAttemptOutcome.Success:
-                    registration.LastSuccessAt = clock.GetUtcNow();
-                    break;
-
-                case SourceAttemptOutcome.Faulted:
-                case SourceAttemptOutcome.QuotaExhausted:
-                    registration.LastFailureAt = clock.GetUtcNow();
-                    registration.LastFailureReason = attempt.FailureReason;
-                    break;
-
-                case SourceAttemptOutcome.SkippedCircuitOpen:
-                default:
-                    break;
-            }
-        }
+        return sources.RecordAttemptsAsync(recorded, clock.GetUtcNow(), ct);
     }
 }

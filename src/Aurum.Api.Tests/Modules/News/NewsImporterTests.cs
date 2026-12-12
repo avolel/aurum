@@ -1,11 +1,14 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Infrastructure.Data.Entities.News;
 using Aurum.App.Infrastructure.Pricing.News;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.News;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aurum.Api.Tests.Modules.News;
 
-/// <remarks>Each save uses a fresh <c>DbContext</c>, as each poll would.</remarks>
+/// <remarks>Each save uses a fresh scope, as each poll would.</remarks>
 [Collection(PostgresCollection.Name)]
 public class NewsImporterTests(PostgresFixture fixture) : IAsyncLifetime
 {
@@ -29,8 +32,10 @@ public class NewsImporterTests(PostgresFixture fixture) : IAsyncLifetime
 
     private async Task<int> SaveAsync(NewsFeed feed, params RssItem[] items)
     {
-        await using var db = fixture.CreateDbContext();
-        return await new NewsImporter(db).SaveAsync(feed, items, Ct);
+        await using var scope = fixture.CreateScope();
+        var services = scope.ServiceProvider;
+        return await new NewsImporter(services.GetRequiredService<INewsArticleRepository>(), services.GetRequiredService<IUnitOfWork>())
+            .SaveAsync(feed, items, Ct);
     }
 
     private async Task<List<NewsArticle>> StoredAsync()

@@ -1,6 +1,6 @@
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.News;
-using Microsoft.EntityFrameworkCore;
+using Aurum.App.DTOs.News;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.News;
 
 namespace Aurum.App.Infrastructure.Pricing.News;
 
@@ -13,7 +13,7 @@ namespace Aurum.App.Infrastructure.Pricing.News;
 /// and the news timer is the only writer. A second writer could insert the same link between the load
 /// and the save, and the unique index would then fail that whole save.
 /// </remarks>
-internal sealed class NewsImporter(AurumDbContext db)
+internal sealed class NewsImporter(INewsArticleRepository articles, IUnitOfWork unitOfWork)
 {
     /// <returns>Articles inserted, for the caller's log line.</returns>
     public async Task<int> SaveAsync(NewsFeed feed, IReadOnlyList<RssItem> items, CancellationToken ct)
@@ -31,24 +31,12 @@ internal sealed class NewsImporter(AurumDbContext db)
         }
 
         // Across all feeds: a story two feeds share is kept once, under the first feed that saved it.
-        var links = related.Select(i => i.Url).ToList();
-        var existing = (await db.NewsArticles
-                .Where(a => links.Contains(a.Url))
-                .Select(a => a.Url)
-                .ToListAsync(ct))
-            .ToHashSet(StringComparer.Ordinal);
+        var existing = await articles.GetStoredUrlsAsync(related.Select(i => i.Url).ToList(), ct);
 
         var added = related.Where(i => !existing.Contains(i.Url)).ToList();
-        db.NewsArticles.AddRange(added.Select(i => new NewsArticle
-        {
-            Source = feed.Code,
-            Title = i.Title,
-            Url = i.Url,
-            Extract = i.Extract,
-            PublishedAt = i.PublishedAt,
-        }));
+        articles.AddRange(added.Select(i => new NewNewsArticle(feed.Code, i.Title, i.Url, i.Extract, i.PublishedAt)));
 
-        await db.SaveChangesAsync(ct);
+        await unitOfWork.SaveChangesAsync(ct);
         return added.Count;
     }
 }
