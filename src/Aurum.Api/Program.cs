@@ -295,7 +295,7 @@ builder.Services.AddOptions<PastMovesOptions>()
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
-// Scoped: it holds the scope's AurumDbContext.
+// Scoped: it holds the scope's repositories.
 builder.Services.AddScoped<PastMoveSeeder>();
 
 // Once at startup. In this process so the Ollama lock covers it (D-33).
@@ -336,17 +336,9 @@ app.MapControllers();
 app.MapHealthChecks("/health", new() { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
 
-await MigrateAsync(app);
+await DatabaseMigrator.MigrateAsync(app.Services);
 
 app.Run();
-
-// Single-instance only: concurrent migrations race. Becomes a separate step with Phase 5's replicas.
-static async Task MigrateAsync(WebApplication app)
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
-    await db.Database.MigrateAsync();
-}
 
 /// <summary>
 /// Declared so <see cref="AddPriceSource{T}"/> is reachable from tests; a local function would not be.

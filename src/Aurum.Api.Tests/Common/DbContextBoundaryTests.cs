@@ -30,7 +30,6 @@ public class DbContextBoundaryTests
     // Broke the rule when D-34 was written. Remove a line when its file is fixed. Never add one.
     private static readonly HashSet<string> KnownViolations =
     [
-        "src/Aurum.Api/Program.cs",
         "src/Aurum.Api.Tests/Handlers/GetPriceSourcesQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Modules/Auth/AuthEndpointsTests.cs",
         "src/Aurum.Api.Tests/Modules/Auth/TokenNeverLoggedTests.cs",
