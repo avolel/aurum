@@ -46,6 +46,19 @@ public interface IMacroRepository
 
     /// <summary>Every calendar row scheduled after <paramref name="after"/>, in no order.</summary>
     Task<List<MacroReleaseRow>> GetReleasesAfterAsync(DateTimeOffset after, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every calendar row, Fed decisions included, scheduled from <paramref name="from"/> to
+    /// <paramref name="to"/>, both included. Oldest first.
+    /// </summary>
+    Task<List<MacroReleaseRow>> GetReleasesBetweenAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every figure with a value whose <c>ReleasedAt</c> is from <paramref name="from"/> to
+    /// <paramref name="to"/>, both included, over all providers. Oldest release first. Market series
+    /// have no <c>ReleasedAt</c>, so never appear.
+    /// </summary>
+    Task<List<MacroFigureRow>> GetReleasedBetweenAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -154,5 +167,21 @@ public sealed class MacroRepository(AurumDbContext db) : IMacroRepository
         db.MacroReleases.AsNoTracking()
             .Where(r => r.ScheduledAt > after)
             .Select(r => new MacroReleaseRow(r.ReleaseCode, r.ScheduledAt))
+            .ToListAsync(ct);
+
+    public Task<List<MacroReleaseRow>> GetReleasesBetweenAsync(
+        DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default) =>
+        db.MacroReleases.AsNoTracking()
+            .Where(r => r.ScheduledAt >= from && r.ScheduledAt <= to)
+            .OrderBy(r => r.ScheduledAt).ThenBy(r => r.ReleaseCode)
+            .Select(r => new MacroReleaseRow(r.ReleaseCode, r.ScheduledAt))
+            .ToListAsync(ct);
+
+    public Task<List<MacroFigureRow>> GetReleasedBetweenAsync(
+        DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default) =>
+        db.MacroObservations.AsNoTracking()
+            .Where(o => o.Value != null && o.ReleasedAt >= from && o.ReleasedAt <= to)
+            .OrderBy(o => o.ReleasedAt).ThenBy(o => o.Series.Code)
+            .Select(o => new MacroFigureRow(o.Series.Code, o.Series.Title, o.Series.Units, o.Value!.Value, o.ObservedOn, o.ReleasedAt))
             .ToListAsync(ct);
 }
