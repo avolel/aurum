@@ -24,7 +24,7 @@ public class PriceEventRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     private static readonly TimeSpan OneDay = TimeSpan.FromDays(1);
 
     // Children first: price_events points at price_moves.
-    public Task InitializeAsync() => fixture.ClearAsync("explanations", "price_events", "price_moves");
+    public Task InitializeAsync() => fixture.ClearAsync("explanation_sources", "explanation_factors", "explanations", "price_events", "price_moves");
 
     public Task DisposeAsync() => Task.CompletedTask;
 

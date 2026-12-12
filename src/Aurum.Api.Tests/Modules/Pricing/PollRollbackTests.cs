@@ -27,7 +27,7 @@ public sealed class PollRollbackTests(PostgresFixture postgres, RedisFixture red
     [Fact]
     public async Task Failed_poll_leaves_no_event_move_or_waiting_row()
     {
-        await postgres.ClearAsync("explanations", "price_events", "price_moves", "price_ticks", "app_logs");
+        await postgres.ClearAsync("explanation_sources", "explanation_factors", "explanations", "price_events", "price_moves", "price_ticks", "app_logs");
 
         // 4,000 five minutes before the poll's 4,020: +0.5%, over the shipped 0.25% 5m threshold.
         // The poller's warm-up reads this tick, so the first poll makes an event and a move.

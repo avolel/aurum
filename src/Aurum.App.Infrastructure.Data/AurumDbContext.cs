@@ -16,6 +16,8 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
     public DbSet<PriceEvent> PriceEvents => Set<PriceEvent>();
     public DbSet<PriceMove> PriceMoves => Set<PriceMove>();
     public DbSet<Explanation> Explanations => Set<Explanation>();
+    public DbSet<ExplanationFactor> ExplanationFactors => Set<ExplanationFactor>();
+    public DbSet<ExplanationSource> ExplanationSources => Set<ExplanationSource>();
     public DbSet<PriceSource> PriceSources => Set<PriceSource>();
     public DbSet<ApiQuotaWindow> ApiQuotaWindows => Set<ApiQuotaWindow>();
     public DbSet<MacroSeries> MacroSeries => Set<MacroSeries>();
@@ -110,12 +112,45 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
         b.Entity<Explanation>(e =>
         {
             e.ToTable("explanations");
-            e.Property(x => x.Status).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(ExplanationStatus.MaxLength).IsRequired();
+            e.Property(x => x.Model).HasMaxLength(128);
+            e.Property(x => x.ModelDigest).HasMaxLength(128);
+            e.Property(x => x.OllamaVersion).HasMaxLength(32);
+            e.Property(x => x.ExplainPromptVersion).HasMaxLength(16);
+            e.Property(x => x.CheckPromptVersion).HasMaxLength(16);
             // One explanation per move, enforced by the database, not only by code (D-32).
             e.HasIndex(x => x.MoveId).IsUnique();
             e.HasOne<PriceMove>()
                 .WithMany()
                 .HasForeignKey(x => x.MoveId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<ExplanationFactor>(e =>
+        {
+            e.ToTable("explanation_factors");
+            e.Property(x => x.Cause).HasMaxLength(32).IsRequired();
+            e.HasIndex(x => new { x.ExplanationId, x.Cause }).IsUnique();
+            // No explanation has two main causes. The code makes sure there is one.
+            e.HasIndex(x => x.ExplanationId).IsUnique().HasFilter("\"IsMain\"")
+                .HasDatabaseName("IX_explanation_factors_ExplanationId_IsMain");
+            e.HasOne<Explanation>()
+                .WithMany()
+                .HasForeignKey(x => x.ExplanationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<ExplanationSource>(e =>
+        {
+            e.ToTable("explanation_sources");
+            e.HasIndex(x => new { x.ExplanationId, x.NewsArticleId }).IsUnique();
+            e.HasOne<Explanation>()
+                .WithMany()
+                .HasForeignKey(x => x.ExplanationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<NewsArticle>()
+                .WithMany()
+                .HasForeignKey(x => x.NewsArticleId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

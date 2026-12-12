@@ -22,7 +22,7 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
     private static readonly DateTimeOffset Opened = PostgresFixture.RecentMinute;
 
     // Children first: both tables point at price_moves with Restrict.
-    public Task InitializeAsync() => fixture.ClearAsync("explanations", "price_events", "price_moves");
+    public Task InitializeAsync() => fixture.ClearAsync("explanation_sources", "explanation_factors", "explanations", "price_events", "price_moves");
 
     public Task DisposeAsync() => Task.CompletedTask;
 

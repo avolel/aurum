@@ -20,7 +20,7 @@ public class NewsImporterTests(PostgresFixture fixture) : IAsyncLifetime
     private static readonly RssItem Unrelated =
         new("How China is using summits to expand its global influence", "https://x.test/china", null, Published);
 
-    public Task InitializeAsync() => fixture.ClearAsync("news_articles");
+    public Task InitializeAsync() => fixture.ClearAsync("explanation_sources", "news_articles");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
