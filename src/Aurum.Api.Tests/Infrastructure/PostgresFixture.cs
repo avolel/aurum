@@ -134,6 +134,16 @@ public class PostgresFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync(sql);
     }
 
+    /// <summary>How many rows <paramref name="table"/> holds.</summary>
+    public async Task<int> CountRowsAsync(string table)
+    {
+        // A table name can't be a parameter. Only tests pass it.
+        var sql = $"""SELECT count(*)::int AS "Value" FROM "{table}" """;
+
+        await using var db = CreateDbContext();
+        return await db.Database.SqlQueryRaw<int>(sql).SingleAsync();
+    }
+
     /// <summary>The index's <c>CREATE INDEX</c> statement, or null when there is no such index.</summary>
     public async Task<string?> IndexDefinitionAsync(string name)
     {
