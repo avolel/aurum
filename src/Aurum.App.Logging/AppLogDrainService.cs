@@ -1,5 +1,6 @@
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Logging;
+using Aurum.App.DTOs.Logging;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,7 +11,7 @@ namespace Aurum.App.Logging;
 /// Drains <see cref="IAppLogQueue"/> into <c>app_logs</c> in batches.
 /// </summary>
 /// <remarks>
-/// <para>A scope per batch: per row is wasteful, and one for the process tracks entities forever.</para>
+/// <para>A scope per batch: per row is wasteful, and one for the process tracks every row forever.</para>
 /// <para>A failed batch is dropped, not retried: retrying against a dead database would fill the
 /// queue and drop the rows about the outage. The loss goes to <c>ILogger</c> (stdout).</para>
 /// </remarks>
@@ -23,7 +24,7 @@ public sealed class AppLogDrainService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var batch = new List<AppLog>(MaxBatchSize);
+        var batch = new List<NewAppLog>(MaxBatchSize);
 
         try
         {
@@ -45,7 +46,7 @@ public sealed class AppLogDrainService(
     /// Writes everything queued right now, in batches. The last batch is written even when short:
     /// waiting for a full one would hold a quiet API's rows in memory indefinitely.
     /// </summary>
-    private async Task DrainAsync(List<AppLog> batch, CancellationToken ct)
+    private async Task DrainAsync(List<NewAppLog> batch, CancellationToken ct)
     {
         while (queue.TryRead(out var entry))
         {
@@ -59,7 +60,7 @@ public sealed class AppLogDrainService(
         await FlushAsync(batch, ct);
     }
 
-    private async Task FlushAsync(List<AppLog> batch, CancellationToken ct)
+    private async Task FlushAsync(List<NewAppLog> batch, CancellationToken ct)
     {
         if (batch.Count == 0)
         {
@@ -69,9 +70,8 @@ public sealed class AppLogDrainService(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AurumDbContext>();
-            db.AppLogs.AddRange(batch);
-            await db.SaveChangesAsync(ct);
+            scope.ServiceProvider.GetRequiredService<IAppLogRepository>().AddRange(batch);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
         }
         catch (Exception ex)
         {

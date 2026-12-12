@@ -12,6 +12,7 @@ using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Explanations;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.Logging;
 using Aurum.App.Infrastructure.Data.Repositories.News;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Data.Repositories.Prices;
@@ -72,6 +73,7 @@ builder.Services.AddScoped<IPriceMoveRepository, PriceMoveRepository>();
 builder.Services.AddScoped<IExplanationRepository, ExplanationRepository>();
 builder.Services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
 builder.Services.AddScoped<INewsArticleRepository, NewsArticleRepository>();
+builder.Services.AddScoped<IAppLogRepository, AppLogRepository>();
 
 // ── Redis ─────────────────────────────────────────────────────────────────────────────────────
 

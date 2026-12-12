@@ -32,7 +32,6 @@ public class DbContextBoundaryTests
     [
         "src/Aurum.Api/Program.cs",
         "src/Aurum.Api.Tests/Handlers/GetPriceSourcesQueryHandlerTests.cs",
-        "src/Aurum.Api.Tests/Modules/AppLogs/AppLogDrainServiceTests.cs",
         "src/Aurum.Api.Tests/Modules/Auth/AuthEndpointsTests.cs",
         "src/Aurum.Api.Tests/Modules/Auth/TokenNeverLoggedTests.cs",
         "src/Aurum.Api.Tests/Modules/Macro/FredImporterTests.cs",
@@ -42,7 +41,6 @@ public class DbContextBoundaryTests
         "src/Aurum.Api.Tests/Modules/Pricing/PricePollingServiceTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/QuotaHandlerTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/ResilienceWiringTests.cs",
-        "src/Aurum.App.Logging/AppLogDrainService.cs",
     ];
 
     [Fact]

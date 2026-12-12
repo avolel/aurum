@@ -2,6 +2,7 @@ using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Explanations;
+using Aurum.App.Infrastructure.Data.Repositories.Logging;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Data.Repositories.News;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
@@ -105,6 +106,7 @@ public class PostgresFixture : IAsyncLifetime
         services.AddScoped<IExplanationRepository, ExplanationRepository>();
         services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
         services.AddScoped<INewsArticleRepository, NewsArticleRepository>();
+        services.AddScoped<IAppLogRepository, AppLogRepository>();
 
         // The root provider holds nothing to dispose: everything is scoped and goes with the scope.
         return services.BuildServiceProvider(validateScopes: true).GetRequiredService<IServiceScopeFactory>();

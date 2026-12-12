@@ -1,6 +1,6 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Logging;
-using Aurum.App.Infrastructure.Data.Entities.Logging;
+using Aurum.App.DTOs.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -26,7 +26,7 @@ public class AppLogServiceTests
         return (service, queue);
     }
 
-    private static AppLog Single(AppLogQueue queue)
+    private static NewAppLog Single(AppLogQueue queue)
     {
         Assert.True(queue.TryRead(out var entry));
         Assert.False(queue.TryRead(out _));

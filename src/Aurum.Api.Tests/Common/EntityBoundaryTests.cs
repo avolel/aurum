@@ -29,16 +29,11 @@ public class EntityBoundaryTests
     // Broke the rule when D-35 was written. Remove a line when its file is fixed. Never add one.
     private static readonly HashSet<string> KnownViolations =
     [
-        "src/Aurum.Api.Tests/Modules/AppLogs/AppLogDrainServiceTests.cs",
-        "src/Aurum.Api.Tests/Modules/AppLogs/AppLogServiceTests.cs",
         "src/Aurum.Api.Tests/Modules/Macro/FredImporterTests.cs",
         "src/Aurum.Api.Tests/Modules/News/NewsImporterTests.cs",
         "src/Aurum.Api.Tests/Modules/PastMoves/PastMoveSeederTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/PriceMoveGroupingDatabaseTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/PricePollingServiceTests.cs",
-        "src/Aurum.App.Logging/AppLogDrainService.cs",
-        "src/Aurum.App.Logging/AppLogService.cs",
-        "src/Aurum.App.Logging/IAppLogQueue.cs",
     ];
 
     [Fact]
