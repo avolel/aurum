@@ -1,4 +1,4 @@
-namespace Aurum.App.Application.Prices.DTOs;
+namespace Aurum.App.DTOs.Prices;
 
 /// <param name="Direction">A <c>PriceEventDirection</c> value.</param>
 /// <param name="TriggeredRule">The rule as it stood when the event was saved, so it explains itself after thresholds change.</param>

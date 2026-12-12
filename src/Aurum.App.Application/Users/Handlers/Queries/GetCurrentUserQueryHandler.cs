@@ -1,4 +1,4 @@
-using Aurum.App.Application.Users.DTOs;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Application.Users.Queries;
 using Aurum.App.Infrastructure.Data;
 using MediatR;

@@ -1,4 +1,4 @@
-using Aurum.App.Application.Macro.DTOs;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Infrastructure.Data.Entities.Pricing;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Aurum.App.SharedKernel.Constants;

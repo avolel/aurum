@@ -56,7 +56,7 @@ public class SignInCommandHandlerTests
         return user;
     }
 
-    private Task<App.Application.Sessions.DTOs.SessionDto?> SignInAsync(string password = Password) =>
+    private Task<App.DTOs.Sessions.SessionDto?> SignInAsync(string password = Password) =>
         _handler.Handle(new SignInCommand("alice", password), CancellationToken.None);
 
     private void VerifyNoSessionCreated() =>

@@ -1,5 +1,5 @@
 using Aurum.App.Application.Common.CQRS;
-using Aurum.App.Application.Prices.DTOs;
+using Aurum.App.DTOs.Prices;
 
 namespace Aurum.App.Application.Prices.Queries;
 

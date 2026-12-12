@@ -1,4 +1,4 @@
-namespace Aurum.App.Application.Sessions.DTOs;
+namespace Aurum.App.DTOs.Sessions;
 
 /// <summary>The sign-in reply: the only place the raw token leaves the server.</summary>
 /// <param name="ExpiresAt">When the session ends if no request arrives before then; each request moves it.</param>

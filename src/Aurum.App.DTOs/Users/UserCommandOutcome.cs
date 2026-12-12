@@ -1,4 +1,4 @@
-namespace Aurum.App.Application.Users.DTOs;
+namespace Aurum.App.DTOs.Users;
 
 /// <summary>
 /// How a user command ended. Refusals are results, not exceptions: the controller maps each to a

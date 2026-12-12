@@ -19,6 +19,7 @@
   <ItemGroup>
     <!-- Data for the User type PasswordHasher is keyed on. No Logging reference: nothing here logs yet. -->
     <ProjectReference Include="../Aurum.App.Infrastructure.Data/Aurum.App.Infrastructure.Data.csproj" />
+    <ProjectReference Include="../Aurum.App.DTOs/Aurum.App.DTOs.csproj" />
     <ProjectReference Include="../Aurum.App.SharedKernel/Aurum.App.SharedKernel.csproj" />
   </ItemGroup>
 

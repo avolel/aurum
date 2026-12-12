@@ -1,5 +1,5 @@
 using Aurum.App.Application.Users.Commands;
-using Aurum.App.Application.Users.DTOs;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Application.Users.Handlers.Commands;
 using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;

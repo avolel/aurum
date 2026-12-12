@@ -27,7 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- All seven, because Program.cs is the composition root and every registration lives there.
+    <!-- All eight, because Program.cs is the composition root and every registration lives there.
          Controllers also use Logging directly, through IAppLogService.
          The layer table in docs/best-practices-api.md gives this project "Depends On: Application,
          SharedKernel", which is the rule for *code* in Controllers/ — a controller that reaches
@@ -39,6 +39,7 @@
     <ProjectReference Include="..\Aurum.App.Infrastructure.Data\Aurum.App.Infrastructure.Data.csproj" />
     <ProjectReference Include="..\Aurum.App.Infrastructure.Pricing\Aurum.App.Infrastructure.Pricing.csproj" />
     <ProjectReference Include="..\Aurum.App.Logging\Aurum.App.Logging.csproj" />
+    <ProjectReference Include="..\Aurum.App.DTOs\Aurum.App.DTOs.csproj" />
     <ProjectReference Include="..\Aurum.App.SharedKernel\Aurum.App.SharedKernel.csproj" />
     <ProjectReference Include="..\Aurum.App.Infrastructure.Auth\Aurum.App.Infrastructure.Auth.csproj" />
   </ItemGroup>

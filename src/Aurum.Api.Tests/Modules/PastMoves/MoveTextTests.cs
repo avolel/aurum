@@ -1,5 +1,5 @@
 using System.Globalization;
-using Aurum.App.Application.Macro.DTOs;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.Data.Entities.Pricing;
 using Aurum.App.Infrastructure.Pricing.Macro;

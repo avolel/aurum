@@ -1,4 +1,4 @@
-namespace Aurum.App.Application.Users.DTOs;
+namespace Aurum.App.Application.Users.Requests;
 
 // The request bodies. Each holds only what the client may choose; user ids, the session hash and the
 // caller's role come from the signed-in request's claims. A record prints every property, so the ones

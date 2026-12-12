@@ -1,4 +1,4 @@
-namespace Aurum.App.Application.Macro.DTOs;
+namespace Aurum.App.DTOs.Macro;
 
 /// <param name="ObservedOn">The period the value describes, e.g. 2026-10-01 for October CPI.</param>
 /// <param name="ReleasedAt">When the figure was published. Null for market series.</param>

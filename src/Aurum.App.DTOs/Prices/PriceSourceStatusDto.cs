@@ -1,4 +1,4 @@
-namespace Aurum.App.Application.Prices.DTOs;
+namespace Aurum.App.DTOs.Prices;
 
 /// <param name="DisplayName">From <c>price_sources</c>; null when the source has no row.</param>
 /// <param name="Priority">From settings, which decide the failover order. Lowest is tried first.</param>

@@ -1,4 +1,4 @@
-namespace Aurum.App.Application.Prices.DTOs;
+namespace Aurum.App.DTOs.Prices;
 
 public sealed record PriceTickDto(
     DateTimeOffset ObservedAt,

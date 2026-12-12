@@ -1,5 +1,5 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Application.Macro.DTOs;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Application.Macro.Handlers.Queries;
 using Aurum.App.Application.Macro.Queries;
 using Aurum.App.Infrastructure.Data.Entities.Macro;

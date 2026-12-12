@@ -1,4 +1,4 @@
-using Aurum.App.Application.Prices.DTOs;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Queries;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Pricing;

@@ -1,7 +1,8 @@
 using System.Security.Claims;
 using Aurum.Api.Auth;
 using Aurum.App.Application.Users.Commands;
-using Aurum.App.Application.Users.DTOs;
+using Aurum.App.Application.Users.Requests;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Application.Users.Queries;
 using Aurum.App.Application.Validation;
 using Aurum.App.Logging;

@@ -1,5 +1,5 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Application.Prices.DTOs;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Handlers.Queries;
 using Aurum.App.Application.Prices.Queries;
 using Aurum.App.Infrastructure.Data.Entities.Pricing;

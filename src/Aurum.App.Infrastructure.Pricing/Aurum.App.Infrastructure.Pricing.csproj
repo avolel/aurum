@@ -34,6 +34,7 @@
     <!-- Lets this module use IAppLogService without referencing Application, which references
          this module (D-20). Nothing here uses it yet. -->
     <ProjectReference Include="..\Aurum.App.Logging\Aurum.App.Logging.csproj" />
+    <ProjectReference Include="..\Aurum.App.DTOs\Aurum.App.DTOs.csproj" />
     <ProjectReference Include="..\Aurum.App.SharedKernel\Aurum.App.SharedKernel.csproj" />
   </ItemGroup>
 

@@ -30,6 +30,7 @@
     <ProjectReference Include="..\Aurum.App.Infrastructure.Pricing\Aurum.App.Infrastructure.Pricing.csproj" />
     <!-- Explicit although Pricing brings it in: LoggingBehavior uses it directly. -->
     <ProjectReference Include="..\Aurum.App.Logging\Aurum.App.Logging.csproj" />
+    <ProjectReference Include="..\Aurum.App.DTOs\Aurum.App.DTOs.csproj" />
     <ProjectReference Include="..\Aurum.App.SharedKernel\Aurum.App.SharedKernel.csproj" />
   </ItemGroup>
 

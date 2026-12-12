@@ -1,5 +1,5 @@
 using Aurum.App.Logging;
-using Aurum.App.Application.Prices.DTOs;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Queries;
 using Aurum.App.Application.Validation;
 using Aurum.App.SharedKernel.Common;

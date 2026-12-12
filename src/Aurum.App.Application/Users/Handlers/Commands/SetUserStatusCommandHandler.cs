@@ -1,5 +1,5 @@
 using Aurum.App.Application.Users.Commands;
-using Aurum.App.Application.Users.DTOs;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Auth.Sessions;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
