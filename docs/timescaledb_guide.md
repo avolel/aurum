@@ -34,9 +34,10 @@ Three things follow from this:
   later migration will not undo it. `SchemaTests` checks that the daily chunks and the 30-day policy
   are still there.
 - **The 30 days are written in two places.** The migration says `INTERVAL '30 days'`, and the code
-  says `PriceTick.Retention`. The history endpoint refuses dates older than `PriceTick.Retention`.
+  says `PriceTickConstants.Retention`, in SharedKernel. The history endpoint refuses dates older
+  than `PriceTickConstants.Retention`.
   If the two drift apart, the endpoint serves gaps without saying so.
-  `SchemaTests.PriceTicks_retention_policy_matches_PriceTick_Retention` reads the job and compares
+  `SchemaTests.PriceTicks_retention_policy_matches_PriceTickConstants_Retention` reads the job and compares
   them.
 
 ## Why the key is `(ObservedAt, Id)`

@@ -1,9 +1,8 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -21,12 +20,7 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
     private readonly ListAppLog<FredImporter> _logger = new();
 
     // Deleting the series cascades to its observations.
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.MacroSeries.ExecuteDeleteAsync(Ct);
-        await db.MacroReleases.ExecuteDeleteAsync(Ct);
-    }
+    public Task InitializeAsync() => fixture.ClearAsync("macro_series", "macro_releases");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -42,14 +36,15 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
     private Task<(int Inserted, int Updated)> SaveAsync(FredSeries series, params FredObservation[] rows) =>
         WithImporterAsync(importer => importer.SaveAsync(series, rows, Ct));
 
-    private async Task<List<MacroObservation>> StoredAsync(FredSeries series)
-    {
-        await using var db = fixture.CreateDbContext();
-        return await db.MacroObservations.AsNoTracking()
-            .Where(o => o.Series.Code == series.Code)
-            .OrderBy(o => o.ObservedOn)
-            .ToListAsync(Ct);
-    }
+    // With UpdatedAt, which no repository returns: it shows whether a row was rewritten.
+    private sealed record StoredObservation(DateOnly ObservedOn, decimal? Value, DateTimeOffset? ReleasedAt, DateTimeOffset UpdatedAt);
+
+    private Task<List<StoredObservation>> StoredAsync(FredSeries series) => fixture.QueryAsync<StoredObservation>($"""
+        SELECT o."ObservedOn", o."Value", o."ReleasedAt", o."UpdatedAt"
+        FROM macro_observations o JOIN macro_series s ON s."Id" = o."MacroSeriesId"
+        WHERE s."Code" = {series.Code}
+        ORDER BY o."ObservedOn"
+        """);
 
     private IEnumerable<string> Warnings => _logger.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Details!);
 
@@ -59,8 +54,8 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
         await SaveAsync(FredSeries.Cpi, new FredObservation(Aug, 322.1m, new DateOnly(2025, 9, 11)));
         await SaveAsync(FredSeries.Cpi, new FredObservation(Sept, 323.4m, new DateOnly(2025, 10, 24)));
 
-        await using var db = fixture.CreateDbContext();
-        var series = await db.MacroSeries.AsNoTracking().SingleAsync(Ct);
+        var series = Assert.Single(await fixture.QueryAsync<NewMacroSeries>(
+            $"""SELECT "Provider", "Code", "Title", "Units", "Frequency" FROM macro_series"""));
         Assert.Equal((FredSeries.Provider, FredSeries.Cpi.Code, FredSeries.Cpi.Title, FredSeries.Cpi.Units, FredSeries.Cpi.Frequency),
             (series.Provider, series.Code, series.Title, series.Units, series.Frequency));
     }
@@ -147,10 +142,12 @@ public class FredImporterTests(PostgresFixture fixture) : IAsyncLifetime
     private Task<int> SaveDatesAsync(FredRelease release, params DateOnly[] dates) =>
         WithImporterAsync(importer => importer.SaveReleaseDatesAsync(release, dates, Ct));
 
-    private async Task<List<MacroRelease>> StoredReleasesAsync()
+    private async Task<List<MacroReleaseRow>> StoredReleasesAsync()
     {
-        await using var db = fixture.CreateDbContext();
-        return await db.MacroReleases.AsNoTracking().OrderBy(r => r.ScheduledAt).ToListAsync(Ct);
+        await using var scope = fixture.CreateScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<IMacroRepository>()
+            .GetReleasesAfterAsync(DateTimeOffset.UnixEpoch, Ct);
+        return rows.OrderBy(r => r.ScheduledAt).ToList();
     }
 
     [Fact]

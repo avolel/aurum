@@ -94,6 +94,18 @@ public class PostgresFixture : IAsyncLifetime
         var services = new ServiceCollection();
         register?.Invoke(services);
         services.AddSingleton(clock ?? TimeProvider.System);
+        AddDatabase(services, clock, interceptor);
+
+        // The root provider holds nothing to dispose: everything is scoped and goes with the scope.
+        return services.BuildServiceProvider(validateScopes: true).GetRequiredService<IServiceScopeFactory>();
+    }
+
+    /// <summary>
+    /// Registers a scoped context over this database, <see cref="UnitOfWork"/> and every
+    /// repository, for a test that builds its own container. Arguments as for <see cref="CreateDbContext"/>.
+    /// </summary>
+    public void AddDatabase(IServiceCollection services, TimeProvider? clock = null, IInterceptor? interceptor = null)
+    {
         services.AddScoped(_ => CreateDbContext(clock, interceptor));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IUserRepository, UserRepository>();
@@ -107,9 +119,6 @@ public class PostgresFixture : IAsyncLifetime
         services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
         services.AddScoped<INewsArticleRepository, NewsArticleRepository>();
         services.AddScoped<IAppLogRepository, AppLogRepository>();
-
-        // The root provider holds nothing to dispose: everything is scoped and goes with the scope.
-        return services.BuildServiceProvider(validateScopes: true).GetRequiredService<IServiceScopeFactory>();
     }
 
     /// <summary>Stores ticks with <c>ReceivedAt</c> equal to <c>ObservedAt</c>. Source codes must be seeded ones.</summary>
@@ -144,6 +153,27 @@ public class PostgresFixture : IAsyncLifetime
 
         await using var db = CreateDbContext();
         return await db.Database.SqlQueryRaw<int>(sql).SingleAsync();
+    }
+
+    /// <summary>
+    /// Rows of <paramref name="sql"/> as <typeparamref name="T"/>, for checking what a test can't
+    /// read through a repository. A record's properties match the columns by name; a single value
+    /// needs the column named <c>"Value"</c>. Interpolated values are sent as parameters.
+    /// </summary>
+    public async Task<List<T>> QueryAsync<T>(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        return await db.Database.SqlQuery<T>(sql).ToListAsync();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="sql"/>, for setting up a row the app can't write, such as clearing a
+    /// seeded row's stamps. Interpolated values are sent as parameters.
+    /// </summary>
+    public async Task ExecuteSqlAsync(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        await db.Database.ExecuteSqlAsync(sql);
     }
 
     /// <summary>The index's <c>CREATE INDEX</c> statement, or null when there is no such index.</summary>

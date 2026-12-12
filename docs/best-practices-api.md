@@ -25,18 +25,25 @@ A few terms used throughout:
 Each layer is its own project. A project can only use the projects listed in its "Uses" column, so
 breaking a rule below usually won't compile.
 
-**The one rule the compiler can't check: only the Database layer uses `AurumDbContext`** (D-34).
-Every other project, the tests included, reads and writes through repositories and `IUnitOfWork`.
-Several projects can *see* the Data project, because the repositories, `IUnitOfWork` and the
-entities live there. Seeing it doesn't make the context fair game. `DbContextBoundaryTests` fails
-when a file outside the Data project names the context in code.
+**Two rules the compiler can't check:**
+
+- **Only the Database layer uses `AurumDbContext`** (D-34). Every other project, the tests
+  included, reads and writes through repositories and `IUnitOfWork`. `DbContextBoundaryTests` fails
+  when a file outside the Data project names the context in code.
+- **No entity leaves the Database layer** (D-35). Repositories return DTOs from `Aurum.App.DTOs` and
+  take input records from it, such as `NewPriceTick`. `EntityBoundaryTests` fails when a file
+  outside the Data project names the entities' namespace.
+
+Several projects can *see* the Data project, because the repositories and `IUnitOfWork` live there.
+Seeing it doesn't make the context or the entities fair game.
 
 | Layer | Project | What it does | Uses | Never does |
 |-------|---------|--------------|------|------------|
-| **Web** | `Aurum.Api` | Receives web requests, checks the sign-in token, wraps answers in `ApiResponse<T>`, hands work to MediatR | Application, Logging, SharedKernel | Business rules, database access, calls to outside web services |
-| **Application** | `Aurum.App.Application` | Commands, queries, handlers, validators, turning entities into DTOs | Infrastructure.Data (repositories, `IUnitOfWork` and entities only), Infrastructure.Pricing, Infrastructure.Auth, Logging, SharedKernel | Anything to do with web requests or controllers. Using `AurumDbContext` or writing SQL |
-| **Logging** | `Aurum.App.Logging` | The app's own log: `IAppLogService<T>` puts rows in a queue, and a background service saves them to `app_logs` | Infrastructure.Data (repositories and `IUnitOfWork` only), SharedKernel | Anything to do with web requests (`Aurum.Api` supplies the request details), business rules, using `AurumDbContext` |
-| **Database** | `Aurum.App.Infrastructure.Data` | Every database query and write, raw SQL included: repositories, `IUnitOfWork`, migrations, and the database context (`AurumDbContext`). The only project that uses the context | SharedKernel | DTOs, business rules, turning entities into DTOs |
+| **Web** | `Aurum.Api` | Receives web requests, checks the sign-in token, wraps answers in `ApiResponse<T>`, hands work to MediatR | Application, Logging, DTOs, SharedKernel | Business rules, database access, calls to outside web services |
+| **Application** | `Aurum.App.Application` | Commands, queries, handlers, validators | Infrastructure.Data (repositories and `IUnitOfWork` only), Infrastructure.Pricing, Infrastructure.Auth, Logging, DTOs, SharedKernel | Anything to do with web requests or controllers. Using `AurumDbContext`, naming an entity, or writing SQL |
+| **Logging** | `Aurum.App.Logging` | The app's own log: `IAppLogService<T>` puts rows (`NewAppLog`) in a queue, and a background service saves them to `app_logs` | Infrastructure.Data (repositories and `IUnitOfWork` only), DTOs, SharedKernel | Anything to do with web requests (`Aurum.Api` supplies the request details), business rules, using `AurumDbContext` |
+| **Database** | `Aurum.App.Infrastructure.Data` | Every database query and write, raw SQL included: repositories, `IUnitOfWork`, migrations, the entities, and the database context (`AurumDbContext`). The only project that uses the context or the entities. Repositories copy entities into DTOs | DTOs, SharedKernel | Business rules. Returning an entity |
+| **DTOs** | `Aurum.App.DTOs` | The records passed between layers: what repositories return (`PriceTickDto`) and take (`NewPriceTick`), and what the API sends back | SharedKernel | Logic. Referring to an entity |
 | **Shared** | `Aurum.App.SharedKernel` | Small types every layer uses (`ApiResponse<T>`, `CursorPage<T>`) | Nothing | Anything specific to one feature |
 
 Three differences in this repository, explained in D-5 of `ops/decisions/decisions.md`:
@@ -49,16 +56,17 @@ Three differences in this repository, explained in D-5 of `ops/decisions/decisio
   through Ollama, and the check that runs at startup. It uses Logging and SharedKernel only, and
   nothing but `Aurum.Api` uses it yet (D-30).
 - There's a third, `Aurum.App.Infrastructure.Auth`, for password hashing and the sign-in sessions
-  kept in Redis (an in-memory database that runs as its own service). It uses Data, for the `User`
-  type, and SharedKernel. The Application layer uses it, because the sign-in and user handlers call
-  it directly, as the price handlers call Pricing (D-31).
-- `Aurum.Api` actually uses all seven other projects, because `Program.cs` is where everything is set
+  kept in Redis (an in-memory database that runs as its own service). Its code uses only
+  SharedKernel: password hashing works on plain strings, so it never sees a user row (D-35). The
+  Application layer uses it, because the sign-in and user handlers call it directly, as the price
+  handlers call Pricing (D-31).
+- `Aurum.Api` actually uses all eight other projects, because `Program.cs` is where everything is set
   up and it has to name everything. The "Uses" rule above still applies to the code in
   `Controllers/`: a controller must never go around MediatR to reach database or pricing code.
   `Program.cs` names `AurumDbContext` once, to register it, and nowhere else (D-34).
-- Pricing, AI, Auth and Logging follow the same database rule as Application. A timer or importer
-  that saves rows calls a repository and `IUnitOfWork`. It never asks the service container for
-  `AurumDbContext`.
+- Pricing, AI, Auth and Logging follow the same two rules as Application. A timer or importer
+  that saves rows calls a repository and `IUnitOfWork`, with DTOs and input records. It never asks
+  the service container for `AurumDbContext`.
 
 ---
 
@@ -144,8 +152,11 @@ Aurum.App.Application/
         GetPriceSourceByCodeQueryHandler.cs
     Validators/
       SetPriceSourceEnabledCommandValidator.cs ← input checking rules
-    DTOs/
-      PriceSourceDto.cs                        ← what the API sends back
+
+Aurum.App.DTOs/
+  Prices/
+    PriceSourceDto.cs                          ← what the API sends back
+    PriceSourceRow.cs                          ← what the repository returns, when it differs
 
 Aurum.App.Infrastructure.Data/
   Repositories/
@@ -153,17 +164,20 @@ Aurum.App.Infrastructure.Data/
       IPriceSourceRepository.cs
       PriceSourceRepository.cs
   Entities/
-    Pricing/PriceSource.cs                     ← the database class
+    Pricing/PriceSource.cs                     ← the database class, never seen outside Data (D-35)
 ```
 
 **Rules:**
 
-- A feature's DTOs live in `Aurum.App.Application/{Feature}/DTOs/`. Never in SharedKernel, never in
-  the database project.
+- DTOs and input records live in `Aurum.App.DTOs/{Area}/`, by area (`Prices/`, `Users/`,
+  `Macro/`...). Never in SharedKernel, never in the database project. An input record is named for
+  what it creates (`NewPriceTick`, `NewAppLog`).
+- One exception: `UserRequests`, which carries a raw password, stays in
+  `Aurum.App.Application/Users/Requests/`, so the Data project can't see a password (D-35).
 - A repository's interface and class both live in `Aurum.App.Infrastructure.Data/Repositories/{Feature}/`.
 - Validators live in `Aurum.App.Application/{Feature}/Validators/`.
 - There's no `Mappings/` folder. AutoMapper isn't used here, because every published version has an
-  unfixed high-severity security warning. Handlers copy entity fields into DTOs by hand.
+  unfixed high-severity security warning. Repositories copy entity fields into DTOs by hand.
 
 ---
 
@@ -171,26 +185,24 @@ Aurum.App.Infrastructure.Data/
 
 ```
 Request → Controller → IMediator.Send() → Behaviors → Handler → Repository / IUnitOfWork → AurumDbContext → Database
-                                                         ↕                └──────── Data project only ────────┘
-              ApiResponse ← Controller ← Handler ← copied by hand ← Entities
+                                                                          └──────── Data project only ────────┘
+              ApiResponse ← Controller ← Handler ← DTOs ← Repository (copies entities by hand)
 ```
 
 | From → To | What's passed |
 |-----------|---------------|
 | Controller → MediatR | A command or query record |
-| Handler → Repository | Entities, query values |
-| Repository → Handler | Entities (the raw database data) |
-| Handler → Controller | DTOs (copied from the entities) |
+| Handler → Repository | Input records (`NewPriceTick`) and query values |
+| Repository → Handler | DTOs from `Aurum.App.DTOs` |
+| Handler → Controller | DTOs |
 | Controller → the caller | `ApiResponse<DTO>` |
 
 **Boundaries:**
 
-- DTOs never refer to entity classes.
-- Entities never refer to DTOs.
-- Turning entities into DTOs happens in the **handler**, never in the controller.
-- Repositories return entities only.
-- Handlers never use `AurumDbContext`, for reads or writes (D-34). The old exception that let query
-  handlers read through it is gone.
+- DTOs never refer to entity classes, and entities never refer to DTOs.
+- Turning entities into DTOs happens in the **repository**, inside the Data project (D-35).
+- Repositories never return an entity.
+- Handlers never use `AurumDbContext`, for reads or writes (D-34).
 
 ---
 
@@ -377,9 +389,10 @@ Each handler does the work for exactly one command or query.
   to the repository: its interface and its class, in the Data project.
 - The repository's read methods use `AsNoTracking()`, which tells Entity Framework not to watch the
   results for changes, because they'll never be saved back.
-- Copies entity fields into DTOs by hand.
+- Works with DTOs and input records only. It never sees an entity (D-35). A change to a row is a
+  named repository method (`IUserRepository.SetPasswordHashAsync`), not a field set on a loaded entity.
 - Every `Handle` method gets a `CancellationToken` from MediatR. Pass it to every async call.
-- Never returns an entity, always a DTO.
+- Returns a DTO.
 - No input checking by hand. Write a FluentValidation validator; `ValidationBehavior` runs it.
 - No transactions by hand. `TransactionBehavior` wraps commands automatically.
 - No logging by hand. `LoggingBehavior` logs success and error automatically.
@@ -407,13 +420,23 @@ price move with no explanation queued for it, which nothing will ever go back an
   `IUnitOfWork.ExecuteInTransactionAsync`. If a transaction is already open, it joins that one
   instead of starting a second. So a helper can protect its own writes and still be part of a
   caller's larger transaction.
+- **One scope for one piece of work.** A transaction belongs to one database context, and each
+  scope has its own. So a timer resolves `IUnitOfWork` and every repository from one scope and
+  passes them down. A helper that opened its own scope would get its own context and transaction,
+  and its writes would be saved even when the caller's roll back. `PricePollingService.PollOnceAsync`
+  works this way.
+- **One exception, on purpose:** `QuotaHandler` opens its own short scopes. A request it counted
+  must stay counted even if the poll that made it fails (D-7).
 - **Reads** don't need a transaction. Neither does a method with one write: a single
   `SaveChangesAsync` is already all or nothing.
-- **Test it.** Make the last write fail with a `SaveChangesInterceptor`, a hook that runs before
-  every save, and check that the earlier writes are gone too.
+- **Test it.** Make the last write fail and check that the earlier writes are gone too. Use
+  `PostgresFixture.AddRaiseTriggerAsync`, which adds a Postgres trigger that rejects a matching row.
+  It also catches `ExecuteUpdateAsync`, which a `SaveChangesInterceptor` (a hook that runs before
+  every save) never sees.
 
-Example: `PriceMoveGrouping.AttachAsync` saves a move, its explanation, and the event's `MoveId`, and
-`Failed_explanation_insert_leaves_no_move` tests it.
+Example: `PriceMoveGrouping.AttachAsync` saves a move, its explanation, and the event's `MoveId`.
+`Failed_explanation_insert_leaves_no_move` tests it on its own, and
+`Failed_poll_leaves_no_event_move_or_waiting_row` tests it inside a whole poll.
 
 ---
 
@@ -427,7 +450,9 @@ timers, importers and tests all use them.
   such as `PostgresQuotaGovernor`'s statements (D-7) or the `move_embeddings` search (D-33), goes in
   a repository method. It doesn't go in a static helper outside the Data project.
 - Bulk updates and deletes (`ExecuteUpdateAsync`, `ExecuteDeleteAsync`) are repository methods too.
-- Returns **entities only**, never DTOs.
+- Returns **DTOs from `Aurum.App.DTOs`** and takes input records, never entities (D-35). It copies
+  the fields by hand.
+- A write it doesn't save itself (`AddRange`) is saved by the caller's `IUnitOfWork`.
 - Uses `AsNoTracking()` for reads.
 - Each feature gets its own folder: `Repositories/{Feature}/`.
 - The interface and the class live in the same folder.
@@ -542,7 +567,7 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 - [ ] Takes **repository interfaces** and `IUnitOfWork`, **never `AurumDbContext`**, for any read
       or write (D-34). No SQL in the handler
 - [ ] Every read the handler needs goes through a repository method that uses `AsNoTracking()`
-- [ ] Entities copied into DTOs in the handler, not the controller
+- [ ] Never names an entity: it gets DTOs from repositories and passes them on (D-35)
 - [ ] `CancellationToken` passed to every async call
 - [ ] No input checking by hand: use a validator
 - [ ] No transactions by hand: `TransactionBehavior` does it
@@ -566,7 +591,7 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 
 ### Repository
 
-- [ ] Returns entities only, no DTOs
+- [ ] Returns DTOs from `Aurum.App.DTOs` and takes input records, never entities (D-35)
 - [ ] Interface and class in `Repositories/{Feature}/`
 - [ ] `AsNoTracking()` on reads
 - [ ] Bulk operations and raw SQL are added to the repository interface when needed. Nothing outside
@@ -583,9 +608,12 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 - [ ] One test file per validator, named after it (`Validators/{ValidatorName}Tests.cs`, e.g.
       `GetPriceHistoryQueryValidatorTests.cs`): good input passes, each required field fails when
       empty, and boundary values
-- [ ] Tests set up and check rows through repositories and `IUnitOfWork`. Only tests of a class in
-      the Data project call `PostgresFixture.CreateDbContext()` (D-34)
-- [ ] `DbContextBoundaryTests` passes. Never add a file to its list of known violations
+- [ ] Tests set up and check rows through repositories and `IUnitOfWork`, from
+      `PostgresFixture.CreateScope()`. A column no repository returns is checked with
+      `PostgresFixture.QueryAsync`. Only tests of a class in the Data project call
+      `PostgresFixture.CreateDbContext()` (D-34)
+- [ ] `DbContextBoundaryTests` and `EntityBoundaryTests` pass. Neither has a list of exceptions any
+      more: a new use fails the test
 
 ### Matching the app
 
@@ -598,7 +626,7 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 
 - [ ] Addresses follow the rules above: no verbs, lowercase, the right HTTP method
 - [ ] The right status codes
-- [ ] DTOs in `Aurum.App.Application/{Feature}/DTOs/`, never referring to entities
+- [ ] DTOs and input records in `Aurum.App.DTOs/{Area}/`, never referring to entities
 - [ ] Constants in `Aurum.App.SharedKernel/Constants/`, one class per topic: no hard-coded strings in
       handlers. A constant that belongs to one class stays on it (`GoldApiIoSource.SourceCode`,
       an options class's `SectionName`, `private const` values)
@@ -607,6 +635,7 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 - [ ] A method outside a command handler that writes more than once runs its writes in
       `IUnitOfWork.ExecuteInTransactionAsync`, with a test that a failed last write saves nothing
 - [ ] Timers, importers and other background code outside the Data project never ask the service
-      container for `AurumDbContext`. They ask for a repository and `IUnitOfWork` (D-34)
+      container for `AurumDbContext`. They ask for a repository and `IUnitOfWork`, all from the
+      one scope of their piece of work (D-34)
 
 ---

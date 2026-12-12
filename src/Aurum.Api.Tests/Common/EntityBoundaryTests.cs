@@ -26,16 +26,6 @@ public class EntityBoundaryTests
         "src/Aurum.Api.Tests/Common/EntityBoundaryTests.cs",   // this file: the pattern names the namespace
     ];
 
-    // Broke the rule when D-35 was written. Remove a line when its file is fixed. Never add one.
-    private static readonly HashSet<string> KnownViolations =
-    [
-        "src/Aurum.Api.Tests/Modules/Macro/FredImporterTests.cs",
-        "src/Aurum.Api.Tests/Modules/News/NewsImporterTests.cs",
-        "src/Aurum.Api.Tests/Modules/PastMoves/PastMoveSeederTests.cs",
-        "src/Aurum.Api.Tests/Modules/Pricing/PriceMoveGroupingDatabaseTests.cs",
-        "src/Aurum.Api.Tests/Modules/Pricing/PricePollingServiceTests.cs",
-    ];
-
     [Fact]
     public void No_entity_is_named_outside_the_Data_project()
     {
@@ -47,11 +37,9 @@ public class EntityBoundaryTests
             .Where(f => File.ReadLines(Path.Combine(root, f))
                 .Where(line => !line.TrimStart().StartsWith("//"))   // also skips /// doc comments
                 .Any(NamesEntities.IsMatch))
-            .ToHashSet();
+            .ToList();
 
-        // A file not on the list named an entity: take a DTO or input record from Aurum.App.DTOs.
-        Assert.Empty(users.Except(KnownViolations));
-        // A file on the list no longer names one: remove its line above.
-        Assert.Empty(KnownViolations.Except(users));
+        // These files name an entity: take a DTO or input record from Aurum.App.DTOs.
+        Assert.Empty(users);
     }
 }

@@ -3207,6 +3207,23 @@ violations, so it passes today and fails on any new one. The list may only shrin
 fails when a listed file no longer uses the context, so its line has to be removed. The fix is
 planned in `ops/phase-2-todo.md`, before item 6.
 
+*Since 2026-12-12,* no file breaks the rule. The list of known violations is empty and has been
+removed from the test, as has `EntityBoundaryTests`'s (D-35). Tests check a column no repository
+returns with `PostgresFixture.QueryAsync`, plain SQL into a record of the test's own, rather than
+through the context. The startup migration is `DatabaseMigrator.MigrateAsync`, in the Data project.
+
+**One scope for one piece of work.** A transaction belongs to one context, and each service scope
+has its own. So a timer gets `IUnitOfWork` and every repository from one scope and passes them
+down. `PricePollingService.PollOnceAsync` does this for the whole poll, the macro and news timers do
+it for each series or feed, and the log writer does it for each batch. A helper that opened a scope
+of its own would get its own context and transaction, and its writes would be saved even when the
+caller's roll back. `Failed_poll_leaves_no_event_move_or_waiting_row` fails if `PriceMoveGrouping`
+does that.
+
+`QuotaHandler` is the exception, on purpose. It opens its own short scope for each request it
+counts, so the count is saved even when the poll that sent the request fails. A provider bills the
+request either way (D-7).
+
 **Known limits.**
 
 - The test reads text. Code that reaches the context without naming it slips past. For example, code
@@ -3289,6 +3306,10 @@ type.
 **When this was decided, 39 files broke the rule:** 17 production files (4 in Application, 1 in
 Auth, 9 in Pricing, 3 in Logging) and 22 test files. They are on the test's list of known
 violations, which may only shrink, as in D-34.
+
+*Since 2026-12-12,* no file breaks the rule, and the list is removed. No Data method returns an
+entity any more, so the `var` loophole below can't happen. `best-practices-api.md` and
+`cqrs-guide.md` are rewritten to match.
 
 **Known limits.**
 

@@ -1,7 +1,5 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.DTOs.Prices;
-using Aurum.App.Infrastructure.Data.Entities.Explanations;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Explanations;
 using Aurum.App.Infrastructure.Data.Repositories.Prices;
@@ -70,14 +68,18 @@ public class PriceMoveGroupingDatabaseTests(PostgresFixture fixture) : IAsyncLif
         return await SaveAndAttachAsync(scope, e);
     }
 
-    private async Task<(List<PriceMove> Moves, List<Explanation> Explanations, List<PriceEvent> Events)> ReadAllAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        return (
-            await db.PriceMoves.OrderBy(m => m.FirstEventAt).ToListAsync(Ct),
-            await db.Explanations.ToListAsync(Ct),
-            await db.PriceEvents.OrderBy(x => x.Id).ToListAsync(Ct));
-    }
+    private sealed record StoredExplanation(long MoveId, string Status);
+
+    private sealed record StoredEvent(long Id, long? MoveId);
+
+    // Every row, by SQL: the repositories read only the newest move, and no event's MoveId.
+    private async Task<(List<PriceMoveDto> Moves, List<StoredExplanation> Explanations, List<StoredEvent> Events)> ReadAllAsync() => (
+        await fixture.QueryAsync<PriceMoveDto>($"""
+            SELECT "Id", "Symbol", "Direction", "StartedAt", "FirstEventAt", "LastEventAt"
+            FROM price_moves ORDER BY "FirstEventAt"
+            """),
+        await fixture.QueryAsync<StoredExplanation>($"""SELECT "MoveId", "Status" FROM explanations"""),
+        await fixture.QueryAsync<StoredEvent>($"""SELECT "Id", "MoveId" FROM price_events ORDER BY "Id" """));
 
     [Fact]
     public async Task New_move_queues_one_waiting_explanation()

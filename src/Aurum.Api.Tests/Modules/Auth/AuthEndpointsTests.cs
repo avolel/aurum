@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.SharedKernel.Constants;
-using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.Api.Tests.Modules.Auth;
 
@@ -19,12 +18,8 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
 
     private readonly AurumApiFactory _factory = new(postgres, redis);
 
-    public async Task InitializeAsync()
-    {
-        // Register is open only while the table is empty.
-        await using var db = postgres.CreateDbContext();
-        await db.Users.ExecuteDeleteAsync();
-    }
+    // Register is open only while the table is empty.
+    public Task InitializeAsync() => postgres.ClearAsync("users");
 
     public async Task DisposeAsync() => await _factory.DisposeAsync();
 

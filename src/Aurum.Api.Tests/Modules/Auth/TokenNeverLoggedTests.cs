@@ -7,7 +7,6 @@ using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.Api.Tests.Modules.Auth;
 
@@ -31,9 +30,7 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
 
     public async Task InitializeAsync()
     {
-        await using var db = postgres.CreateDbContext();
-        await db.Users.ExecuteDeleteAsync();
-        await db.AppLogs.ExecuteDeleteAsync();
+        await postgres.ClearAsync("users", "app_logs");
         _factory = new AurumApiFactory(postgres, redis);
     }
 
@@ -89,8 +86,9 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
         }
 
         // The other half of the point: signed-in rows do say who it was.
-        await using var db = postgres.CreateDbContext();
-        Assert.True(await db.AppLogs.AnyAsync(l => l.UserId != null), "No log row carries a UserId.");
+        var withUser = await postgres.QueryAsync<bool>(
+            $"""SELECT EXISTS (SELECT 1 FROM app_logs WHERE "UserId" IS NOT NULL) AS "Value" """);
+        Assert.True(withUser.Single(), "No log row carries a UserId.");
     }
 
     private HubConnection BrowserStyleHubConnection(string token)

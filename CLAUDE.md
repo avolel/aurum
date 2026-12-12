@@ -41,6 +41,8 @@ dotnet ef migrations add <Name> --project src/Aurum.App.Infrastructure.Data   # 
   and tests go through repositories and `IUnitOfWork`; raw SQL lives in a Data repository too.
   Exceptions: `Program.cs` registers it, and tests of Data classes use `PostgresFixture`.
   `DbContextBoundaryTests` fails on a new use.
+- **Repositories return DTOs from `Aurum.App.DTOs`; no entity leaves Data** (D-35). Writes are named
+  repository methods that take input records (`NewPriceTick`). `EntityBoundaryTests` fails on a new use.
 - **Every endpoint requires sign-in** (D-31). User id, role and session come from claims, never the
   request. Never log or store a password or a raw token.
 - **A command that ends sessions loads the user `FOR UPDATE` first** (D-31).

@@ -1,10 +1,8 @@
 using System.Net;
 using Aurum.App.Infrastructure.Pricing.Quota;
 using Aurum.App.Infrastructure.Pricing.Sources;
-using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories.Quota;
 using Aurum.Api.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
@@ -25,11 +23,8 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
     private static CancellationToken Ct => CancellationToken.None;
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero));
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext(_clock);
-        await db.ApiQuotaWindows.Where(w => w.SourceCode == SourceCode).ExecuteDeleteAsync();
-    }
+    public Task InitializeAsync() =>
+        fixture.ExecuteSqlAsync($"""DELETE FROM api_quota_windows WHERE "SourceCode" = {SourceCode}""");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -65,9 +60,7 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
 
         await Assert.ThrowsAsync<QuotaExhaustedException>(() => client.GetAsync("https://example.invalid/price", Ct));
 
-        await using var db = fixture.CreateDbContext(_clock);
-        var row = await db.ApiQuotaWindows.AsNoTracking().SingleAsync(w => w.SourceCode == SourceCode, Ct);
-        Assert.NotNull(row.ProviderRejectedAt);
+        Assert.NotNull(Assert.Single(await WindowsAsync()).ProviderRejectedAt);
 
         // The handler throws instead of returning, so nothing downstream can dispose the response.
         Assert.True(content.Disposed);
@@ -76,9 +69,8 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
     private HttpClient NewClient(HttpMessageHandler inner)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<AurumDbContext>(o => o.UseNpgsql(fixture.ConnectionString));
         services.AddSingleton<TimeProvider>(_clock);
-        services.AddScoped<IQuotaWindowRepository, QuotaWindowRepository>();
+        fixture.AddDatabase(services, _clock);
         services.AddScoped<IQuotaGovernor>(sp => new PostgresQuotaGovernor(
             sp.GetRequiredService<IQuotaWindowRepository>(), _clock, new ListAppLog<PostgresQuotaGovernor>(),
             TestPriceSources.For(SourceCode)));
@@ -98,13 +90,13 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
         return new HttpClient(handler);
     }
 
-    private async Task<int> UsedAsync()
-    {
-        await using var db = fixture.CreateDbContext(_clock);
-        var row = await db.ApiQuotaWindows.AsNoTracking()
-            .SingleOrDefaultAsync(w => w.SourceCode == SourceCode, Ct);
-        return row?.RequestsUsed ?? 0;
-    }
+    private sealed record StoredWindow(int RequestsUsed, DateTimeOffset? ProviderRejectedAt);
+
+    // By SQL: the repository's read needs the period key, which only the governor works out.
+    private Task<List<StoredWindow>> WindowsAsync() => fixture.QueryAsync<StoredWindow>(
+        $"""SELECT "RequestsUsed", "ProviderRejectedAt" FROM api_quota_windows WHERE "SourceCode" = {SourceCode}""");
+
+    private async Task<int> UsedAsync() => (await WindowsAsync()).SingleOrDefault()?.RequestsUsed ?? 0;
 
     /// <summary>Content that records whether the handler disposed the response it discarded.</summary>
     private sealed class DisposalTrackingContent : HttpContent

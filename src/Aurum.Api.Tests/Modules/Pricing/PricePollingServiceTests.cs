@@ -1,6 +1,7 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data;
-using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Deltas;
@@ -8,7 +9,6 @@ using Aurum.App.Infrastructure.Pricing.Jobs;
 using Aurum.App.Infrastructure.Pricing.Realtime;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -52,17 +52,13 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         // tick, not only this class's sources: the poller warms the latest-quote cache from the
         // newest stored tick whatever its source, and a newer leftover row would make the cache
         // drop this test's quote as older. The collection runs one class at a time.
-        await using var db = fixture.CreateDbContext();
         // Foreign-key order: explanations and events point at moves.
-        await db.Explanations.ExecuteDeleteAsync(Ct);
-        await db.PriceEvents.ExecuteDeleteAsync(Ct);
-        await db.PriceMoves.ExecuteDeleteAsync(Ct);
-        await db.PriceTicks.ExecuteDeleteAsync(Ct);
-        await db.PriceSources.Where(s => s.Code == Primary || s.Code == Secondary)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(s => s.LastSuccessAt, (DateTimeOffset?)null)
-                .SetProperty(s => s.LastFailureAt, (DateTimeOffset?)null)
-                .SetProperty(s => s.LastFailureReason, (string?)null), Ct);
+        await fixture.ClearAsync("explanations", "price_events", "price_moves", "price_ticks");
+        // Seeded by the migration, so reset rather than deleted. The app never clears a stamp.
+        await fixture.ExecuteSqlAsync($"""
+            UPDATE price_sources SET "LastSuccessAt" = NULL, "LastFailureAt" = NULL, "LastFailureReason" = NULL
+            WHERE "Code" IN ({Primary}, {Secondary})
+            """);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -117,14 +113,13 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
     /// before the save, so asserting straight after it races. Polls on the real clock, which is
     /// what drives the thread-pool hop and the round trip.
     /// </remarks>
-    private async Task WaitUntilAsync(Func<AurumDbContext, Task<bool>> condition, string because)
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition, string because)
     {
         var deadline = DateTime.UtcNow + CallTimeout;
 
         while (DateTime.UtcNow < deadline)
         {
-            await using var db = fixture.CreateDbContext();
-            if (await condition(db))
+            if (await condition())
             {
                 return;
             }
@@ -134,6 +129,30 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
 
         Assert.Fail($"Timed out waiting for {because}.");
     }
+
+    private async Task<PriceSourceRow> SourceAsync(string code)
+    {
+        await using var scope = fixture.CreateScope();
+        var all = await scope.ServiceProvider.GetRequiredService<IPriceSourceRepository>().GetAllAsync(Ct);
+        return all.Single(s => s.Code == code);
+    }
+
+    /// <summary>Stamps a failure the way a poll does, for a test that needs an earlier one.</summary>
+    private async Task RecordFailureAsync(string code, string reason, DateTimeOffset at)
+    {
+        await using var scope = fixture.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IPriceSourceRepository>()
+            .RecordAttemptsAsync([new PriceSourceAttempt(code, false, reason)], at, Ct);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Ct);
+    }
+
+    private async Task<bool> HasTickAtAsync(DateTimeOffset observedAt) => (await fixture.QueryAsync<bool>(
+        $"""SELECT EXISTS (SELECT 1 FROM price_ticks WHERE "ObservedAt" = {observedAt}) AS "Value" """)).Single();
+
+    private async Task<bool> HasTickFromAsync(string sourceCode) => (await fixture.QueryAsync<bool>(
+        $"""SELECT EXISTS (SELECT 1 FROM price_ticks WHERE "SourceCode" = {sourceCode}) AS "Value" """)).Single();
+
+    private async Task<bool> HasEventAsync() => await fixture.CountRowsAsync("price_events") > 0;
 
     /// <summary>
     /// <see cref="WaitUntilAsync"/> for the in-memory cache: the poller records after the feed
@@ -305,39 +324,33 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(db => db.PriceTicks.AnyAsync(t => t.SourceCode == Secondary, Ct),
-                "the tick to be persisted");
+            await WaitUntilAsync(() => HasTickFromAsync(Secondary), "the tick to be persisted");
         }
         finally
         {
             await poller.StopAsync(Ct);
         }
 
-        await using var db = fixture.CreateDbContext();
+        await using (var scope = fixture.CreateScope())
+        {
+            // The table was emptied first, so the latest tick is the only one.
+            var tick = await scope.ServiceProvider.GetRequiredService<IPriceTickRepository>().GetLatestAsync(SupportedSymbol.Gold, Ct);
+            Assert.Equal((Secondary, 4_000m), (tick?.SourceCode, tick?.Mid));
+        }
 
-        var tick = await db.PriceTicks.AsNoTracking()
-            .SingleAsync(t => t.SourceCode == Secondary, Ct);
-        Assert.Equal(4_000m, tick.Mid);
-
-        var faulted = await db.PriceSources.AsNoTracking().SingleAsync(s => s.Code == Primary, Ct);
+        var faulted = await SourceAsync(Primary);
         Assert.Equal(Start, faulted.LastFailureAt);
         Assert.Equal("HTTP 503 Service Unavailable.", faulted.LastFailureReason);
         Assert.Null(faulted.LastSuccessAt);
 
-        var served = await db.PriceSources.AsNoTracking().SingleAsync(s => s.Code == Secondary, Ct);
+        var served = await SourceAsync(Secondary);
         Assert.Equal(Start, served.LastSuccessAt);
     }
 
     [Fact]
     public async Task Success_no_longer_clears_the_last_failure_reason()
     {
-        await using (var seed = fixture.CreateDbContext())
-        {
-            var source = await seed.PriceSources.SingleAsync(s => s.Code == Secondary, Ct);
-            source.LastFailureAt = Start.AddDays(-1);
-            source.LastFailureReason = "yesterday's outage";
-            await seed.SaveChangesAsync(Ct);
-        }
+        await RecordFailureAsync(Secondary, "yesterday's outage", Start.AddDays(-1));
 
         var feed = new ScriptedPriceFeed(_ => Quote(Secondary,
             [new SourceAttempt(Secondary, SourceAttemptOutcome.Success)]));
@@ -348,8 +361,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(
-                db => db.PriceSources.AnyAsync(s => s.Code == Secondary && s.LastSuccessAt != null, Ct),
+            await WaitUntilAsync(async () => (await SourceAsync(Secondary)).LastSuccessAt != null,
                 "the success stamp to be written");
         }
         finally
@@ -357,8 +369,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
             await poller.StopAsync(Ct);
         }
 
-        await using var db = fixture.CreateDbContext();
-        var served = await db.PriceSources.AsNoTracking().SingleAsync(s => s.Code == Secondary, Ct);
+        var served = await SourceAsync(Secondary);
 
         // It used to null the reason while leaving LastFailureAt set, producing rows that assert a
         // failure at a timestamp with no reason for it. Both persist now; a reader tells current
@@ -371,13 +382,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task A_circuit_skip_does_not_overwrite_the_fault_that_opened_it()
     {
-        await using (var seed = fixture.CreateDbContext())
-        {
-            var source = await seed.PriceSources.SingleAsync(s => s.Code == Primary, Ct);
-            source.LastFailureAt = Start.AddMinutes(-10);
-            source.LastFailureReason = "HTTP 503 Service Unavailable.";
-            await seed.SaveChangesAsync(Ct);
-        }
+        await RecordFailureAsync(Primary, "HTTP 503 Service Unavailable.", Start.AddMinutes(-10));
 
         var feed = new ScriptedPriceFeed(_ => Quote(Secondary,
         [
@@ -391,8 +396,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(
-                db => db.PriceSources.AnyAsync(s => s.Code == Secondary && s.LastSuccessAt != null, Ct),
+            await WaitUntilAsync(async () => (await SourceAsync(Secondary)).LastSuccessAt != null,
                 "the poll to finish");
         }
         finally
@@ -400,8 +404,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
             await poller.StopAsync(Ct);
         }
 
-        await using var db = fixture.CreateDbContext();
-        var skipped = await db.PriceSources.AsNoTracking().SingleAsync(s => s.Code == Primary, Ct);
+        var skipped = await SourceAsync(Primary);
 
         // The source produced no new evidence, so stamping "circuit open" here would erase the one
         // thing an operator needs: why it opened.
@@ -427,8 +430,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(
-                db => db.PriceSources.AnyAsync(s => s.Code == Primary && s.LastFailureAt != null, Ct),
+            await WaitUntilAsync(async () => (await SourceAsync(Primary)).LastFailureAt != null,
                 "the outage to be projected");
         }
         finally
@@ -436,13 +438,9 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
             await poller.StopAsync(Ct);
         }
 
-        await using var db = fixture.CreateDbContext();
-
         // Circuit state is authoritative but in-memory. price_sources is the only place an
         // operator can see why the feed is dark, and a total outage is when they go looking.
-        var sources = await db.PriceSources.AsNoTracking()
-            .Where(s => s.Code == Primary || s.Code == Secondary)
-            .ToListAsync(Ct);
+        var sources = new[] { await SourceAsync(Primary), await SourceAsync(Secondary) };
 
         Assert.All(sources, source =>
         {
@@ -450,8 +448,8 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
             Assert.Equal(Start, source.LastFailureAt);
         });
 
-        Assert.Empty(await db.PriceTicks.AsNoTracking()
-            .Where(t => t.SourceCode == Primary || t.SourceCode == Secondary).ToListAsync(Ct));
+        Assert.False(await HasTickFromAsync(Primary));
+        Assert.False(await HasTickFromAsync(Secondary));
     }
 
     /// <summary>
@@ -487,8 +485,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(Unseeded, cached.Value.Quote.SourceCode);
 
         // And the database never got it, so the cached price is one the save would have lost.
-        await using var db = fixture.CreateDbContext();
-        Assert.False(await db.PriceTicks.AnyAsync(t => t.SourceCode == Unseeded, Ct));
+        Assert.False(await HasTickFromAsync(Unseeded));
     }
 
     [Fact]
@@ -516,8 +513,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
 
             // The failed poll's projection is its last side effect, so once it is visible the
             // poll has finished and anything it was going to do to the cache, it has done.
-            await WaitUntilAsync(
-                db => db.PriceSources.AnyAsync(s => s.Code == Primary && s.LastFailureAt != null, Ct),
+            await WaitUntilAsync(async () => (await SourceAsync(Primary)).LastFailureAt != null,
                 "the failed poll to finish");
         }
         finally
@@ -585,20 +581,20 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(db => db.PriceTicks.AnyAsync(t => t.ObservedAt == Start, Ct),
-                "the first tick to be persisted");
+            await WaitUntilAsync(() => HasTickAtAsync(Start), "the first tick to be persisted");
 
             clock.Advance(PollInterval);
             await feed.WaitForCallAsync(2).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(db => db.PriceEvents.AnyAsync(Ct), "the event to be saved");
+            await WaitUntilAsync(HasEventAsync, "the event to be saved");
         }
         finally
         {
             await poller.StopAsync(Ct);
         }
 
-        await using var db = fixture.CreateDbContext();
-        var saved = await db.PriceEvents.AsNoTracking().SingleAsync(Ct);
+        var saved = Assert.Single(await fixture.QueryAsync<StoredEvent>($"""
+            SELECT "WindowCode", "Direction", "WindowStartedAt", "WindowEndedAt", "SourceCode", "MoveId" FROM price_events
+            """));
 
         Assert.Equal(DeltaWindow.FiveMinutes.Code, saved.WindowCode);
         Assert.Equal(PriceEventDirection.Up, saved.Direction);
@@ -607,12 +603,16 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.Equal(Primary, saved.SourceCode);
 
         // Grouped into a move, which is queued once (D-32).
-        var move = await db.PriceMoves.AsNoTracking().SingleAsync(Ct);
-        Assert.Equal(move.Id, saved.MoveId);
-        var explanation = await db.Explanations.AsNoTracking().SingleAsync(Ct);
-        Assert.Equal(move.Id, explanation.MoveId);
-        Assert.Equal(ExplanationStatus.Waiting, explanation.Status);
+        var moveId = Assert.Single(await fixture.QueryAsync<long>($"""SELECT "Id" AS "Value" FROM price_moves"""));
+        Assert.Equal(moveId, saved.MoveId);
+        var explanation = Assert.Single(await fixture.QueryAsync<StoredExplanation>($"""SELECT "MoveId", "Status" FROM explanations"""));
+        Assert.Equal((moveId, ExplanationStatus.Waiting), (explanation.MoveId, explanation.Status));
     }
+
+    private sealed record StoredEvent(
+        string WindowCode, string Direction, DateTimeOffset WindowStartedAt, DateTimeOffset WindowEndedAt, string SourceCode, long? MoveId);
+
+    private sealed record StoredExplanation(long MoveId, string Status);
 
     /// <summary>
     /// A grouping failure rolls back the whole poll's events: an event without a move would never
@@ -644,8 +644,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(db => db.PriceTicks.AnyAsync(t => t.ObservedAt == Start, Ct),
-                "the first tick to be persisted");
+            await WaitUntilAsync(() => HasTickAtAsync(Start), "the first tick to be persisted");
 
             clock.Advance(PollInterval);
             await feed.WaitForCallAsync(2).WaitAsync(CallTimeout, Ct);
@@ -659,12 +658,11 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
             await poller.StopAsync(Ct);
         }
 
-        await using var db = fixture.CreateDbContext();
         // The tick was saved before the events, so it stays (D-18).
-        Assert.True(await db.PriceTicks.AnyAsync(t => t.ObservedAt == Start + PollInterval, Ct));
-        Assert.False(await db.PriceEvents.AnyAsync(Ct));
-        Assert.False(await db.PriceMoves.AnyAsync(Ct));
-        Assert.False(await db.Explanations.AnyAsync(Ct));
+        Assert.True(await HasTickAtAsync(Start + PollInterval));
+        Assert.Equal(0, await fixture.CountRowsAsync("price_events"));
+        Assert.Equal(0, await fixture.CountRowsAsync("price_moves"));
+        Assert.Equal(0, await fixture.CountRowsAsync("explanations"));
     }
 
     /// <summary>
@@ -696,8 +694,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(db => db.PriceTicks.AnyAsync(t => t.ObservedAt == Start, Ct),
-                "the first tick to be persisted");
+            await WaitUntilAsync(() => HasTickAtAsync(Start), "the first tick to be persisted");
 
             clock.Advance(PollInterval);
             await feed.WaitForCallAsync(2).WaitAsync(CallTimeout, Ct);
@@ -712,9 +709,8 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
             await poller.StopAsync(Ct);
         }
 
-        await using var db = fixture.CreateDbContext();
-        Assert.False(await db.PriceTicks.AnyAsync(t => t.ObservedAt == Start + PollInterval, Ct));
-        Assert.False(await db.PriceEvents.AnyAsync(Ct));
+        Assert.False(await HasTickAtAsync(Start + PollInterval));
+        Assert.False(await HasEventAsync());
     }
 
     /// <summary>
@@ -727,8 +723,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         var tickSavedAtPublish = false;
         var broadcaster = new RecordingBroadcaster(async _ =>
         {
-            await using var db = fixture.CreateDbContext();
-            tickSavedAtPublish = await db.PriceTicks.AnyAsync(t => t.ObservedAt == Start, Ct);
+            tickSavedAtPublish = await HasTickAtAsync(Start);
         });
 
         var feed = new ScriptedPriceFeed(_ => Quote(Primary,
@@ -775,12 +770,11 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         try
         {
             await feed.WaitForCallAsync(1).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(db => db.PriceTicks.AnyAsync(t => t.ObservedAt == Start, Ct),
-                "the first tick to be persisted");
+            await WaitUntilAsync(() => HasTickAtAsync(Start), "the first tick to be persisted");
 
             clock.Advance(PollInterval);
             await feed.WaitForCallAsync(2).WaitAsync(CallTimeout, Ct);
-            await WaitUntilAsync(db => db.PriceEvents.AnyAsync(Ct), "the event to be saved");
+            await WaitUntilAsync(HasEventAsync, "the event to be saved");
         }
         finally
         {

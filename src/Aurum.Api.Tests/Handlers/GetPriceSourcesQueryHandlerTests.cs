@@ -2,11 +2,11 @@ using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.Prices.Handlers.Queries;
 using Aurum.App.Application.Prices.Queries;
 using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Quota;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.Infrastructure.Pricing;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -32,14 +32,9 @@ public class GetPriceSourcesQueryHandlerTests(PostgresFixture fixture) : IAsyncL
     private readonly FakeTimeProvider _clock = new(Now);
     private readonly Mock<IQuotaGovernor> _quota = new();
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.PriceSources.ExecuteUpdateAsync(s => s
-            .SetProperty(r => r.LastSuccessAt, (DateTimeOffset?)null)
-            .SetProperty(r => r.LastFailureAt, (DateTimeOffset?)null)
-            .SetProperty(r => r.LastFailureReason, (string?)null));
-    }
+    // The migration seeds these rows, so they are reset rather than deleted. The app never clears a stamp.
+    public Task InitializeAsync() => fixture.ExecuteSqlAsync(
+        $"""UPDATE price_sources SET "LastSuccessAt" = NULL, "LastFailureAt" = NULL, "LastFailureReason" = NULL""");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -109,12 +104,12 @@ public class GetPriceSourcesQueryHandlerTests(PostgresFixture fixture) : IAsyncL
     [Fact]
     public async Task Handle_JoinsTheStoredRowAndTheCircuitBySourceCode()
     {
-        await using (var db = fixture.CreateDbContext())
+        await using (var scope = fixture.CreateScope())
         {
-            await db.PriceSources.Where(s => s.Code == ApiNinjas).ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.LastSuccessAt, Now.AddHours(-2))
-                .SetProperty(r => r.LastFailureAt, Now.AddMinutes(-1))
-                .SetProperty(r => r.LastFailureReason, "HTTP 503"));
+            var repository = scope.ServiceProvider.GetRequiredService<IPriceSourceRepository>();
+            await repository.RecordAttemptsAsync([new PriceSourceAttempt(ApiNinjas, true, null)], Now.AddHours(-2));
+            await repository.RecordAttemptsAsync([new PriceSourceAttempt(ApiNinjas, false, "HTTP 503")], Now.AddMinutes(-1));
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
         }
 
         var circuits = Circuits(GoldApi, ApiNinjas);

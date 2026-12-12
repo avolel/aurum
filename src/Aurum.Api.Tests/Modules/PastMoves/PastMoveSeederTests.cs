@@ -1,7 +1,8 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
-using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.DTOs.Macro;
+using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Pricing.Deltas;
@@ -57,28 +58,19 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
     /// <summary>One figure per series in the first year, which is what the seeder waits for.</summary>
     private async Task SeedMacroHistoryAsync()
     {
-        await using var db = fixture.CreateDbContext();
+        await using var scope = fixture.CreateScope();
+        var macro = scope.ServiceProvider.GetRequiredService<IMacroRepository>();
         foreach (var series in FredSeries.All)
         {
-            db.MacroSeries.Add(new MacroSeries
-            {
-                Provider = FredSeries.Provider,
-                Code = series.Code,
-                Title = series.Title,
-                Units = series.Units,
-                Frequency = series.Frequency,
-                Observations =
-                [
-                    new MacroObservation
-                    {
-                        ObservedOn = new DateOnly(2006, 1, 2),
-                        Value = 4.2m,
-                        ReleasedAt = series.IsRelease ? new DateTimeOffset(2006, 1, 2, 13, 30, 0, TimeSpan.Zero) : null,
-                    },
-                ],
-            });
+            await macro.UpsertObservationsAsync(
+                new NewMacroSeries(FredSeries.Provider, series.Code, series.Title, series.Units, series.Frequency),
+                [new MacroObservationValue(
+                    new DateOnly(2006, 1, 2),
+                    4.2m,
+                    series.IsRelease ? new DateTimeOffset(2006, 1, 2, 13, 30, 0, TimeSpan.Zero) : null)],
+                Ct);
         }
-        await db.SaveChangesAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     private async Task RunAsync(string? path = null, TimeProvider? clock = null)
