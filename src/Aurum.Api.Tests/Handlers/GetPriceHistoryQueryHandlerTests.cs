@@ -1,10 +1,12 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Handlers.Queries;
 using Aurum.App.Application.Prices.Queries;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Aurum.Api.Tests.Handlers;
@@ -34,9 +36,9 @@ public class GetPriceHistoryQueryHandlerTests(PostgresFixture fixture) : IAsyncL
         DateTimeOffset? from = null, DateTimeOffset? to = null)
     {
         var clock = new FakeTimeProvider(Now);
-        await using var db = fixture.CreateDbContext(clock);
+        await using var scope = fixture.CreateScope(clock);
 
-        return await new GetPriceHistoryQueryHandler(db, clock).Handle(
+        return await new GetPriceHistoryQueryHandler(scope.ServiceProvider.GetRequiredService<IPriceTickRepository>(), clock).Handle(
             new GetPriceHistoryQuery(symbol, from ?? From, to, limit, cursor), CancellationToken.None);
     }
 

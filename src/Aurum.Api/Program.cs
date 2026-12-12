@@ -12,6 +12,7 @@ using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
@@ -61,6 +62,9 @@ builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IMoveEmbeddingRepository, MoveEmbeddingRepository>();
 builder.Services.AddScoped<IMacroRepository, MacroRepository>();
+builder.Services.AddScoped<IPriceTickRepository, PriceTickRepository>();
+builder.Services.AddScoped<IPriceEventRepository, PriceEventRepository>();
+builder.Services.AddScoped<IPriceSourceRepository, PriceSourceRepository>();
 
 // ── Redis ─────────────────────────────────────────────────────────────────────────────────────
 

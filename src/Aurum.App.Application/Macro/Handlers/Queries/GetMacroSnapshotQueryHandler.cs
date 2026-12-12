@@ -1,9 +1,8 @@
 using Aurum.App.DTOs.Macro;
 using Aurum.App.Application.Macro.Queries;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.App.Application.Macro.Handlers.Queries;
 
@@ -21,7 +20,7 @@ namespace Aurum.App.Application.Macro.Handlers.Queries;
 /// "Newest" is the latest <c>ObservedOn</c>. <c>AgeDays</c> is worked out here only, so the endpoint
 /// and the explanation prompt can't disagree.
 /// </remarks>
-public sealed class GetMacroSnapshotQueryHandler(AurumDbContext db, TimeProvider clock)
+public sealed class GetMacroSnapshotQueryHandler(IMacroRepository macro, TimeProvider clock)
     : IRequestHandler<GetMacroSnapshotQuery, IReadOnlyList<MacroFigureDto>>
 {
     private static readonly List<string> ReleaseCodes =
@@ -36,16 +35,9 @@ public sealed class GetMacroSnapshotQueryHandler(AurumDbContext db, TimeProvider
         var asOf = request.AsOf?.ToUniversalTime() ?? clock.GetUtcNow();
         var asOfDay = NewYorkTime.Day(asOf);
 
-        var newest = await db.MacroObservations.AsNoTracking()
-            .Where(o => o.Value != null && o.Series.Provider == FredSeries.Provider)
-            .Where(o => (ReleaseCodes.Contains(o.Series.Code) && o.ReleasedAt <= asOf)
-                        || (MarketCodes.Contains(o.Series.Code) && o.ObservedOn < asOfDay))
-            .GroupBy(o => o.Series.Code)
-            .Select(g => g
-                .OrderByDescending(o => o.ObservedOn)
-                .Select(o => new { o.Series.Code, o.Series.Title, o.Series.Units, Value = o.Value!.Value, o.ObservedOn, o.ReleasedAt })
-                .First())
-            .ToDictionaryAsync(r => r.Code, cancellationToken);
+        var newest = (await macro.GetLatestFiguresAsync(
+                FredSeries.Provider, ReleaseCodes, asOf, MarketCodes, asOfDay, cancellationToken))
+            .ToDictionary(r => r.Code);
 
         return FredSeries.All
             .Where(s => newest.ContainsKey(s.Code))

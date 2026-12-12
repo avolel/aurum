@@ -1,11 +1,10 @@
 using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Queries;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Quota;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Aurum.App.Application.Prices.Handlers.Queries;
@@ -20,7 +19,7 @@ namespace Aurum.App.Application.Prices.Handlers.Queries;
 /// </remarks>
 public sealed class GetPriceSourcesQueryHandler(
     IOptions<PriceSourcesOptions> options,
-    AurumDbContext db,
+    IPriceSourceRepository sources,
     SourceCircuitStore circuits,
     IQuotaGovernor quota)
     : IRequestHandler<GetPriceSourcesQuery, IReadOnlyList<PriceSourceStatusDto>>
@@ -29,8 +28,8 @@ public sealed class GetPriceSourcesQueryHandler(
         GetPriceSourcesQuery request, CancellationToken cancellationToken)
     {
         // Ignore case, as RequireByCode does when it matches settings to a code.
-        var rows = await db.PriceSources.AsNoTracking()
-            .ToDictionaryAsync(r => r.Code, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        var rows = (await sources.GetAllAsync(cancellationToken))
+            .ToDictionary(r => r.Code, StringComparer.OrdinalIgnoreCase);
         var circuitsByCode = circuits.SnapshotAll()
             .ToDictionary(c => c.SourceCode, StringComparer.OrdinalIgnoreCase);
 
@@ -44,7 +43,7 @@ public sealed class GetPriceSourcesQueryHandler(
             var row = rows.GetValueOrDefault(source.SourceCode);
             var circuit = circuitsByCode.GetValueOrDefault(source.SourceCode);
 
-            // One at a time: the governor shares this handler's DbContext, which is not thread-safe.
+            // One at a time: the governor shares this scope's DbContext, which is not thread-safe.
             var status = source.Enabled ? await quota.GetStatusAsync(source.SourceCode, cancellationToken) : (QuotaStatus?)null;
 
             result.Add(new PriceSourceStatusDto(

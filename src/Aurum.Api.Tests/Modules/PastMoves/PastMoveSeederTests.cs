@@ -1,7 +1,6 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
-using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Entities.Macro;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
@@ -98,7 +97,6 @@ public sealed class PastMoveSeederTests(PostgresFixture fixture) : IAsyncLifetim
         await using var scope = fixture.CreateScope(clock);
         var services = scope.ServiceProvider;
         var seeder = new PastMoveSeeder(
-            services.GetRequiredService<AurumDbContext>(),
             services.GetRequiredService<IMoveEmbeddingRepository>(),
             services.GetRequiredService<IMacroRepository>(),
             ollama, clock,

@@ -1,3 +1,4 @@
+using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +32,9 @@ public interface IUserRepository
     Task LockUserAdministrationAsync(CancellationToken ct = default);
 
     Task<bool> UserNameExistsAsync(string userName, CancellationToken ct = default);
+
+    /// <summary>Not locked. Null if no such id.</summary>
+    Task<UserDto?> FindByIdAsync(long id, CancellationToken ct = default);
 
     /// <summary>False only before the first account, the one that may register without signing in.</summary>
     Task<bool> AnyAsync(CancellationToken ct = default);
@@ -71,6 +75,12 @@ public sealed class UserRepository(AurumDbContext db) : IUserRepository
         var normalized = User.NormalizeUserName(userName);
         return db.Users.AsNoTracking().AnyAsync(u => u.NormalizedUserName == normalized, ct);
     }
+
+    public Task<UserDto?> FindByIdAsync(long id, CancellationToken ct = default) =>
+        db.Users.AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new UserDto(u.Id, u.UserName, u.Role, u.Status, u.CreatedAt))
+            .FirstOrDefaultAsync(ct);
 
     public Task<bool> AnyAsync(CancellationToken ct = default) =>
         db.Users.AsNoTracking().AnyAsync(ct);

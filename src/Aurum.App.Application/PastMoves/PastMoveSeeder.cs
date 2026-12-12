@@ -2,7 +2,6 @@ using Aurum.App.Application.Macro.Handlers.Queries;
 using Aurum.App.Application.Macro.Queries;
 using Aurum.App.DTOs.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
-using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Pricing.Deltas;
@@ -19,11 +18,9 @@ namespace Aurum.App.Application.PastMoves;
 /// </summary>
 /// <remarks>
 /// Each row is saved on its own, so a pass that stops halfway keeps what it saved and the next
-/// one carries on. Scoped: it holds the scope's repositories, and the context the snapshot handler
-/// still needs until that handler reads through a repository.
+/// one carries on. Scoped: it holds the scope's repositories.
 /// </remarks>
 public sealed class PastMoveSeeder(
-    AurumDbContext db,
     IMoveEmbeddingRepository embeddings,
     IMacroRepository macroData,
     IOllamaClient ollama,
@@ -63,7 +60,7 @@ public sealed class PastMoveSeeder(
 
         var model = ollamaOptions.Value.Jobs[OllamaJob.Embed].Model;
         var stored = await embeddings.SeedTimesAsync(model, ct);
-        var snapshot = new GetMacroSnapshotQueryHandler(db, clock);
+        var snapshot = new GetMacroSnapshotQueryHandler(macroData, clock);
         var closes = DailyPriceCsv.Read(path);
         var now = clock.GetUtcNow();
         int added = 0, alreadyThere = 0;

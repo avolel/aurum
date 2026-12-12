@@ -83,6 +83,8 @@ public class PostgresFixture : IAsyncLifetime
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IPriceTickRepository, PriceTickRepository>();
+        services.AddScoped<IPriceEventRepository, PriceEventRepository>();
+        services.AddScoped<IPriceSourceRepository, PriceSourceRepository>();
         services.AddScoped<IMoveEmbeddingRepository, MoveEmbeddingRepository>();
         services.AddScoped<IMacroRepository, MacroRepository>();
 

@@ -1,10 +1,9 @@
 using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Queries;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.App.Application.Prices.Handlers.Queries;
 
@@ -17,7 +16,7 @@ namespace Aurum.App.Application.Prices.Handlers.Queries;
 /// boundary between them from repeating or skipping one. The cursor is the last returned row's
 /// <c>(DetectedAt, Id)</c>; the next page is strictly before it.
 /// </remarks>
-public sealed class GetPriceEventsQueryHandler(AurumDbContext db)
+public sealed class GetPriceEventsQueryHandler(IPriceEventRepository events)
     : IRequestHandler<GetPriceEventsQuery, CursorPage<PriceEventDto>>
 {
     public async Task<CursorPage<PriceEventDto>> Handle(GetPriceEventsQuery request, CancellationToken cancellationToken)
@@ -26,42 +25,16 @@ public sealed class GetPriceEventsQueryHandler(AurumDbContext db)
         var symbol = SupportedSymbol.Find(request.Symbol)!;
         var limit = PaginationHelper.ClampPageSize(request.Limit);
 
-        var events = db.PriceEvents.AsNoTracking().Where(e => e.Symbol == symbol);
+        Cursor? before = request.Cursor is not null && Cursor.TryDecode(request.Cursor, out var decoded) ? decoded : null;
 
-        if (request.Window is { } window)
-        {
-            events = events.Where(e => e.WindowCode == window);
-        }
-
-        if (request.MinPercent is { } minPercent)
-        {
-            // Size of the move, so falls count as well as rises. EF translates Math.Abs to abs().
-            events = events.Where(e => Math.Abs(e.DeltaPercent) >= minPercent);
-        }
-
-        if (request.Cursor is not null)
-        {
-            Cursor.TryDecode(request.Cursor, out var before);
-
-            // (DetectedAt, Id) < (before.Time, before.Id), written out: EF Core can't translate tuples.
-            events = events.Where(e => e.DetectedAt < before.Time || (e.DetectedAt == before.Time && e.Id < before.Id));
-        }
-
+        // MinPercent is the size of the move, so falls count as well as rises.
         // One extra row says whether another page exists without a COUNT.
-        var rows = await events
-            .OrderByDescending(e => e.DetectedAt).ThenByDescending(e => e.Id)
-            .Take(limit + 1)
-            .ToListAsync(cancellationToken);
+        var rows = await events.GetPageAsync(
+            symbol, request.Window, request.MinPercent, before, limit + 1, cancellationToken);
 
         var page = rows.Take(limit).ToList();
-        var nextCursor = rows.Count > limit ? new Cursor(page[^1].DetectedAt, page[^1].Id).Encode() : null;
+        var nextCursor = rows.Count > limit ? new Cursor(page[^1].Event.DetectedAt, page[^1].Id).Encode() : null;
 
-        return new CursorPage<PriceEventDto>(
-            page.Select(e => new PriceEventDto(
-                e.Symbol, e.DetectedAt, e.WindowCode, e.WindowStartedAt, e.WindowEndedAt, e.Direction,
-                e.StartMid, e.EndMid, e.DeltaAbsolute, e.DeltaPercent, e.VelocityPercentPerMinute,
-                e.Volatility, e.SampleCount, e.SourceCode, e.BaselineSourceCode, e.IsCrossSource,
-                e.ThresholdProfile, e.TriggeredRule)).ToList(),
-            nextCursor);
+        return new CursorPage<PriceEventDto>(page.Select(r => r.Event).ToList(), nextCursor);
     }
 }

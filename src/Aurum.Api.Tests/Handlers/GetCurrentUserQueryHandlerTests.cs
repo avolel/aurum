@@ -1,9 +1,12 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.Users.Handlers.Queries;
 using Aurum.App.Application.Users.Queries;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Data.Entities.Users;
+using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aurum.Api.Tests.Handlers;
 
@@ -39,8 +42,7 @@ public class GetCurrentUserQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
             id = user.Id;
         }
 
-        await using var read = fixture.CreateDbContext();
-        var dto = await new GetCurrentUserQueryHandler(read).Handle(new GetCurrentUserQuery(id), Ct);
+        var dto = await HandleAsync(id);
 
         Assert.NotNull(dto);
         Assert.Equal((id, "Alice", UserRoles.Admin, UserStatuses.Active), (dto.Id, dto.UserName, dto.Role, dto.Status));
@@ -49,8 +51,13 @@ public class GetCurrentUserQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
     [Fact]
     public async Task Handle_WithMissingId_ReturnsNull()
     {
-        await using var db = fixture.CreateDbContext();
+        Assert.Null(await HandleAsync(-1));
+    }
 
-        Assert.Null(await new GetCurrentUserQueryHandler(db).Handle(new GetCurrentUserQuery(-1), Ct));
+    private async Task<UserDto?> HandleAsync(long id)
+    {
+        await using var scope = fixture.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+        return await new GetCurrentUserQueryHandler(users).Handle(new GetCurrentUserQuery(id), Ct);
     }
 }

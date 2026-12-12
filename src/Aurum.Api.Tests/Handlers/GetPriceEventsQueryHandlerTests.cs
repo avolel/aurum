@@ -1,12 +1,14 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Handlers.Queries;
 using Aurum.App.Application.Prices.Queries;
+using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aurum.Api.Tests.Handlers;
 
@@ -61,9 +63,9 @@ public class GetPriceEventsQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
         int? limit = null, string? cursor = null, string symbol = SupportedSymbol.Gold,
         string? window = null, decimal? minPercent = null)
     {
-        await using var db = fixture.CreateDbContext();
+        await using var scope = fixture.CreateScope();
 
-        return await new GetPriceEventsQueryHandler(db).Handle(
+        return await new GetPriceEventsQueryHandler(scope.ServiceProvider.GetRequiredService<IPriceEventRepository>()).Handle(
             new GetPriceEventsQuery(symbol, window, minPercent, limit, cursor), CancellationToken.None);
     }
 

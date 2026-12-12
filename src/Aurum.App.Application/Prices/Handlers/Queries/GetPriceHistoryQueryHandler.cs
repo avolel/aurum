@@ -1,10 +1,9 @@
 using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Queries;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.App.Application.Prices.Handlers.Queries;
 
@@ -21,16 +20,16 @@ namespace Aurum.App.Application.Prices.Handlers.Queries;
 /// <c>clock.GetUtcNow()</c>.</item>
 /// <item>Ordered by <c>ObservedAt</c>, then <c>Id</c>. <c>Id</c> breaks ties: two sources can report the
 /// same <c>ObservedAt</c>.</item>
-/// <item>With a cursor, only rows strictly after it: <c>(ObservedAt, Id) &gt; (cursor.Time, cursor.Id)</c>.
-/// EF Core does not translate C# tuple comparison; write it out.</item>
+/// <item>With a cursor, only rows strictly after it: <c>(ObservedAt, Id) &gt; (cursor.Time, cursor.Id)</c>.</item>
 /// <item>Page size is <see cref="PaginationHelper.ClampPageSize"/> of <c>Limit</c>. Read one row more
 /// than that to learn whether another page exists, and do not return the extra row.</item>
 /// <item><c>NextCursor</c> is the last returned row's <c>(ObservedAt, Id)</c>, encoded with
 /// <see cref="Cursor.Encode"/>, or null when no row follows it.</item>
-/// <item><c>AsNoTracking()</c>: read-only. The validator has already checked the cursor decodes.</item>
+/// <item>The validator has already checked the cursor decodes.</item>
 /// </list>
+/// The query itself is <see cref="IPriceTickRepository.GetPageAsync"/>.
 /// </remarks>
-public sealed class GetPriceHistoryQueryHandler(AurumDbContext db, TimeProvider clock)
+public sealed class GetPriceHistoryQueryHandler(IPriceTickRepository ticks, TimeProvider clock)
     : IRequestHandler<GetPriceHistoryQuery, CursorPage<PriceTickDto>>
 {
     public async Task<CursorPage<PriceTickDto>> Handle(GetPriceHistoryQuery request, CancellationToken cancellationToken)
@@ -41,28 +40,14 @@ public sealed class GetPriceHistoryQueryHandler(AurumDbContext db, TimeProvider 
         var to = request.To?.ToUniversalTime() ?? clock.GetUtcNow();
         var limit = PaginationHelper.ClampPageSize(request.Limit);
 
-        var ticks = db.PriceTicks.AsNoTracking()
-            .Where(t => t.Symbol == symbol && t.ObservedAt >= from && t.ObservedAt < to);
-
-        if (request.Cursor is not null)
-        {
-            Cursor.TryDecode(request.Cursor, out var after);
-
-            // (ObservedAt, Id) > (after.Time, after.Id), written out: EF Core can't translate tuples.
-            ticks = ticks.Where(t => t.ObservedAt > after.Time || (t.ObservedAt == after.Time && t.Id > after.Id));
-        }
+        Cursor? after = request.Cursor is not null && Cursor.TryDecode(request.Cursor, out var decoded) ? decoded : null;
 
         // One extra row says whether another page exists without a COUNT.
-        var rows = await ticks
-            .OrderBy(t => t.ObservedAt).ThenBy(t => t.Id)
-            .Take(limit + 1)
-            .ToListAsync(cancellationToken);
+        var rows = await ticks.GetPageAsync(symbol, from, to, after, limit + 1, cancellationToken);
 
         var page = rows.Take(limit).ToList();
-        var nextCursor = rows.Count > limit ? new Cursor(page[^1].ObservedAt, page[^1].Id).Encode() : null;
+        var nextCursor = rows.Count > limit ? new Cursor(page[^1].Tick.ObservedAt, page[^1].Id).Encode() : null;
 
-        return new CursorPage<PriceTickDto>(
-            page.Select(t => new PriceTickDto(t.ObservedAt, t.ReceivedAt, t.Mid, t.Bid, t.Ask, t.SourceCode)).ToList(),
-            nextCursor);
+        return new CursorPage<PriceTickDto>(page.Select(r => r.Tick).ToList(), nextCursor);
     }
 }

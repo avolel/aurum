@@ -1,10 +1,12 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.DTOs.Macro;
 using Aurum.App.Application.Macro.Handlers.Queries;
 using Aurum.App.Application.Macro.Queries;
+using Aurum.App.DTOs.Macro;
 using Aurum.App.Infrastructure.Data.Entities.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Aurum.Api.Tests.Handlers;
@@ -53,8 +55,8 @@ public class GetMacroSnapshotQueryHandlerTests(PostgresFixture fixture) : IAsync
     private async Task<IReadOnlyList<MacroFigureDto>> HandleAsync(DateTimeOffset? asOf = null)
     {
         var clock = new FakeTimeProvider(Now);
-        await using var db = fixture.CreateDbContext(clock);
-        return await new GetMacroSnapshotQueryHandler(db, clock).Handle(new GetMacroSnapshotQuery(asOf), CancellationToken.None);
+        await using var scope = fixture.CreateScope(clock);
+        return await new GetMacroSnapshotQueryHandler(scope.ServiceProvider.GetRequiredService<IMacroRepository>(), clock).Handle(new GetMacroSnapshotQuery(asOf), CancellationToken.None);
     }
 
     [Fact]

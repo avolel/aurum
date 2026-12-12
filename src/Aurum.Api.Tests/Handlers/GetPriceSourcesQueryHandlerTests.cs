@@ -1,11 +1,13 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Handlers.Queries;
 using Aurum.App.Application.Prices.Queries;
-using Aurum.App.Infrastructure.Pricing;
+using Aurum.App.DTOs.Prices;
+using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Pricing.Quota;
 using Aurum.App.Infrastructure.Pricing.Sources;
+using Aurum.App.Infrastructure.Pricing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -47,9 +49,10 @@ public class GetPriceSourcesQueryHandlerTests(PostgresFixture fixture) : IAsyncL
     private async Task<IReadOnlyList<PriceSourceStatusDto>> HandleAsync(
         IOptions<PriceSourcesOptions> settings, SourceCircuitStore circuits)
     {
-        await using var db = fixture.CreateDbContext();
+        await using var scope = fixture.CreateScope();
+        var sources = scope.ServiceProvider.GetRequiredService<IPriceSourceRepository>();
 
-        return await new GetPriceSourcesQueryHandler(settings, db, circuits, _quota.Object)
+        return await new GetPriceSourcesQueryHandler(settings, sources, circuits, _quota.Object)
             .Handle(new GetPriceSourcesQuery(), CancellationToken.None);
     }
 
