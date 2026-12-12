@@ -80,8 +80,7 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
         // Stopping the host makes the log drain write everything still queued.
         await _factory.DisposeAsync();
 
-        await using var db = postgres.CreateDbContext();
-        var rows = await db.Database.SqlQuery<string>($"SELECT app_logs::text AS \"Value\" FROM app_logs").ToListAsync();
+        var rows = await postgres.AppLogsAsTextAsync();
 
         Assert.NotEmpty(rows);
         foreach (var secret in new[] { token, Password, WrongPassword, TooShortPassword, NewPassword })
@@ -90,6 +89,7 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
         }
 
         // The other half of the point: signed-in rows do say who it was.
+        await using var db = postgres.CreateDbContext();
         Assert.True(await db.AppLogs.AnyAsync(l => l.UserId != null), "No log row carries a UserId.");
     }
 

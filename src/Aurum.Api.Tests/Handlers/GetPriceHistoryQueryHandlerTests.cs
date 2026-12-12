@@ -5,7 +5,6 @@ using Aurum.App.Application.Prices.Queries;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Aurum.Api.Tests.Handlers;
@@ -25,12 +24,8 @@ public class GetPriceHistoryQueryHandlerTests(PostgresFixture fixture) : IAsyncL
 
     private static readonly DateTimeOffset From = Now.AddHours(-1);
 
-    public async Task InitializeAsync()
-    {
-        // Every tick, not only this class's: the handler reads any row in range whatever its source.
-        await using var db = fixture.CreateDbContext();
-        await db.PriceTicks.ExecuteDeleteAsync();
-    }
+    // Every tick, not only this class's: the handler reads any row in range whatever its source.
+    public Task InitializeAsync() => fixture.ClearAsync("price_ticks");
 
     public Task DisposeAsync() => Task.CompletedTask;
 

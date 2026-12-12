@@ -3,7 +3,6 @@ using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -27,13 +26,9 @@ public class LatestQuoteCacheWarmupTests(PostgresFixture fixture) : IAsyncLifeti
 
     private static readonly DateTimeOffset Now = PostgresFixture.RecentMinute;
 
-    public async Task InitializeAsync()
-    {
-        // Every tick, not only this class's: warm-up reads the newest row per symbol whatever its
-        // source. Safe because the collection runs one class at a time.
-        await using var db = fixture.CreateDbContext();
-        await db.PriceTicks.ExecuteDeleteAsync(Ct);
-    }
+    // Every tick, not only this class's: warm-up reads the newest row per symbol whatever its
+    // source. Safe because the collection runs one class at a time.
+    public Task InitializeAsync() => fixture.ClearAsync("price_ticks");
 
     public Task DisposeAsync() => Task.CompletedTask;
 

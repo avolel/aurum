@@ -119,15 +119,10 @@ public class MoveEmbeddingSqlTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task The_HNSW_index_exists()
     {
-        await using var db = fixture.CreateDbContext();
+        var definition = await fixture.IndexDefinitionAsync("IX_move_embeddings_Embedding");
 
-        var definition = await db.Database
-            .SqlQuery<string>($"""
-                SELECT indexdef AS "Value" FROM pg_indexes
-                 WHERE tablename = 'move_embeddings' AND indexname = 'IX_move_embeddings_Embedding'
-                """)
-            .SingleAsync(Ct);
-
+        Assert.NotNull(definition);
+        Assert.Contains("ON public.move_embeddings ", definition);
         Assert.Contains("USING hnsw", definition);
         Assert.Contains("vector_cosine_ops", definition);
     }

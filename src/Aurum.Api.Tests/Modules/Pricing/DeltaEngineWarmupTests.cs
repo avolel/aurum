@@ -2,7 +2,6 @@ using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Constants;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -25,11 +24,7 @@ public class DeltaEngineWarmupTests(PostgresFixture fixture) : IAsyncLifetime
 
     private static readonly DateTimeOffset Now = PostgresFixture.RecentMinute;
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.PriceTicks.ExecuteDeleteAsync(Ct);
-    }
+    public Task InitializeAsync() => fixture.ClearAsync("price_ticks");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
