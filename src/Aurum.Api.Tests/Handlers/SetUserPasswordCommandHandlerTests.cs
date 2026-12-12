@@ -3,7 +3,6 @@ using Aurum.App.DTOs.Users;
 using Aurum.App.Application.Users.Handlers.Commands;
 using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
-using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
 using Moq;
@@ -26,20 +25,13 @@ public class SetUserPasswordCommandHandlerTests
     [Fact]
     public async Task Handle_ExistingUser_SetsPasswordAndEndsEverySession()
     {
-        var user = new User
-        {
-            Id = UserId,
-            UserName = "alice",
-            NormalizedUserName = "ALICE",
-            PasswordHash = "old",
-            Role = UserRoles.User,
-            Status = UserStatuses.Active,
-        };
-        _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserCredentials(UserId, UserRoles.User, UserStatuses.Active, "old", 0, null));
 
         Assert.Equal(UserCommandOutcome.Done, await SetAsync());
 
-        Assert.True(_passwords.Verify(user.PasswordHash, New));
+        _users.Verify(u => u.SetPasswordHashAsync(
+            UserId, It.Is<string>(hash => _passwords.Verify(hash, New)), It.IsAny<CancellationToken>()), Times.Once);
         _sessions.Verify(s => s.RevokeAllAsync(UserId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -48,6 +40,8 @@ public class SetUserPasswordCommandHandlerTests
     {
         Assert.Equal(UserCommandOutcome.NotFound, await SetAsync(userId: 99));
 
+        _users.Verify(u => u.SetPasswordHashAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
         _sessions.VerifyNoOtherCalls();
     }
 }

@@ -2,10 +2,9 @@ using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.Users.Handlers.Queries;
 using Aurum.App.Application.Users.Queries;
 using Aurum.App.DTOs.Users;
-using Aurum.App.Infrastructure.Data.Entities.Users;
+using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Aurum.Api.Tests.Handlers;
@@ -15,11 +14,7 @@ public class GetCurrentUserQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
 {
     private static CancellationToken Ct => CancellationToken.None;
 
-    public async Task InitializeAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.Users.ExecuteDeleteAsync(Ct);
-    }
+    public Task InitializeAsync() => fixture.ClearAsync("users");
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -27,19 +22,12 @@ public class GetCurrentUserQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
     public async Task Handle_WithExistingId_ReturnsDto()
     {
         long id;
-        await using (var db = fixture.CreateDbContext())
+        await using (var scope = fixture.CreateScope())
         {
-            var user = new User
-            {
-                UserName = "Alice",
-                NormalizedUserName = "ALICE",
-                PasswordHash = "hash",
-                Role = UserRoles.Admin,
-                Status = UserStatuses.Active,
-            };
-            db.Users.Add(user);
-            await db.SaveChangesAsync(Ct);
-            id = user.Id;
+            var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+            users.Add(new NewUser("Alice", "hash", UserRoles.Admin));
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Ct);
+            id = (await users.FindByUserNameAsync("Alice", Ct))!.Id;
         }
 
         var dto = await HandleAsync(id);

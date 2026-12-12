@@ -25,7 +25,7 @@ public sealed class ChangeOwnPasswordCommandHandler(IUserRepository users, IPass
             return UserCommandOutcome.WrongPassword;
         }
 
-        user.PasswordHash = passwords.Hash(command.NewPassword);
+        await users.SetPasswordHashAsync(user.Id, passwords.Hash(command.NewPassword), ct);
         await sessions.RevokeOthersAsync(user.Id, command.SessionHash, ct);
         return UserCommandOutcome.Done;
     }

@@ -3,7 +3,6 @@ using Aurum.App.DTOs.Users;
 using Aurum.App.Application.Users.Handlers.Commands;
 using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
-using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
 using Moq;
@@ -23,18 +22,16 @@ public class ChangeOwnPasswordCommandHandlerTests
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<ISessionStore> _sessions = new();
     private readonly PasswordService _passwords = new();
-    private readonly User _user = new()
-    {
-        Id = UserId,
-        UserName = "alice",
-        NormalizedUserName = "ALICE",
-        PasswordHash = CurrentHash,
-        Role = UserRoles.User,
-        Status = UserStatuses.Active,
-    };
+    private string? _savedHash;
 
-    public ChangeOwnPasswordCommandHandlerTests() =>
-        _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(_user);
+    public ChangeOwnPasswordCommandHandlerTests()
+    {
+        _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserCredentials(UserId, UserRoles.User, UserStatuses.Active, CurrentHash, 0, null));
+        _users.Setup(u => u.SetPasswordHashAsync(UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<long, string, CancellationToken>((_, hash, _) => _savedHash = hash)
+            .Returns(Task.CompletedTask);
+    }
 
     private Task<UserCommandOutcome> ChangeAsync(string currentPassword, long userId = UserId) =>
         new ChangeOwnPasswordCommandHandler(_users.Object, _passwords, _sessions.Object)
@@ -45,8 +42,9 @@ public class ChangeOwnPasswordCommandHandlerTests
     {
         Assert.Equal(UserCommandOutcome.Done, await ChangeAsync(Current));
 
-        Assert.True(_passwords.Verify(_user.PasswordHash, New));
-        Assert.False(_passwords.Verify(_user.PasswordHash, Current));
+        Assert.NotNull(_savedHash);
+        Assert.True(_passwords.Verify(_savedHash, New));
+        Assert.False(_passwords.Verify(_savedHash, Current));
         _sessions.Verify(s => s.RevokeOthersAsync(UserId, SessionHash, It.IsAny<CancellationToken>()), Times.Once);
         _sessions.Verify(s => s.RevokeAllAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -56,7 +54,7 @@ public class ChangeOwnPasswordCommandHandlerTests
     {
         Assert.Equal(UserCommandOutcome.WrongPassword, await ChangeAsync("not the password"));
 
-        Assert.Equal(CurrentHash, _user.PasswordHash);
+        Assert.Null(_savedHash);
         _sessions.VerifyNoOtherCalls();
     }
 

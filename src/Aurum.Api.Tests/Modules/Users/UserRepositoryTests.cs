@@ -1,8 +1,10 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Infrastructure.Data.Entities.Users;
+using Aurum.App.DTOs.Users;
+using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 
 namespace Aurum.Api.Tests.Modules.Users;
@@ -13,6 +15,8 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 {
     private static CancellationToken Ct => CancellationToken.None;
 
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
+
     public async Task InitializeAsync()
     {
         await using var db = fixture.CreateDbContext();
@@ -21,33 +25,53 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private static User NewUser(string userName, string role = UserRoles.User, string status = UserStatuses.Active) => new()
-    {
-        UserName = userName,
-        NormalizedUserName = User.NormalizeUserName(userName),
-        PasswordHash = "not-a-real-hash",
-        Role = role,
-        Status = status,
-    };
+    private UserRepository Repository(AurumDbContext db) => new(db, _clock);
 
-    private async Task<long> SeedAsync(User user)
+    private async Task<long> SeedAsync(string userName, string role = UserRoles.User, string status = UserStatuses.Active)
+    {
+        await using var db = fixture.CreateDbContext(_clock);
+        var users = Repository(db);
+        users.Add(new NewUser(userName, "not-a-real-hash", role));
+        await db.SaveChangesAsync(Ct);
+
+        var id = (await users.FindByUserNameAsync(userName, Ct))!.Id;
+        if (status != UserStatuses.Active)
+        {
+            await users.SetStatusAsync(id, status, 0, null, Ct);
+        }
+
+        return id;
+    }
+
+    private async Task<(string Hash, string Status, int Failed, DateTimeOffset? Until, DateTimeOffset? DeactivatedAt, DateTimeOffset UpdatedAt)>
+        RowAsync(long id)
     {
         await using var db = fixture.CreateDbContext();
-        new UserRepository(db).Add(user);
-        await db.SaveChangesAsync(Ct);
-        return user.Id;
+        var u = await db.Users.AsNoTracking().SingleAsync(u => u.Id == id, Ct);
+        return (u.PasswordHash, u.Status, u.FailedLoginCount, u.LockedUntil, u.DeactivatedAt, u.UpdatedAt);
+    }
+
+    [Fact]
+    public async Task Add_NewUser_StoresNormalizedNameAndStartsActive()
+    {
+        var id = await SeedAsync("Alice", UserRoles.Admin);
+        await using var db = fixture.CreateDbContext();
+
+        var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == id, Ct);
+
+        Assert.Equal(("Alice", "ALICE", UserRoles.Admin, UserStatuses.Active, _clock.GetUtcNow()),
+            (user.UserName, user.NormalizedUserName, user.Role, user.Status, user.CreatedAt));
     }
 
     [Fact]
     public async Task GetByUserNameForUpdateAsync_DifferentCaseAndSpaces_FindsUser()
     {
-        await SeedAsync(NewUser("Admin"));
+        var id = await SeedAsync("Admin");
         await using var db = fixture.CreateDbContext();
 
-        var user = await new UserRepository(db).GetByUserNameForUpdateAsync("  aDMIN ", Ct);
+        var user = await Repository(db).GetByUserNameForUpdateAsync("  aDMIN ", Ct);
 
-        Assert.NotNull(user);
-        Assert.Equal("Admin", user.UserName);
+        Assert.Equal(new UserCredentials(id, UserRoles.User, UserStatuses.Active, "not-a-real-hash", 0, null), user);
     }
 
     [Fact]
@@ -55,34 +79,17 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     {
         await using var db = fixture.CreateDbContext();
 
-        Assert.Null(await new UserRepository(db).GetByUserNameForUpdateAsync("nobody", Ct));
-    }
-
-    [Fact]
-    public async Task GetByUserNameForUpdateAsync_ChangedUser_SavesWithoutAttach()
-    {
-        // Sign-in changes the failure count on the user it loads, so it must come back tracked.
-        var id = await SeedAsync(NewUser("alice"));
-
-        await using (var db = fixture.CreateDbContext())
-        {
-            var user = await new UserRepository(db).GetByUserNameForUpdateAsync("alice", Ct);
-            user!.FailedLoginCount = 2;
-            await db.SaveChangesAsync(Ct);
-        }
-
-        await using var check = fixture.CreateDbContext();
-        Assert.Equal(2, (await check.Users.AsNoTracking().SingleAsync(u => u.Id == id, Ct)).FailedLoginCount);
+        Assert.Null(await Repository(db).GetByUserNameForUpdateAsync("nobody", Ct));
     }
 
     [Fact]
     public async Task GetByUserNameForUpdateAsync_InOpenTransaction_OtherWriterWaitsForCommit()
     {
         // The guarantee sign-in relies on: a lock command's UPDATE can't land until sign-in commits.
-        var id = await SeedAsync(NewUser("alice"));
+        var id = await SeedAsync("alice");
         await using var signIn = fixture.CreateDbContext();
         await using var transaction = await signIn.Database.BeginTransactionAsync(Ct);
-        await new UserRepository(signIn).GetByUserNameForUpdateAsync("alice", Ct);
+        await Repository(signIn).GetByUserNameForUpdateAsync("alice", Ct);
 
         await using var lockCommand = fixture.CreateDbContext();
         var update = lockCommand.Users.Where(u => u.Id == id)
@@ -99,28 +106,25 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Add_SameNameDifferentCase_UniqueIndexRejects()
     {
-        await SeedAsync(NewUser("Admin"));
+        await SeedAsync("Admin");
 
-        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => SeedAsync(NewUser("admin")));
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => SeedAsync("admin"));
 
         Assert.Equal(PostgresErrorCodes.UniqueViolation, Assert.IsType<PostgresException>(ex.InnerException).SqlState);
     }
 
     [Fact]
-    public async Task GetByIdForUpdateAsync_ChangedUser_SavesWithoutAttach()
+    public async Task GetByIdForUpdateAsync_LockedAdmin_ReturnsTheLockState()
     {
-        // Sign-in and the status command change the user they load, so it must come back tracked.
-        var id = await SeedAsync(NewUser("alice"));
+        var until = _clock.GetUtcNow().AddMinutes(15);
+        var id = await SeedAsync("alice", UserRoles.Admin);
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+        await users.SetStatusAsync(id, UserStatuses.Locked, 5, until, Ct);
 
-        await using (var db = fixture.CreateDbContext())
-        {
-            var user = await new UserRepository(db).GetByIdForUpdateAsync(id, Ct);
-            user!.FailedLoginCount = 3;
-            await db.SaveChangesAsync(Ct);
-        }
+        var user = await users.GetByIdForUpdateAsync(id, Ct);
 
-        await using var check = fixture.CreateDbContext();
-        Assert.Equal(3, (await check.Users.AsNoTracking().SingleAsync(u => u.Id == id, Ct)).FailedLoginCount);
+        Assert.Equal(new UserCredentials(id, UserRoles.Admin, UserStatuses.Locked, "not-a-real-hash", 5, until), user);
     }
 
     [Fact]
@@ -128,17 +132,17 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     {
         await using var db = fixture.CreateDbContext();
 
-        Assert.Null(await new UserRepository(db).GetByIdForUpdateAsync(-1, Ct));
+        Assert.Null(await Repository(db).GetByIdForUpdateAsync(-1, Ct));
     }
 
     [Fact]
     public async Task GetByIdForUpdateAsync_InOpenTransaction_OtherWriterWaitsForCommit()
     {
         // Lock, deactivate and password changes rely on this: a sign-in's UPDATE waits for their commit.
-        var id = await SeedAsync(NewUser("alice"));
+        var id = await SeedAsync("alice");
         await using var command = fixture.CreateDbContext();
         await using var transaction = await command.Database.BeginTransactionAsync(Ct);
-        await new UserRepository(command).GetByIdForUpdateAsync(id, Ct);
+        await Repository(command).GetByIdForUpdateAsync(id, Ct);
 
         await using var signIn = fixture.CreateDbContext();
         var update = signIn.Users.Where(u => u.Id == id)
@@ -157,11 +161,11 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
         // Register and status changes rely on this to run their check-then-write one at a time.
         await using var first = fixture.CreateDbContext();
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Ct);
-        await new UserRepository(first).LockUserAdministrationAsync(Ct);
+        await Repository(first).LockUserAdministrationAsync(Ct);
 
         await using var second = fixture.CreateDbContext();
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Ct);
-        var secondLock = new UserRepository(second).LockUserAdministrationAsync(Ct);
+        var secondLock = Repository(second).LockUserAdministrationAsync(Ct);
 
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         Assert.False(secondLock.IsCompleted, "The second transaction took the lock while the first held it.");
@@ -172,14 +176,59 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UserNameExistsAsync_DifferentCase_ReturnsTrue()
+    public async Task FindByUserNameAsync_DifferentCase_FindsUserElseNull()
     {
-        await SeedAsync(NewUser("alice"));
+        var id = await SeedAsync("alice");
         await using var db = fixture.CreateDbContext();
-        var users = new UserRepository(db);
+        var users = Repository(db);
 
-        Assert.True(await users.UserNameExistsAsync("ALICE", Ct));
-        Assert.False(await users.UserNameExistsAsync("bob", Ct));
+        Assert.Equal(new UserDto(id, "alice", UserRoles.User, UserStatuses.Active, _clock.GetUtcNow()),
+            await users.FindByUserNameAsync("ALICE", Ct));
+        Assert.Null(await users.FindByUserNameAsync("bob", Ct));
+    }
+
+    [Fact]
+    public async Task SetPasswordHashAsync_ExistingUser_WritesHashAndUpdatedAt()
+    {
+        var id = await SeedAsync("alice");
+        _clock.Advance(TimeSpan.FromHours(1));
+        await using var db = fixture.CreateDbContext();
+
+        await Repository(db).SetPasswordHashAsync(id, "new-hash", Ct);
+
+        var row = await RowAsync(id);
+        Assert.Equal(("new-hash", _clock.GetUtcNow()), (row.Hash, row.UpdatedAt));
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_ExistingUser_WritesTheLockFieldsAndUpdatedAt()
+    {
+        var id = await SeedAsync("alice");
+        _clock.Advance(TimeSpan.FromHours(1));
+        var until = _clock.GetUtcNow().AddMinutes(15);
+        await using var db = fixture.CreateDbContext();
+
+        await Repository(db).SetStatusAsync(id, UserStatuses.Locked, 5, until, Ct);
+
+        var row = await RowAsync(id);
+        Assert.Equal((UserStatuses.Locked, 5, until, _clock.GetUtcNow()), (row.Status, row.Failed, row.Until, row.UpdatedAt));
+    }
+
+    [Fact]
+    public async Task DeactivateAsync_AutoLockedUser_ClearsTheEndTimeAndStampsBoth()
+    {
+        var id = await SeedAsync("alice");
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+        await users.SetStatusAsync(id, UserStatuses.Locked, 5, _clock.GetUtcNow().AddMinutes(15), Ct);
+        _clock.Advance(TimeSpan.FromHours(1));
+        var at = _clock.GetUtcNow().AddMinutes(-5);
+
+        await users.DeactivateAsync(id, at, Ct);
+
+        var row = await RowAsync(id);
+        Assert.Equal((UserStatuses.Deactivated, 5, null, at, _clock.GetUtcNow()),
+            (row.Status, row.Failed, row.Until, row.DeactivatedAt, row.UpdatedAt));
     }
 
     [Fact]
@@ -187,25 +236,25 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     {
         await using (var db = fixture.CreateDbContext())
         {
-            Assert.False(await new UserRepository(db).AnyAsync(Ct));
+            Assert.False(await Repository(db).AnyAsync(Ct));
         }
 
-        await SeedAsync(NewUser("alice"));
+        await SeedAsync("alice");
 
         await using var after = fixture.CreateDbContext();
-        Assert.True(await new UserRepository(after).AnyAsync(Ct));
+        Assert.True(await Repository(after).AnyAsync(Ct));
     }
 
     [Fact]
     public async Task CountActiveAdminsAsync_MixedUsers_CountsOnlyActiveAdmins()
     {
-        await SeedAsync(NewUser("admin1", UserRoles.Admin));
-        await SeedAsync(NewUser("admin2", UserRoles.Admin));
-        await SeedAsync(NewUser("locked-admin", UserRoles.Admin, UserStatuses.Locked));
-        await SeedAsync(NewUser("gone-admin", UserRoles.Admin, UserStatuses.Deactivated));
-        await SeedAsync(NewUser("alice"));
+        await SeedAsync("admin1", UserRoles.Admin);
+        await SeedAsync("admin2", UserRoles.Admin);
+        await SeedAsync("locked-admin", UserRoles.Admin, UserStatuses.Locked);
+        await SeedAsync("gone-admin", UserRoles.Admin, UserStatuses.Deactivated);
+        await SeedAsync("alice");
         await using var db = fixture.CreateDbContext();
 
-        Assert.Equal(2, await new UserRepository(db).CountActiveAdminsAsync(Ct));
+        Assert.Equal(2, await Repository(db).CountActiveAdminsAsync(Ct));
     }
 }

@@ -29,7 +29,6 @@ public class DbContextBoundaryTests
     private static readonly HashSet<string> KnownViolations =
     [
         "src/Aurum.Api/Program.cs",
-        "src/Aurum.Api.Tests/Handlers/GetCurrentUserQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Handlers/GetMacroSnapshotQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Handlers/GetPriceEventsQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Handlers/GetPriceSourcesQueryHandlerTests.cs",

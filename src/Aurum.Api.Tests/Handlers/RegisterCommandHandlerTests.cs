@@ -2,7 +2,6 @@ using Aurum.App.Application.Users.Commands;
 using Aurum.App.DTOs.Users;
 using Aurum.App.Application.Users.Handlers.Commands;
 using Aurum.App.Infrastructure.Auth.Passwords;
-using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
@@ -18,13 +17,22 @@ public class RegisterCommandHandlerTests
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly PasswordService _passwords = new();
     private readonly List<string> _calls = [];
-    private User? _added;
+    private NewUser? _added;
+    private bool _saved;
 
     public RegisterCommandHandlerTests()
     {
         _users.Setup(u => u.LockUserAdministrationAsync(It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("lock")).Returns(Task.CompletedTask);
-        _users.Setup(u => u.Add(It.IsAny<User>())).Callback<User>(user => _added = user);
+        _users.Setup(u => u.Add(It.IsAny<NewUser>())).Callback<NewUser>(user => _added = user);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => _saved = true).ReturnsAsync(1);
+
+        // The name is free until the save, then reads back as the user just added.
+        _users.Setup(u => u.FindByUserNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _saved
+                ? new UserDto(1, _added!.UserName, _added.Role, UserStatuses.Active, DateTimeOffset.UnixEpoch)
+                : null);
         UsersExist(false);
     }
 
@@ -37,7 +45,7 @@ public class RegisterCommandHandlerTests
 
     private void VerifyNothingAdded()
     {
-        _users.Verify(u => u.Add(It.IsAny<User>()), Times.Never);
+        _users.Verify(u => u.Add(It.IsAny<NewUser>()), Times.Never);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -48,10 +56,9 @@ public class RegisterCommandHandlerTests
 
         Assert.Equal(UserCommandOutcome.Done, result.Outcome);
         Assert.NotNull(_added);
-        Assert.Equal((UserRoles.Admin, UserStatuses.Active), (_added.Role, _added.Status));
-        Assert.Equal(("Alice", "ALICE"), (_added.UserName, _added.NormalizedUserName));
+        Assert.Equal(("Alice", UserRoles.Admin), (_added.UserName, _added.Role));
         Assert.True(_passwords.Verify(_added.PasswordHash, Password));
-        Assert.Equal(UserRoles.Admin, result.User!.Role);
+        Assert.Equal(("Alice", UserRoles.Admin), (result.User!.UserName, result.User.Role));
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -95,7 +102,8 @@ public class RegisterCommandHandlerTests
     public async Task Handle_NameTaken_ReturnsNameTakenAndAddsNothing()
     {
         UsersExist(true);
-        _users.Setup(u => u.UserNameExistsAsync("alice", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _users.Setup(u => u.FindByUserNameAsync("alice", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserDto(1, "alice", UserRoles.User, UserStatuses.Active, DateTimeOffset.UnixEpoch));
 
         var result = await RegisterAsync(callerRole: UserRoles.Admin);
 

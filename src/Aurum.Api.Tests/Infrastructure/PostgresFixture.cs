@@ -79,6 +79,7 @@ public class PostgresFixture : IAsyncLifetime
     public AsyncServiceScope CreateScope(TimeProvider? clock = null, IInterceptor? interceptor = null)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(clock ?? TimeProvider.System);
         services.AddScoped(_ => CreateDbContext(clock, interceptor));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IUserRepository, UserRepository>();

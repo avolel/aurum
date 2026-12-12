@@ -27,14 +27,8 @@ public class EntityBoundaryTests
     // Broke the rule when D-35 was written. Remove a line when its file is fixed. Never add one.
     private static readonly HashSet<string> KnownViolations =
     [
-        "src/Aurum.Api.Tests/Handlers/ChangeOwnPasswordCommandHandlerTests.cs",
-        "src/Aurum.Api.Tests/Handlers/GetCurrentUserQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Handlers/GetMacroSnapshotQueryHandlerTests.cs",
         "src/Aurum.Api.Tests/Handlers/GetPriceEventsQueryHandlerTests.cs",
-        "src/Aurum.Api.Tests/Handlers/RegisterCommandHandlerTests.cs",
-        "src/Aurum.Api.Tests/Handlers/SetUserPasswordCommandHandlerTests.cs",
-        "src/Aurum.Api.Tests/Handlers/SetUserStatusCommandHandlerTests.cs",
-        "src/Aurum.Api.Tests/Handlers/SignInCommandHandlerTests.cs",
         "src/Aurum.Api.Tests/Infrastructure/TickReplay.cs",
         "src/Aurum.Api.Tests/Modules/AppLogs/AppLogDrainServiceTests.cs",
         "src/Aurum.Api.Tests/Modules/AppLogs/AppLogServiceTests.cs",
@@ -50,9 +44,6 @@ public class EntityBoundaryTests
         "src/Aurum.Api.Tests/Modules/Pricing/QuotaGovernorTests.cs",
         "src/Aurum.App.Application/PastMoves/MoveFacts.cs",
         "src/Aurum.App.Application/Prices/Validators/GetPriceHistoryQueryValidator.cs",
-        "src/Aurum.App.Application/Sessions/Handlers/Commands/SignInCommandHandler.cs",
-        "src/Aurum.App.Application/Users/Handlers/Commands/RegisterCommandHandler.cs",
-        "src/Aurum.App.Infrastructure.Auth/Passwords/PasswordService.cs",
         "src/Aurum.App.Infrastructure.Pricing/Deltas/PriceEventSql.cs",
         "src/Aurum.App.Infrastructure.Pricing/Deltas/PriceMoveGrouping.cs",
         "src/Aurum.App.Infrastructure.Pricing/Deltas/SignificanceClassifier.cs",

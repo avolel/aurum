@@ -1,9 +1,9 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Application.Sessions.Commands;
 using Aurum.App.Application.Sessions.Handlers.Commands;
+using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
-using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.Logging;
 using Aurum.App.SharedKernel.Constants;
@@ -30,31 +30,24 @@ public class SignInCommandHandlerTests
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero));
     private readonly ListAppLog<SignInCommandHandler> _log = new();
     private readonly SignInCommandHandler _handler;
+    private (string Status, int FailedLogins, DateTimeOffset? LockedUntil)? _saved;
 
     public SignInCommandHandlerTests()
     {
+        _users.Setup(u => u.SetStatusAsync(UserId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<DateTimeOffset?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<long, string, int, DateTimeOffset?, CancellationToken>(
+                (_, status, failed, until, _) => _saved = (status, failed, until))
+            .Returns(Task.CompletedTask);
         _sessions.Setup(s => s.CreateAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new CreatedSession("the-token", new string('a', 64), _clock.GetUtcNow().AddHours(8)));
         _handler = new SignInCommandHandler(_users.Object, new PasswordService(), _sessions.Object, _clock, _log);
     }
 
-    private User Existing(string role = UserRoles.User, string status = UserStatuses.Active, int failedLogins = 0,
-        DateTimeOffset? lockedUntil = null)
-    {
-        var user = new User
-        {
-            Id = UserId,
-            UserName = "alice",
-            NormalizedUserName = "ALICE",
-            PasswordHash = PasswordHash,
-            Role = role,
-            Status = status,
-            FailedLoginCount = failedLogins,
-            LockedUntil = lockedUntil,
-        };
-        _users.Setup(u => u.GetByUserNameForUpdateAsync("alice", It.IsAny<CancellationToken>())).ReturnsAsync(user);
-        return user;
-    }
+    private void Existing(string role = UserRoles.User, string status = UserStatuses.Active, int failedLogins = 0,
+        DateTimeOffset? lockedUntil = null) =>
+        _users.Setup(u => u.GetByUserNameForUpdateAsync("alice", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserCredentials(UserId, role, status, PasswordHash, failedLogins, lockedUntil));
 
     private Task<App.DTOs.Sessions.SessionDto?> SignInAsync(string password = Password) =>
         _handler.Handle(new SignInCommand("alice", password), CancellationToken.None);
@@ -65,25 +58,35 @@ public class SignInCommandHandlerTests
     [Fact]
     public async Task Handle_CorrectPassword_ReturnsSessionAndResetsFailures()
     {
-        var user = Existing(role: UserRoles.Admin, failedLogins: 3);
+        Existing(role: UserRoles.Admin, failedLogins: 3);
 
         var session = await SignInAsync();
 
         Assert.NotNull(session);
         Assert.Equal("the-token", session.Token);
-        Assert.Equal(0, user.FailedLoginCount);
+        Assert.Equal((UserStatuses.Active, 0, null), _saved);
         _sessions.Verify(s => s.CreateAsync(UserId, UserRoles.Admin, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_CorrectPasswordNoFailures_WritesNothing()
+    {
+        // Nothing changed, so the row isn't touched and UpdatedAt keeps its value.
+        Existing();
+
+        Assert.NotNull(await SignInAsync());
+
+        Assert.Null(_saved);
     }
 
     [Fact]
     public async Task Handle_WrongPassword_ReturnsNullAndCountsTheFailure()
     {
-        var user = Existing(failedLogins: 1);
+        Existing(failedLogins: 1);
 
         Assert.Null(await SignInAsync("wrong"));
 
-        Assert.Equal(2, user.FailedLoginCount);
-        Assert.Equal(UserStatuses.Active, user.Status);
+        Assert.Equal((UserStatuses.Active, 2, null), _saved);
         VerifyNoSessionCreated();
     }
 
@@ -98,24 +101,23 @@ public class SignInCommandHandlerTests
     [Fact]
     public async Task Handle_LastAllowedFailureForUser_LocksUntilAnAdminUnlocksAndEndsSessions()
     {
-        var user = Existing(failedLogins: AuthConstants.MaxFailedLogins - 1);
+        Existing(failedLogins: AuthConstants.MaxFailedLogins - 1);
 
         Assert.Null(await SignInAsync("wrong"));
 
-        Assert.Equal(UserStatuses.Locked, user.Status);
-        Assert.Null(user.LockedUntil);
+        Assert.Equal((UserStatuses.Locked, AuthConstants.MaxFailedLogins, null), _saved);
         _sessions.Verify(s => s.RevokeAllAsync(UserId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task Handle_LastAllowedFailureForAdmin_LocksFor15MinutesEndsSessionsAndLogs()
     {
-        var user = Existing(role: UserRoles.Admin, failedLogins: AuthConstants.MaxFailedLogins - 1);
+        Existing(role: UserRoles.Admin, failedLogins: AuthConstants.MaxFailedLogins - 1);
 
         Assert.Null(await SignInAsync("wrong"));
 
-        Assert.Equal(UserStatuses.Locked, user.Status);
-        Assert.Equal(_clock.GetUtcNow() + AuthConstants.AdminAutoLockDuration, user.LockedUntil);
+        Assert.Equal((UserStatuses.Locked, AuthConstants.MaxFailedLogins, _clock.GetUtcNow() + AuthConstants.AdminAutoLockDuration),
+            _saved);
         _sessions.Verify(s => s.RevokeAllAsync(UserId, It.IsAny<CancellationToken>()), Times.Once);
         var entry = Assert.Single(_log.Entries);
         Assert.Equal((LogType.SecurityLog, LogLevel.Warning, "AccountAutoLocked"), (entry.LogType, entry.Level, entry.Action));
@@ -146,34 +148,32 @@ public class SignInCommandHandlerTests
     [Fact]
     public async Task Handle_LockedWithWrongPassword_DoesNotCountTheFailure()
     {
-        var user = Existing(status: UserStatuses.Locked, failedLogins: AuthConstants.MaxFailedLogins);
+        Existing(status: UserStatuses.Locked, failedLogins: AuthConstants.MaxFailedLogins);
 
         await SignInAsync("wrong");
 
-        Assert.Equal(AuthConstants.MaxFailedLogins, user.FailedLoginCount);
+        Assert.Null(_saved);
     }
 
     [Fact]
     public async Task Handle_AdminLockJustRunOut_SignsInAndUnlocks()
     {
-        var user = Existing(UserRoles.Admin, UserStatuses.Locked, AuthConstants.MaxFailedLogins, lockedUntil: _clock.GetUtcNow());
+        Existing(UserRoles.Admin, UserStatuses.Locked, AuthConstants.MaxFailedLogins, lockedUntil: _clock.GetUtcNow());
 
         Assert.NotNull(await SignInAsync());
 
-        Assert.Equal(UserStatuses.Active, user.Status);
-        Assert.Null(user.LockedUntil);
-        Assert.Equal(0, user.FailedLoginCount);
+        Assert.Equal((UserStatuses.Active, 0, null), _saved);
     }
 
     [Fact]
     public async Task Handle_AdminLockNotRunOut_ReturnsNull()
     {
-        var user = Existing(UserRoles.Admin, UserStatuses.Locked, AuthConstants.MaxFailedLogins,
+        Existing(UserRoles.Admin, UserStatuses.Locked, AuthConstants.MaxFailedLogins,
             lockedUntil: _clock.GetUtcNow().AddSeconds(1));
 
         Assert.Null(await SignInAsync());
 
-        Assert.Equal(UserStatuses.Locked, user.Status);
+        Assert.Null(_saved);
         VerifyNoSessionCreated();
     }
 
@@ -190,12 +190,11 @@ public class SignInCommandHandlerTests
     [Fact]
     public async Task Handle_AdminLockRunOutThenWrongPassword_StartsCountingAgain()
     {
-        var user = Existing(UserRoles.Admin, UserStatuses.Locked, AuthConstants.MaxFailedLogins,
+        Existing(UserRoles.Admin, UserStatuses.Locked, AuthConstants.MaxFailedLogins,
             lockedUntil: _clock.GetUtcNow().AddMinutes(-1));
 
         Assert.Null(await SignInAsync("wrong"));
 
-        Assert.Equal(UserStatuses.Active, user.Status);
-        Assert.Equal(1, user.FailedLoginCount);
+        Assert.Equal((UserStatuses.Active, 1, null), _saved);
     }
 }

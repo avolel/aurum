@@ -1,7 +1,6 @@
 using Aurum.App.Application.Users.Commands;
 using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Auth.Passwords;
-using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.Infrastructure.Data.Repositories;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
@@ -33,26 +32,19 @@ public sealed class RegisterCommandHandler(IUserRepository users, IPasswordServi
             role = command.Role ?? UserRoles.User;
         }
 
-        if (await users.UserNameExistsAsync(command.UserName, ct))
+        if (await users.FindByUserNameAsync(command.UserName, ct) is not null)
         {
             return new RegisterResult(UserCommandOutcome.NameTaken);
         }
 
         var userName = command.UserName.Trim();
-        var user = new User
-        {
-            UserName = userName,
-            NormalizedUserName = User.NormalizeUserName(userName),
-            PasswordHash = passwords.Hash(command.Password),
-            Role = role,
-            Status = UserStatuses.Active,
-        };
-        users.Add(user);
+        users.Add(new NewUser(userName, passwords.Hash(command.Password), role));
 
         // Saved here, inside the transaction, because the reply needs the new Id and CreatedAt.
         await unitOfWork.SaveChangesAsync(ct);
 
-        return new RegisterResult(
-            UserCommandOutcome.Done, new UserDto(user.Id, user.UserName, user.Role, user.Status, user.CreatedAt));
+        var created = await users.FindByUserNameAsync(userName, ct)
+            ?? throw new InvalidOperationException($"User '{userName}' was saved but can't be read back.");
+        return new RegisterResult(UserCommandOutcome.Done, created);
     }
 }

@@ -30,27 +30,27 @@ public sealed class SetUserStatusCommandHandler(IUserRepository users, ISessionS
             return UserCommandOutcome.Deactivated;
         }
 
-        // The count still includes this user: the change below isn't saved until the handler returns.
+        // The count still includes this user: it is taken before the write below.
         if (user.Role == UserRoles.Admin && user.Status == UserStatuses.Active && command.Status != UserStatuses.Active
             && await users.CountActiveAdminsAsync(ct) <= 1)
         {
             return UserCommandOutcome.LastActiveAdmin;
         }
 
-        user.Status = command.Status;
-
-        // Clears an automatic Admin lock's end time too: a manual lock never runs out.
-        user.LockedUntil = null;
-
+        // Each write clears an automatic Admin lock's end time too: a manual lock never runs out.
         if (command.Status == UserStatuses.Active)
         {
-            user.FailedLoginCount = 0;
+            await users.SetStatusAsync(user.Id, UserStatuses.Active, failedLoginCount: 0, lockedUntil: null, ct);
             return UserCommandOutcome.Done;
         }
 
         if (command.Status == UserStatuses.Deactivated)
         {
-            user.DeactivatedAt = clock.GetUtcNow();
+            await users.DeactivateAsync(user.Id, clock.GetUtcNow(), ct);
+        }
+        else
+        {
+            await users.SetStatusAsync(user.Id, command.Status, user.FailedLoginCount, lockedUntil: null, ct);
         }
 
         // Only an Active user may hold a session.
