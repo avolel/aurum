@@ -10,6 +10,8 @@ using Aurum.App.Infrastructure.Auth.Passwords;
 using Aurum.App.Infrastructure.Auth.Sessions;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
@@ -57,6 +59,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddDbContext<AurumDbContext>(o => o.UseNpgsql(connectionString));
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IMoveEmbeddingRepository, MoveEmbeddingRepository>();
+builder.Services.AddScoped<IMacroRepository, MacroRepository>();
 
 // ── Redis ─────────────────────────────────────────────────────────────────────────────────────
 

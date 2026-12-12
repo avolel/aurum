@@ -3237,6 +3237,10 @@ All DTOs and input records live in a new project, `Aurum.App.DTOs`, in one folde
 `Quota/`. The project references nothing, so any project can use it without pulling in EF or the
 entities. Data, Application, Pricing, Logging, Auth and Api reference it.
 
+*Amended 2026-12-12:* it references SharedKernel, which itself references nothing, so the reason
+holds. `NewMoveEmbedding` is built only through `Seed` and `Live` factories that take
+`MoveEmbeddingSources` from there, so a caller can't mismatch `Source` and `MoveId`.
+
 It builds on D-34. D-34 keeps the database context inside Data. D-35 keeps the table classes there
 too, so nothing outside Data sees how a table is shaped.
 

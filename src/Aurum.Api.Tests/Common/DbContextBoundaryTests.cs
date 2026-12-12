@@ -17,6 +17,7 @@ public class DbContextBoundaryTests
         "src/Aurum.App.Infrastructure.Data/",
         "src/Aurum.Api.Tests/Infrastructure/PostgresFixture.cs",
         "src/Aurum.Api.Tests/Modules/Users/UserRepositoryTests.cs",
+        "src/Aurum.Api.Tests/Modules/PastMoves/MoveEmbeddingRepositoryTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/SchemaTests.cs",
         "src/Aurum.Api.Tests/Common/DbContextBoundaryTests.cs",   // this file: the pattern names the class
     ];
@@ -38,7 +39,6 @@ public class DbContextBoundaryTests
         "src/Aurum.Api.Tests/Modules/Auth/TokenNeverLoggedTests.cs",
         "src/Aurum.Api.Tests/Modules/Macro/FredImporterTests.cs",
         "src/Aurum.Api.Tests/Modules/News/NewsImporterTests.cs",
-        "src/Aurum.Api.Tests/Modules/PastMoves/MoveEmbeddingSqlTests.cs",
         "src/Aurum.Api.Tests/Modules/PastMoves/PastMoveSeederTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/DeltaEngineWarmupTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/LatestQuoteCacheWarmupTests.cs",
@@ -49,7 +49,6 @@ public class DbContextBoundaryTests
         "src/Aurum.Api.Tests/Modules/Pricing/QuotaHandlerTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/ResilienceWiringTests.cs",
         "src/Aurum.App.Application/Macro/Handlers/Queries/GetMacroSnapshotQueryHandler.cs",
-        "src/Aurum.App.Application/PastMoves/MoveEmbeddingSql.cs",
         "src/Aurum.App.Application/PastMoves/PastMoveSeeder.cs",
         "src/Aurum.App.Application/Prices/Handlers/Queries/GetPriceEventsQueryHandler.cs",
         "src/Aurum.App.Application/Prices/Handlers/Queries/GetPriceHistoryQueryHandler.cs",

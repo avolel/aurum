@@ -19,6 +19,7 @@ public class EntityBoundaryTests
         "src/Aurum.Api.Tests/Infrastructure/FailingExplanationSaveInterceptor.cs",
         "src/Aurum.Api.Tests/Infrastructure/FailingTickSaveInterceptor.cs",
         "src/Aurum.Api.Tests/Modules/Users/UserRepositoryTests.cs",
+        "src/Aurum.Api.Tests/Modules/PastMoves/MoveEmbeddingRepositoryTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/SchemaTests.cs",
         "src/Aurum.Api.Tests/Common/EntityBoundaryTests.cs",   // this file: the pattern names the namespace
     ];
@@ -40,7 +41,6 @@ public class EntityBoundaryTests
         "src/Aurum.Api.Tests/Modules/Macro/FredImporterTests.cs",
         "src/Aurum.Api.Tests/Modules/Macro/MacroPollingServiceTests.cs",
         "src/Aurum.Api.Tests/Modules/News/NewsImporterTests.cs",
-        "src/Aurum.Api.Tests/Modules/PastMoves/MoveEmbeddingSqlTests.cs",
         "src/Aurum.Api.Tests/Modules/PastMoves/MoveTextTests.cs",
         "src/Aurum.Api.Tests/Modules/PastMoves/PastMoveSeederTests.cs",
         "src/Aurum.Api.Tests/Modules/Pricing/PriceEventSqlTests.cs",

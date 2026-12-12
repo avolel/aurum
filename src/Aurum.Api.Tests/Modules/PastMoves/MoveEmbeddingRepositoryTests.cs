@@ -1,14 +1,15 @@
 using Aurum.Api.Tests.Infrastructure;
-using Aurum.App.Application.PastMoves;
+using Aurum.App.DTOs.PastMoves;
 using Aurum.App.Infrastructure.Data.Entities.Pricing;
+using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
 
 namespace Aurum.Api.Tests.Modules.PastMoves;
 
-/// <summary>The raw SQL against <c>move_embeddings</c> (D-33), on the real pgvector.</summary>
+/// <summary><see cref="MoveEmbeddingRepository"/>'s raw SQL against <c>move_embeddings</c> (D-33), on the real pgvector.</summary>
 [Collection(PostgresCollection.Name)]
-public class MoveEmbeddingSqlTests(PostgresFixture fixture) : IAsyncLifetime
+public class MoveEmbeddingRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 {
     private static CancellationToken Ct => CancellationToken.None;
 
@@ -16,15 +17,9 @@ public class MoveEmbeddingSqlTests(PostgresFixture fixture) : IAsyncLifetime
     private static readonly DateTimeOffset Day1 = new(2013, 4, 15, 21, 0, 0, TimeSpan.Zero);
 
     // Emptied after too: other classes delete price_moves, which a live row here would block.
-    public Task InitializeAsync() => ClearAsync();
+    public Task InitializeAsync() => fixture.ClearAsync("move_embeddings");
 
-    public Task DisposeAsync() => ClearAsync();
-
-    private async Task ClearAsync()
-    {
-        await using var db = fixture.CreateDbContext();
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM move_embeddings");
-    }
+    public Task DisposeAsync() => fixture.ClearAsync("move_embeddings");
 
     /// <summary>768 numbers, zero except the given two, so the angle between vectors is easy to read.</summary>
     private static float[] Vector(float x, float y)
@@ -38,14 +33,14 @@ public class MoveEmbeddingSqlTests(PostgresFixture fixture) : IAsyncLifetime
     private async Task<bool> InsertSeedAsync(DateTimeOffset at, float[] vector, string model = Model)
     {
         await using var db = fixture.CreateDbContext();
-        var row = new NewMoveEmbedding(null, MoveEmbeddingSql.SeedSource, at, $"seed {at:u}", model, vector);
-        return await MoveEmbeddingSql.InsertAsync(db, row, Day1, Ct);
+        var row = NewMoveEmbedding.Seed(at, $"seed {at:u}", model, vector);
+        return await new MoveEmbeddingRepository(db).InsertAsync(row, Day1, Ct);
     }
 
     private async Task<List<NearestMove>> NearestAsync(float[] vector, long excludeMoveId = -1)
     {
         await using var db = fixture.CreateDbContext();
-        return await MoveEmbeddingSql.FindNearestAsync(db, vector, Model, limit: 5, excludeMoveId, Ct);
+        return await new MoveEmbeddingRepository(db).FindNearestAsync(vector, Model, limit: 5, excludeMoveId, Ct);
     }
 
     [Fact]
@@ -90,8 +85,8 @@ public class MoveEmbeddingSqlTests(PostgresFixture fixture) : IAsyncLifetime
             await db.SaveChangesAsync(Ct);
             moveId = move.Id;
 
-            var live = new NewMoveEmbedding(moveId, MoveEmbeddingSql.LiveSource, Day1, "live", Model, Vector(1, 0));
-            Assert.True(await MoveEmbeddingSql.InsertAsync(db, live, Day1, Ct));
+            var live = NewMoveEmbedding.Live(moveId, Day1, "live", Model, Vector(1, 0));
+            Assert.True(await new MoveEmbeddingRepository(db).InsertAsync(live, Day1, Ct));
         }
 
         await InsertSeedAsync(Day1.AddDays(-1), Vector(1, 1));
@@ -99,10 +94,10 @@ public class MoveEmbeddingSqlTests(PostgresFixture fixture) : IAsyncLifetime
         var nearest = await NearestAsync(Vector(1, 0), excludeMoveId: moveId);
 
         // The seed row stays although its MoveId is null.
-        Assert.Equal(MoveEmbeddingSql.SeedSource, Assert.Single(nearest).Source);
+        Assert.Equal(MoveEmbeddingSources.Seed, Assert.Single(nearest).Source);
 
+        await fixture.ClearAsync("move_embeddings");
         await using var cleanup = fixture.CreateDbContext();
-        await cleanup.Database.ExecuteSqlRawAsync("DELETE FROM move_embeddings");
         await cleanup.PriceMoves.Where(m => m.Id == moveId).ExecuteDeleteAsync(Ct);
     }
 

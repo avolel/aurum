@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <!-- The records that cross the Data boundary: what repositories return and what they take (D-35).
-       No references, so any project can use them without pulling in EF or the entities. -->
+       SharedKernel only, which itself references nothing, so any project can use these without
+       pulling in EF or the entities. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Aurum.App.SharedKernel\Aurum.App.SharedKernel.csproj" />
+  </ItemGroup>
 
 </Project>

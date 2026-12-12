@@ -1,39 +1,34 @@
 using System.Globalization;
-using Aurum.App.Infrastructure.Data;
+using Aurum.App.DTOs.PastMoves;
+using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
 
-namespace Aurum.App.Application.PastMoves;
-
-/// <param name="MoveId">The live <c>price_moves</c> row; null for a seed row.</param>
-/// <param name="Text">Exactly what was embedded, so it can be embedded again with another model.</param>
-public sealed record NewMoveEmbedding(
-    long? MoveId, string Source, DateTimeOffset OccurredAt, string Text, string Model, float[] Embedding);
-
-/// <summary>One row from <see cref="MoveEmbeddingSql.FindNearestAsync"/>. A class: EF fills it by property name.</summary>
-public sealed class NearestMove
-{
-    public long Id { get; init; }
-    public long? MoveId { get; init; }
-    public string Source { get; init; } = "";
-    public DateTimeOffset OccurredAt { get; init; }
-    public string Text { get; init; } = "";
-
-    /// <summary>Cosine distance: 0 is the same direction, 2 the opposite.</summary>
-    public double Distance { get; init; }
-}
+namespace Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 
 /// <summary>
 /// The only SQL that touches <c>move_embeddings</c>. Raw, because EF can't map a <c>vector</c>
 /// column without another package (D-33). Raw SQL bypasses <c>ApplyAuditFields</c>, so the time is passed in.
 /// </summary>
-public static class MoveEmbeddingSql
+public interface IMoveEmbeddingRepository
 {
-    public const string SeedSource = "seed";
-    public const string LiveSource = "live";
-
     /// <summary>Returns false when the row was already there for that model (same seed day, or same live move).</summary>
-    public static async Task<bool> InsertAsync(
-        AurumDbContext db, NewMoveEmbedding row, DateTimeOffset now, CancellationToken ct)
+    Task<bool> InsertAsync(NewMoveEmbedding row, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>
+    /// The <paramref name="limit"/> rows made by <paramref name="model"/> nearest to
+    /// <paramref name="vector"/>, closest first, leaving out <paramref name="excludeMoveId"/>'s own row.
+    /// </summary>
+    Task<List<NearestMove>> FindNearestAsync(
+        float[] vector, string model, int limit, long excludeMoveId, CancellationToken ct = default);
+
+    /// <summary>The seed days already stored for <paramref name="model"/>, as their <c>OccurredAt</c>.</summary>
+    Task<HashSet<DateTimeOffset>> SeedTimesAsync(string model, CancellationToken ct = default);
+}
+
+/// <inheritdoc />
+public sealed class MoveEmbeddingRepository(AurumDbContext db) : IMoveEmbeddingRepository
+{
+    public async Task<bool> InsertAsync(NewMoveEmbedding row, DateTimeOffset now, CancellationToken ct = default)
     {
         var vector = ToVectorText(row.Embedding);
 
@@ -49,12 +44,8 @@ public static class MoveEmbeddingSql
         return inserted == 1;
     }
 
-    /// <summary>
-    /// The <paramref name="limit"/> rows made by <paramref name="model"/> nearest to
-    /// <paramref name="vector"/>, closest first, leaving out <paramref name="excludeMoveId"/>'s own row.
-    /// </summary>
-    public static Task<List<NearestMove>> FindNearestAsync(
-        AurumDbContext db, float[] vector, string model, int limit, long excludeMoveId, CancellationToken ct)
+    public Task<List<NearestMove>> FindNearestAsync(
+        float[] vector, string model, int limit, long excludeMoveId, CancellationToken ct = default)
     {
         var query = ToVectorText(vector);
 
@@ -69,12 +60,10 @@ public static class MoveEmbeddingSql
             """).ToListAsync(ct);
     }
 
-    /// <summary>The seed days already stored for <paramref name="model"/>, as their <c>OccurredAt</c>.</summary>
-    public static async Task<HashSet<DateTimeOffset>> SeedTimesAsync(
-        AurumDbContext db, string model, CancellationToken ct) =>
+    public async Task<HashSet<DateTimeOffset>> SeedTimesAsync(string model, CancellationToken ct = default) =>
         (await db.Database.SqlQuery<DateTimeOffset>($"""
             SELECT "OccurredAt" AS "Value" FROM move_embeddings
-             WHERE "Source" = {SeedSource} AND "Model" = {model}
+             WHERE "Source" = {MoveEmbeddingSources.Seed} AND "Model" = {model}
             """).ToListAsync(ct)).ToHashSet();
 
     // pgvector's text form, [0.1,0.2]. Invariant, so a comma is never a decimal point.

@@ -1,11 +1,13 @@
 using Aurum.App.Application.Macro.Handlers.Queries;
 using Aurum.App.Application.Macro.Queries;
+using Aurum.App.DTOs.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Pricing.Deltas;
 using Aurum.App.Infrastructure.Pricing.Macro;
 using Aurum.App.Logging;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,10 +19,13 @@ namespace Aurum.App.Application.PastMoves;
 /// </summary>
 /// <remarks>
 /// Each row is saved on its own, so a pass that stops halfway keeps what it saved and the next
-/// one carries on. Scoped: it holds the scope's <see cref="AurumDbContext"/>.
+/// one carries on. Scoped: it holds the scope's repositories, and the context the snapshot handler
+/// still needs until that handler reads through a repository.
 /// </remarks>
 public sealed class PastMoveSeeder(
     AurumDbContext db,
+    IMoveEmbeddingRepository embeddings,
+    IMacroRepository macroData,
     IOllamaClient ollama,
     TimeProvider clock,
     IOptions<PastMovesOptions> options,
@@ -57,7 +62,7 @@ public sealed class PastMoveSeeder(
         }
 
         var model = ollamaOptions.Value.Jobs[OllamaJob.Embed].Model;
-        var stored = await MoveEmbeddingSql.SeedTimesAsync(db, model, ct);
+        var stored = await embeddings.SeedTimesAsync(model, ct);
         var snapshot = new GetMacroSnapshotQueryHandler(db, clock);
         var closes = DailyPriceCsv.Read(path);
         var now = clock.GetUtcNow();
@@ -86,8 +91,8 @@ public sealed class PastMoveSeeder(
             var text = MoveText.Describe(facts);
             var vector = await ollama.EmbedAsync(text, ct);
 
-            var row = new NewMoveEmbedding(null, MoveEmbeddingSql.SeedSource, facts.OccurredAt, text, model, vector);
-            if (await MoveEmbeddingSql.InsertAsync(db, row, clock.GetUtcNow(), ct))
+            var row = NewMoveEmbedding.Seed(facts.OccurredAt, text, model, vector);
+            if (await embeddings.InsertAsync(row, clock.GetUtcNow(), ct))
             {
                 added++;
             }
@@ -106,15 +111,7 @@ public sealed class PastMoveSeeder(
     /// Every series has a figure from the first year. Not just one: the macro timer loads series one
     /// by one, and a seed run halfway through would save texts missing the rest for good.
     /// </summary>
-    private async Task<bool> MacroHistoryLoadedAsync(DateOnly historyStart, CancellationToken ct)
-    {
-        var firstYearEnd = historyStart.AddYears(1);
-        var loaded = await db.MacroObservations.AsNoTracking()
-            .Where(o => o.Series.Provider == FredSeries.Provider && o.ObservedOn < firstYearEnd)
-            .Select(o => o.Series.Code)
-            .Distinct()
-            .CountAsync(ct);
-
-        return loaded == FredSeries.All.Count;
-    }
+    private async Task<bool> MacroHistoryLoadedAsync(DateOnly historyStart, CancellationToken ct) =>
+        await macroData.CountSeriesObservedBeforeAsync(FredSeries.Provider, historyStart.AddYears(1), ct)
+            == FredSeries.All.Count;
 }

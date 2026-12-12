@@ -1,6 +1,8 @@
 using Aurum.App.DTOs.Prices;
 using Aurum.App.Infrastructure.Data;
 using Aurum.App.Infrastructure.Data.Repositories;
+using Aurum.App.Infrastructure.Data.Repositories.Macro;
+using Aurum.App.Infrastructure.Data.Repositories.PastMoves;
 using Aurum.App.Infrastructure.Data.Repositories.Prices;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using DotNet.Testcontainers.Builders;
@@ -81,6 +83,8 @@ public class PostgresFixture : IAsyncLifetime
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IPriceTickRepository, PriceTickRepository>();
+        services.AddScoped<IMoveEmbeddingRepository, MoveEmbeddingRepository>();
+        services.AddScoped<IMacroRepository, MacroRepository>();
 
         // The root provider holds nothing to dispose: everything is scoped and goes with the scope.
         return services.BuildServiceProvider(validateScopes: true).CreateAsyncScope();
