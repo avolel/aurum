@@ -77,7 +77,7 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
 
         var provider = services.BuildServiceProvider();
 
-        // As in Program.AddPriceSource: a scope per request, because IHttpClientFactory pools
+        // As in PricingRegistration.AddPriceSource: a scope per request, because IHttpClientFactory pools
         // handlers far longer than a DbContext lives.
         var handler = new QuotaHandler(
             provider.GetRequiredService<IServiceScopeFactory>(),

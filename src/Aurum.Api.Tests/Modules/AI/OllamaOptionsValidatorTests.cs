@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace Aurum.Api.Tests.Modules.AI;
 
 /// <summary>
-/// The Ollama settings, bound and checked the way Program.cs does it, so a broken setting fails
+/// The Ollama settings, bound and checked the way AddAurumOllama does it, so a broken setting fails
 /// at startup and not on item 6's first request.
 /// </summary>
 public class OllamaOptionsValidatorTests

@@ -257,7 +257,7 @@ public sealed class ExplanationPipeline(
     internal static bool IsTransient(Exception ex) => ex is
         OllamaAnswerException                      // the model's answer didn't fit
         or HttpRequestException                    // Ollama is down or unreachable
-        or TimeoutRejectedException                // Polly's time-out: HttpClient.Timeout is off (Program.AddOllama)
+        or TimeoutRejectedException                // Polly's time-out: HttpClient.Timeout is off (AddAurumOllama)
         or BrokenCircuitException                  // Polly's breaker is open after repeated failures
         or DbUpdateException                       // the save
         or NpgsqlException { IsTransient: true };  // the database unreachable during the reads

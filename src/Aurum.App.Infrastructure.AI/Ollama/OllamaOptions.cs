@@ -37,7 +37,7 @@ public sealed class OllamaOptions
     public int Seed { get; set; }
 
     /// <summary>
-    /// Every attempt's full time limit plus the waits between them. Program.cs uses this as the
+    /// Every attempt's full time limit plus the waits between them. AddAurumOllama uses this as the
     /// handler's total timeout, so the last attempt is never cut short.
     /// </summary>
     internal TimeSpan TotalTimeout => RequestTimeout * MaxAttempts + RetryDelay * (MaxAttempts - 1);

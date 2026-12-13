@@ -24,7 +24,7 @@ public class DbContextBoundaryTests
         "src/Aurum.Api.Tests/Common/DbContextBoundaryTests.cs",   // this file: the pattern names the class
     ];
 
-    // Program.cs may name the class on this one line, to register it (D-5).
+    // DataRegistration.cs may name the class on this one line, to register it (D-39).
     private const string Registration = "AddDbContext<AurumDbContext>";
 
     [Fact]
@@ -35,7 +35,7 @@ public class DbContextBoundaryTests
             .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/'))
             .Where(f => !f.Contains("/obj/") && !f.Contains("/bin/"))
             .Where(f => !Allowed.Any(f.StartsWith))
-            .Where(f => NamesContextInCode(Path.Combine(root, f), allowRegistration: f == "src/Aurum.Api/Program.cs"))
+            .Where(f => NamesContextInCode(Path.Combine(root, f), allowRegistration: f == "src/Aurum.App.ServiceRegistration/DataRegistration.cs"))
             .ToList();
 
         // These files reach the database context: use a repository or IUnitOfWork.

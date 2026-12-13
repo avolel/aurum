@@ -472,7 +472,7 @@ public class PriceSourcesOptionsTests
         Assert.Equal(TimeSpan.FromSeconds(2), defaults.RetryBackoffBase);
     }
 
-    /// <summary>Binds the way <c>Program.cs</c> does, through the config paths compose sets.</summary>
+    /// <summary>Binds the way <c>AddAurumPricing</c> does, through the config paths compose sets.</summary>
     private static PriceSourcesOptions Bind(Dictionary<string, string?> values)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();

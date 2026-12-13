@@ -3,7 +3,7 @@ using Aurum.App.Infrastructure.Pricing.Deltas;
 namespace Aurum.Api.Tests.Modules.Pricing;
 
 /// <summary>
-/// The <c>DeltaEngine</c> coverage rule <c>Program.cs</c> runs at boot. Calls the same method the
+/// The <c>DeltaEngine</c> coverage rule <c>AddAurumPricing</c> runs at boot. Calls the same method the
 /// host does.
 /// </summary>
 public class DeltaEngineOptionsTests

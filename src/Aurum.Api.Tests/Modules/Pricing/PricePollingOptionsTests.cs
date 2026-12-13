@@ -3,7 +3,7 @@ using Aurum.App.Infrastructure.Pricing;
 namespace Aurum.Api.Tests.Modules.Pricing;
 
 /// <summary>
-/// The <c>PricePolling</c> rules <c>Program.cs</c> runs at boot. Calls the same method the host
+/// The <c>PricePolling</c> rules <c>AddAurumPricing</c> runs at boot. Calls the same method the host
 /// does, so a test cannot agree with a copy of the rule while the real one drifts.
 /// </summary>
 public class PricePollingOptionsTests

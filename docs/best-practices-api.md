@@ -46,7 +46,7 @@ Seeing it doesn't make the context or the entities fair game.
 | **DTOs** | `Aurum.App.DTOs` | The records passed between layers: what repositories return (`PriceTickDto`) and take (`NewPriceTick`), and what the API sends back | SharedKernel | Logic. Referring to an entity |
 | **Shared** | `Aurum.App.SharedKernel` | Small types every layer uses (`ApiResponse<T>`, `CursorPage<T>`) | Nothing | Anything specific to one feature |
 
-Three differences in this repository, explained in D-5 of `ops/decisions/decisions.md`:
+Three differences in this repository, explained in D-5 and D-39 of `ops/decisions/decisions.md`:
 
 - There's one more project, `Aurum.App.Infrastructure.Pricing`, for the outside services (prices,
   economic figures and news) and the three timers that call them. It doesn't fit any row above. The Application layer uses it so the price handlers
@@ -60,10 +60,12 @@ Three differences in this repository, explained in D-5 of `ops/decisions/decisio
   SharedKernel: password hashing works on plain strings, so it never sees a user row (D-35). The
   Application layer uses it, because the sign-in and user handlers call it directly, as the price
   handlers call Pricing (D-31).
-- `Aurum.Api` actually uses all eight other projects, because `Program.cs` is where everything is set
-  up and it has to name everything. The "Uses" rule above still applies to the code in
-  `Controllers/`: a controller must never go around MediatR to reach database or pricing code.
-  `Program.cs` names `AurumDbContext` once, to register it, and nowhere else (D-34).
+- Registrations live in `Aurum.App.ServiceRegistration`, one method per area, which uses every
+  project it registers and which `Program.cs` calls in order (D-39). `Aurum.Api` uses it, plus the
+  seven projects its own code names: Application, DTOs, Logging, SharedKernel, Auth, Pricing and
+  Data. The "Uses" rule above still applies to the code in `Controllers/`: a controller must never
+  go around MediatR to reach database or pricing code. `DataRegistration.cs` names `AurumDbContext`
+  once, to register it, and nothing else outside Data does (D-34).
 - Pricing, AI, Auth and Logging follow the same two rules as Application. A timer or importer
   that saves rows calls a repository and `IUnitOfWork`, with DTOs and input records. It never asks
   the service container for `AurumDbContext`.
@@ -469,12 +471,13 @@ them at runtime. Here's where each kind of class is set up:
 |------|-------|-----|
 | **MediatR handlers** | Automatic | Found by `AddMediatR()` scanning the Application project |
 | **FluentValidation validators** | Automatic | Found by scanning the Application project |
-| **Repositories** | `src/Aurum.Api/Program.cs` | `builder.Services.AddScoped<IPriceSourceRepository, PriceSourceRepository>()` |
-| **`IUnitOfWork`** | `src/Aurum.Api/Program.cs` (already there) | `builder.Services.AddScoped<IUnitOfWork, UnitOfWork>()` |
-| **App logging** | `src/Aurum.Api/Program.cs` (already there) | `builder.Services.AddSingleton(typeof(IAppLogService<>), typeof(AppLogService<>))` |
+| **Repositories** | `src/Aurum.App.ServiceRegistration/DataRegistration.cs` | `services.AddScoped<IPriceSourceRepository, PriceSourceRepository>()` |
+| **`IUnitOfWork`** | `src/Aurum.App.ServiceRegistration/DataRegistration.cs` (already there) | `services.AddScoped<IUnitOfWork, UnitOfWork>()` |
+| **App logging** | `src/Aurum.App.ServiceRegistration/AppLoggingRegistration.cs` (already there) | `services.AddSingleton(typeof(IAppLogService<>), typeof(AppLogService<>))` |
 
-**Everything that isn't found automatically is set up in `Program.cs`.** There's no separate setup file
-per layer (D-5).
+**Everything that isn't found automatically is set up in `Aurum.App.ServiceRegistration`**, in its
+area's file, and `Program.cs` calls each area's `AddAurum*` method in order. Only a class that names
+something in `Aurum.Api` is registered in `Program.cs` itself (D-39).
 
 ---
 
@@ -630,7 +633,7 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
 - [ ] Constants in `Aurum.App.SharedKernel/Constants/`, one class per topic: no hard-coded strings in
       handlers. A constant that belongs to one class stays on it (`GoldApiIoSource.SourceCode`,
       an options class's `SectionName`, `private const` values)
-- [ ] New repositories set up in `Program.cs` (handlers and validators are found automatically)
+- [ ] New repositories set up in `DataRegistration.cs` (handlers and validators are found automatically)
 - [ ] No `async void` anywhere
 - [ ] A method outside a command handler that writes more than once runs its writes in
       `IUnitOfWork.ExecuteInTransactionAsync`, with a test that a failed last write saves nothing

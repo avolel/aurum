@@ -28,9 +28,9 @@
       <_Parameter1>Aurum.Api.Tests</_Parameter1>
     </AssemblyAttribute>
 
-    <!-- Program.cs has to name the internal types it registers (D-5). -->
+    <!-- ServiceRegistration has to name the internal types it registers (D-39). -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-      <_Parameter1>Aurum.Api</_Parameter1>
+      <_Parameter1>Aurum.App.ServiceRegistration</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
 
