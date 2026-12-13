@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using Aurum.App.Application.Explanations;
 using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.Infrastructure.Auth.Sessions;
@@ -75,7 +76,7 @@ public sealed class AurumApiFactory(PostgresFixture postgres, RedisFixture redis
             foreach (var job in new[]
                      {
                          typeof(PricePollingService), typeof(MacroPollingService), typeof(NewsPollingService),
-                         typeof(OllamaStartupCheck), typeof(PastMoveSeedService),
+                         typeof(OllamaStartupCheck), typeof(PastMoveSeedService), typeof(ExplanationWorker),
                      })
             {
                 services.Remove(services.Single(d =>

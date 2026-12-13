@@ -1,9 +1,11 @@
 using System.Net;
 using Aurum.Api;
 using Aurum.Api.Auth;
+using Aurum.Api.Health;
 using Aurum.Api.Hubs;
 using Aurum.App.Logging;
 using Aurum.App.Application.Common.Behaviors;
+using Aurum.App.Application.Explanations;
 using Aurum.App.Application.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.Infrastructure.Auth.Passwords;
@@ -301,17 +303,39 @@ builder.Services.AddScoped<PastMoveSeeder>();
 // Once at startup. In this process so the Ollama lock covers it (D-33).
 builder.Services.AddHostedService<PastMoveSeedService>();
 
+// ── Explanations ──────────────────────────────────────────────────────────────────────────────
+
+builder.Services.AddOptions<ExplanationOptions>()
+    .BindConfiguration(ExplanationOptions.SectionName)
+    .ValidateDataAnnotations()
+    .Validate(
+        o => o.PollInterval > TimeSpan.Zero,
+        $"{ExplanationOptions.SectionName}:PollInterval must be set to a positive interval.")
+    .ValidateOnStart();
+
+// Scoped, and the worker opens a new scope per row: a failed save leaves tracked rows behind.
+builder.Services.AddScoped<ExplanationPipeline>();
+
+// One copy: the queue lives in explanations, read by this loop only.
+builder.Services.AddHostedService<ExplanationWorker>();
+
+// The worker marks it when a bug stops it; the "explanations" health check reads it.
+builder.Services.AddSingleton<ExplanationWorkerState>();
+
 // ── Health ────────────────────────────────────────────────────────────────────────────────────
 
 // /health is liveness; /health/ready checks dependencies, selected by the "ready" tag.
 builder.Services.AddHealthChecks()
     .AddNpgSql(connectionString, name: "postgres", tags: ["ready"])
     // The app's own multiplexer, so the check tests the connection the app uses, not a second one.
-    .AddRedis(sp => sp.GetRequiredService<IConnectionMultiplexer>(), name: "redis", tags: ["ready"]);
+    .AddRedis(sp => sp.GetRequiredService<IConnectionMultiplexer>(), name: "redis", tags: ["ready"])
+    // Degraded, not Unhealthy, when the explanation worker has stopped on a bug.
+    .AddCheck<ExplanationWorkerHealthCheck>("explanations", tags: ["ready"]);
 
 // ── SignalR ───────────────────────────────────────────────────────────────────────────
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<IPriceBroadcaster, SignalRPriceBroadcaster>();
+builder.Services.AddSingleton<IExplanationBroadcaster, SignalRExplanationBroadcaster>();
 
 var app = builder.Build();
 

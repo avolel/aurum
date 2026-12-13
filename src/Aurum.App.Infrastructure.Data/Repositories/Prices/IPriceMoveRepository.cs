@@ -10,6 +10,9 @@ public interface IPriceMoveRepository
     /// <summary>The symbol and direction's move with the latest <c>FirstEventAt</c>, or null.</summary>
     Task<PriceMoveDto?> GetNewestAsync(string symbol, string direction, CancellationToken ct = default);
 
+    /// <summary>The move, or null when there is no such Id.</summary>
+    Task<PriceMoveDto?> GetAsync(long id, CancellationToken ct = default);
+
     /// <summary>
     /// Saves the move at once and returns its Id. Not left for the caller's save: the explanation
     /// row needs the Id, and has no navigation that would let EF fill it in.
@@ -31,6 +34,12 @@ public sealed class PriceMoveRepository(AurumDbContext db) : IPriceMoveRepositor
             .OrderByDescending(m => m.FirstEventAt)
             .Select(m => new PriceMoveDto(m.Id, m.Symbol, m.Direction, m.StartedAt, m.FirstEventAt, m.LastEventAt))
             .FirstOrDefaultAsync(ct);
+
+    public Task<PriceMoveDto?> GetAsync(long id, CancellationToken ct = default) =>
+        db.PriceMoves.AsNoTracking()
+            .Where(m => m.Id == id)
+            .Select(m => new PriceMoveDto(m.Id, m.Symbol, m.Direction, m.StartedAt, m.FirstEventAt, m.LastEventAt))
+            .SingleOrDefaultAsync(ct);
 
     public async Task<long> AddAsync(NewPriceMove move, CancellationToken ct = default)
     {

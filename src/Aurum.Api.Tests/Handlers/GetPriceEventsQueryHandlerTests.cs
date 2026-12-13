@@ -20,7 +20,7 @@ public class GetPriceEventsQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
     private static readonly DateTimeOffset T0 = new(2026, 10, 15, 9, 0, 0, TimeSpan.Zero);
 
     // Moves too: the event table points at them.
-    public Task InitializeAsync() => fixture.ClearAsync("explanations", "price_events", "price_moves");
+    public Task InitializeAsync() => fixture.ClearAsync("explanation_sources", "explanation_factors", "explanations", "price_events", "price_moves");
 
     public Task DisposeAsync() => Task.CompletedTask;
 

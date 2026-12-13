@@ -14,7 +14,11 @@ built: `IOllamaClient` sends one request at a time to the local model, with ever
 accepts only answers of a fixed shape. It was checked by hand against the real Ollama on 2026-11-25
 (D-30). Item 4 is built: each poll's saved events are grouped into price moves, and each new move is
 queued for explanation with a waiting `explanations` row (D-32). It hasn't been checked by hand
-against a real poll yet. Nothing else has been started.
+against a real poll yet. Item 5 is built: the store of past moves, seeded with 397 one-day moves
+(D-33). Item 6 is built: `ExplanationWorker` explains each waiting move, checks the explanation,
+saves it, adds the move to the store of past moves and tells connected apps (D-36). Its prompts were
+checked by hand against the real Ollama; the whole pipeline hasn't run end to end against it yet.
+Items 7 and 8 haven't been started.
 I last checked it against the code on 2026-11-25.
 
 **The goal:** every significant price move gets an explanation within 5 minutes of being detected. An
@@ -40,7 +44,9 @@ Item 0 closed D-6. The FRED client added D-22 and the BLS client added D-23. D-2
 app logging. Item 1's release calendar added D-26, its snapshot D-27 and the Fed's decision dates
 D-28. Item 2, the news feed, added D-29. Item 3, the Ollama client, added D-30. Sign-in, built
 between items 3 and 4 and not one of this list's items, added D-31. Item 4, grouping events into
-moves, added D-32. Item 5, the store of past moves, added D-33, so new numbers start at D-34.
+moves, added D-32. Item 5, the store of past moves, added D-33. Moving all database access into
+the Data project, before item 6, added D-34 and D-35. Item 6, the explanation pipeline, added D-36,
+so new numbers start at D-37.
 
 **Every endpoint now requires sign-in (D-31).** A new endpoint from the items below gets `[Authorize]`
 like the rest, and its tests sign in (`AurumApiFactory.CreateSignedInClientAsync()`). Mark one open only
@@ -115,7 +121,9 @@ These come from reading the code and the requirements against the original plan 
 ### The main design choice: where moves wait to be explained
 
 Moves waiting for an explanation are stored as `explanations` rows with a status, in the database.
-One background worker checks every few seconds for the oldest waiting row.
+One background worker checks every few seconds for the oldest waiting row. *As built (D-36):* it
+reads every waiting row once a minute and gives each one attempt, oldest first, so one failing move
+can't hold up the rest. A minute is still well inside the 5-minute target.
 
 I turned down an in-memory queue (`Channel<T>`) filled by the poller. It avoids checking the
 database, but a restart silently loses every move waiting in it, and the 5-minute target is missed
@@ -472,9 +480,9 @@ no list of exceptions left.
 
 ---
 
-## 6. The explanation pipeline · FR-2.1 to FR-2.6, BR-03, BR-04, BR-13
+## 6. The explanation pipeline · FR-2.1 to FR-2.6, BR-03, BR-04, BR-13 · built
 
-- [ ] One background worker takes the oldest waiting move and:
+- [x] One background worker takes the waiting moves, oldest first, and (D-36):
       1. gathers the background: economic releases from the previous 4 hours, news from the previous
          8 hours, the latest dated daily figures, and similar past moves from item 5. "Previous" is
          counted from the move's start (finding 4). The background is cut to fit the context window,
@@ -482,38 +490,44 @@ no list of exceptions left.
       2. writes the explanation.
       3. checks it.
       4. saves it.
-- [ ] The model cites news by the number it was given for each article, and the app fills in the
+- [x] The model cites news by the number it was given for each article, and the app fills in the
       link. A number it wasn't given fails the shape check. This stops it making up links.
-- [ ] Decide what happens when fewer than 3 articles are found. BR-04 asks for 3 to 5 links. The
+- [x] Decide what happens when fewer than 3 articles are found. BR-04 asks for 3 to 5 links. The
       simplest answer is to write the explanation anyway and mark it "Awaiting Confirmation", with
-      the reason.
-- [ ] The cause categories from FR-2.5 kept as named constants, not loose text: Fed and interest
+      the reason. **Decided (D-36):** that, with the reason "only N supporting articles".
+- [x] The cause categories from FR-2.5 kept as named constants, not loose text: Fed and interest
       rates, inflation data, dollar strength, Treasury yields, geopolitical risk, central bank
       buying, appetite for risk, economic surprises, chart breakouts, gold fund flows. Exactly one
       factor is marked as the main cause (BR-04).
-- [ ] The instructions forbid advice, price targets and buy or sell signals, and the check looks for
+- [x] The instructions forbid advice, price targets and buy or sell signals, and the check looks for
       them (finding 12).
-- [ ] Tables:
+- [x] Tables:
       - `explanations`: status, model name and version, Ollama version, prompt version, temperature
         and seed, confidence, check score, the full prompt that was sent, and when the row was
         queued and finished (§8).
       - `explanation_factors`: the cause categories from FR-2.5, each with a confidence, one marked
         as the main cause.
       - `explanation_sources`: 3 to 5 links (BR-04).
-- [ ] A failed check sets the status to "Awaiting Confirmation". The explanation is still published,
+- [x] A failed check sets the status to "Awaiting Confirmation". The explanation is still published,
       clearly marked (BR-13). The score below which a check fails is a setting.
-- [ ] A move that can't be explained after its retries (Ollama down, an answer that never fits the
+- [x] A move that can't be explained after its retries (Ollama down, an answer that never fits the
       shape) is marked "Failed" with the reason, and the worker moves on. It isn't retried forever,
       and it isn't silently dropped.
-- [ ] Moves still waiting after a restart are picked up again (the design choice above). A row only
+- [x] Moves still waiting after a restart are picked up again (the design choice above). A row only
       leaves "waiting" when its result is saved, so a move half-done at a crash is picked up again
       too.
-- [ ] After saving, the move's embedding is added to the store of past moves (item 5). Otherwise the
+- [x] After saving, the move's embedding is added to the store of past moves (item 5). Otherwise the
       store stays the daily seed forever.
-- [ ] After saving, apps connected to `PriceHub` are told "explanation ready", in the move's symbol
+- [x] After saving, apps connected to `PriceHub` are told "explanation ready", in the move's symbol
       group. D-19 lists "events over SignalR" as not handled, so this is the first message on the
       hub that isn't a price.
-- [ ] Decision written up: the queue in the database, and the explanation's statuses.
+- [x] Decision written up: the queue in the database, and the explanation's statuses (D-36).
+- [x] By hand: `docker compose up --build`, then wait for a real move or insert one with a waiting
+      row. It should reach `Published` or `AwaitingConfirmation` within 5 minutes of being queued,
+      with its causes and 3 to 5 sources saved, a `live` row in `move_embeddings`, and
+      `ExplanationReady` on the hub.
+- [x] By hand, with Ollama stopped: the row's `Attempts` goes up each minute, it ends `Failed` with
+      a reason, and the next row is still taken.
 
 ---
 

@@ -12,6 +12,9 @@ public interface INewsArticleRepository
 
     /// <summary>Saved by the caller's unit of work.</summary>
     void AddRange(IEnumerable<NewNewsArticle> articles);
+
+    /// <summary>Articles published from <paramref name="from"/> to <paramref name="to"/>, both included. Newest first.</summary>
+    Task<List<NewsArticleDto>> GetPublishedBetweenAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -33,4 +36,12 @@ public sealed class NewsArticleRepository(AurumDbContext db) : INewsArticleRepos
             Extract = a.Extract,
             PublishedAt = a.PublishedAt,
         }));
+
+    public Task<List<NewsArticleDto>> GetPublishedBetweenAsync(
+        DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default) =>
+        db.NewsArticles.AsNoTracking()
+            .Where(a => a.PublishedAt >= from && a.PublishedAt <= to)
+            .OrderByDescending(a => a.PublishedAt).ThenByDescending(a => a.Id)
+            .Select(a => new NewsArticleDto(a.Id, a.Source, a.Title, a.Url, a.Extract, a.PublishedAt))
+            .ToListAsync(ct);
 }

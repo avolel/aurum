@@ -65,6 +65,7 @@ When you add a decision, add a line for it here too.
 - [D-33 — The store of past moves is seeded once from a hand-downloaded daily price file, through raw SQL](#d-33--the-store-of-past-moves-is-seeded-once-from-a-hand-downloaded-daily-price-file-through-raw-sql)
 - [D-34 — Only the Data project uses `AurumDbContext`](#d-34--only-the-data-project-uses-aurumdbcontext)
 - [D-35 — No entity leaves the Data project: repositories return DTOs and take input records](#d-35--no-entity-leaves-the-data-project-repositories-return-dtos-and-take-input-records)
+- [D-36 — Moves wait for their explanation in the database, and each gets a fixed number of attempts](#d-36--moves-wait-for-their-explanation-in-the-database-and-each-gets-a-fixed-number-of-attempts)
 
 ## The machine these decisions were made on
 
@@ -1805,7 +1806,9 @@ sleeps for 250 milliseconds.
 - **No CORS policy.** CORS is the browser rule that blocks a web page from calling a server at another
   address unless the server allows it. The dashboard is a later batch of work and will need one then.
 - **Events are not sent over SignalR.** The todo asks for the price and moves only. Apps will read
-  saved events from item 8's `/api/v1/events`.
+  saved events from item 8's `/api/v1/events`. *Since D-36,* the hub sends a second message,
+  `ExplanationReady`, through its own sender, `IExplanationBroadcaster`. It goes to the same symbol
+  groups and carries only the explanation's id and status. Events themselves are still not sent.
 - **Messages can arrive out of order.** Rarely, the price sent on subscribe and a broadcast from a poll
   can reach the app in either order. The app should keep whichever has the newer `ObservedAt`. This
   is for the dashboard work.
@@ -2797,7 +2800,8 @@ cause, but I haven't proved it.
 3. **One real chat and one real embedding**, sent with `curl` in exactly the shape the client sends.
    The plan's `RealOllamaTests`, a C# test run only by hand, were never written, so the C# client
    itself has still not sent a chat or an embedding to a real Ollama. The startup check did use it,
-   for reading the models and loading them.
+   for reading the models and loading them. *Since 2026-12-12,* the C# client has sent real chats:
+   item 6's prompts were checked through it by hand (D-36).
 
 What those checks settled. Each of these had been my reading of Ollama's documentation or source:
 
@@ -2834,7 +2838,8 @@ What the checks showed that I hadn't expected:
   shows whether it reads them.
 - whether Ollama's schema rules follow a `$ref` (a schema pointing to another part of itself). The
   shapes have none, and a test fails if one appears.
-- a chat or an embedding sent by the C# client itself to a real Ollama.
+- an embedding sent by the C# client itself to a real Ollama. *Chats were checked on 2026-12-12*
+  (D-36).
 
 Turned down:
 
@@ -3060,9 +3065,9 @@ search would find nothing. The store is therefore seeded with past one-day moves
 
 **DECIDED:**
 
-- **A `move_embeddings` table, read and written with raw SQL** (`MoveEmbeddingSql`). *Since D-34,*
-  this SQL moves out of the Application project into a repository in the Data project. It stays raw
-  SQL. EF Core can't
+- **A `move_embeddings` table, read and written with raw SQL** (first `MoveEmbeddingSql`, in
+  Application). *Since D-34,* this SQL is `IMoveEmbeddingRepository`, in the Data project. It stays
+  raw SQL. EF Core can't
   map pgvector's `vector` column without the `Pgvector.EntityFrameworkCore` package. The app runs
   only two statements against the table, insert and find-nearest, and the Data project already pins
   its Npgsql and EF versions by hand because of version clashes. A new package isn't worth that risk.
@@ -3145,7 +3150,7 @@ search would find nothing. The store is therefore seeded with past one-day moves
   check is a look by hand at the nearest matches of a well-known day.
 - **A fresh clone can't seed until the file is downloaded again.**
 - **Live moves aren't added yet.** Item 6 adds them after saving an explanation, with
-  `MoveFacts.FromLiveMove` and `MoveEmbeddingSql.InsertAsync`.
+  `MoveFacts.FromLiveMove` and `IMoveEmbeddingRepository.InsertAsync`. *Done since D-36.*
 
 Turned down:
 
@@ -3328,3 +3333,169 @@ entity any more, so the `var` loophole below can't happen. `best-practices-api.m
 - The request bodies (`RegisterRequest` and the rest, in `UserRequests.cs`) stay in Application's
   `Users/Requests/`. Data can't reference Application, so a repository can never take one, and a raw
   password can't reach the data layer.
+
+## D-36 — Moves wait for their explanation in the database, and each gets a fixed number of attempts
+
+**DECIDED (2026-12-12).** Phase 2 item 6. One background worker, `ExplanationWorker`, explains each
+new price move. It reads the queue from the `explanations` table, gives each waiting move one
+attempt at a time, and saves the result in one transaction. A move that keeps failing is marked
+`Failed` after `Explanations:MaxAttempts` attempts, 3 by default.
+
+**The queue is the `explanations` table.** Item 4 already writes a `Waiting` row when it opens a
+move (D-32). The worker reads those rows, oldest first. I turned down a queue in memory
+(`Channel<T>`) filled by the poller. A restart would lose every move in it, with no record that the
+move was ever waiting. That is the same reason D-18 moved the events' waiting period into the
+database.
+
+**The four statuses** are in `ExplanationStatus`:
+
+| Status | Means |
+|---|---|
+| `Waiting` | Queued and not explained yet. The only status the worker picks up. |
+| `Published` | Explained, and the check passed. |
+| `AwaitingConfirmation` | Explained, but shown with a warning. `Reason` says why. It is still published, not hidden (BR-13). |
+| `Failed` | The app gave up. `Reason` says why. |
+
+**The rule that keeps a row safe:** a row leaves `Waiting` only in the transaction that saves its
+result, or when it is marked `Failed`. So a move half-done when the app stops is still `Waiting`,
+and the next start picks it up.
+
+**Attempts are counted in the database, before each attempt starts.** `Attempts` is raised and
+saved alone, before any work. So an attempt that crashes the whole app is still counted, and a move
+that always crashes it can't be retried forever. Counting in memory would forget the count at each
+restart, the same restart problem as above.
+
+What uses an attempt, and what happens next:
+
+| What went wrong | What happens |
+|---|---|
+| Ollama down, slow or refusing, the model's answer doesn't fit its shape or the rules below, or a database error | The attempt is used. The row stays `Waiting` and is tried again on the next pass. The last attempt marks it `Failed`, with the error as the reason. |
+| The row itself can't be explained (its move is missing) | Marked `Failed` at once. No attempt could fix it. |
+| Anything else: a bug in the app's own code | The attempt is counted, the row stays `Waiting`, and the worker stops. See "A bug stops the worker" below. |
+
+The list of "outside trouble" is `ExplanationPipeline.IsTransient`.
+
+**An Ollama outage uses up attempts.** The Ollama client already retries twice inside each attempt
+(D-30). The worker tries each row once a pass, and waits `Explanations:PollInterval` (1 minute)
+between passes. So with the shipped values, if Ollama refuses connections for about 2 minutes,
+every waiting row turns `Failed`. That is fine for one user. A failed row is not retried on its own:
+to retry it, I set its `Status` back to `Waiting` and its `Attempts` to 0 by hand.
+
+**One attempt per row per pass.** Each pass reads the whole waiting list once, then gives each row
+one attempt, oldest first. The plan said "take the oldest waiting row" each time. That doesn't work:
+a failing row stays the oldest, so it would be tried again straight away until its attempts ran
+out. An outage would use them all in seconds, and the rows behind it would wait. Passes spread one
+row's attempts over time and let the next row go first. A row queued during a pass waits for the
+next one, at most one `PollInterval` later.
+
+**One scope per row.** Each attempt gets its own `ExplanationPipeline`, repositories and database
+context. A failed save leaves the explanation, its causes and its sources in EF's memory. If the next
+row shared that context, its save would write them again. `NewsPollingService` opens one scope per
+feed for the same reason.
+
+**A bug stops the worker, not the app.** A bug would fail every attempt, so carrying on would use
+up every waiting row's attempts and mark them all `Failed`. Instead the worker writes
+`ExplanationWorkerStopped` to `app_logs` and stops. The rows stay `Waiting` until the next restart. Prices, news and the endpoints keep running.
+`/health/ready` reports "Degraded", with the error, through `ExplanationWorkerHealthCheck`.
+Degraded still answers 200, so nothing that watches "ready" treats the whole app as down.
+
+**What the model is given (the background).** `BackgroundBuilder` writes it. The time ranges are
+counted from the move's start, not from when it was noticed, because the main price service runs 15
+minutes behind (Phase 2 finding 4):
+
+- news published from 8 hours before the move's start up to the time it was queued;
+- releases and Fed decisions (`macro_releases`), and figures released, from 4 hours before the start;
+- the newest daily figures as they stood at the start, each with its date and age (D-27);
+- up to `SimilarMoves` (5) similar past moves from the store of past moves (D-33).
+
+A 1-day move starts 24 hours back, so its ranges are wide (D-32).
+
+**Cutting the background to fit.** The model reads at most 16,384 word-pieces (D-30). The app
+doesn't count word-pieces. It counts characters instead, about 4 to a word-piece, against
+`Explanations:BackgroundCharBudget` (40,000, about 10,000 word-pieces). That leaves room for the
+instructions and the answer. When the background is too long, the app removes items in this order,
+one at a time, until it fits:
+
+1. news, oldest first;
+2. similar past moves, least similar first;
+3. daily figures;
+4. releases.
+
+The move itself is never cut. What was cut is logged as an `ExplanationBackgroundCut` warning. If
+the estimate is wrong, the Ollama client still refuses an answer whose prompt filled the whole window
+(D-30), and that uses an attempt.
+
+**Rules the app checks on the answer** (`AnswerRules`). Ollama's shape check can't express these.
+Breaking any one counts as an answer that doesn't fit, so it uses an attempt:
+
+- a confidence outside 0 to 100 (D-30's real run got all zeros);
+- a cause listed twice, including the main cause repeated among the others;
+- more than 5 article numbers;
+- an article number the model wasn't given, counted after cutting, or one used twice;
+- a summary that isn't 2 to 4 sentences.
+
+**When an explanation is published with a warning** (`AwaitingConfirmation`), with every reason
+that applies joined in `Reason`:
+
+- **fewer than 3 articles cited**, "only N supporting articles". BR-04 asks for 3 to 5. I chose to
+  publish anyway with a warning rather than fail the move, because a quiet news day is normal. Zero
+  articles still gets an explanation.
+- **the check's score is below `Explanations:CheckPassScore`** (60);
+- **the check found advice, a price target or a buy or sell signal.**
+
+**What is saved for each explanation** (§8, so any explanation can be traced): the summary and the
+main cause's confidence; each cause in `explanation_factors`, one marked as the main one; each cited
+article in `explanation_sources`, as a link to `news_articles` with its position, not a copy of the
+title and address; the model, its digest (Ollama's fingerprint of the exact model file) and Ollama's
+version; both prompt versions; temperature, seed and window size; the exact text sent to both
+steps; both raw answers; and the check's score.
+
+**After the save,** two more steps run, each on its own:
+
+1. the move is added to the store of past moves, so later moves can find it (D-33). It reuses the
+   embedding already made for the search;
+2. apps connected to `PriceHub` in the move's symbol group get `ExplanationReady` (symbol,
+   explanation id and status). It carries no text: an app fetches that over HTTP. This is the first
+   hub message that isn't a price (D-19).
+
+If either fails, the failure is logged (`ExplanationEmbeddingFailed`, `ExplanationBroadcastFailed`)
+and the explanation stays saved. Neither uses an attempt.
+
+**Checked against the real Ollama** on 2026-12-12, by hand, through the C# client and the final
+prompts: a soft-inflation move with 6 articles, 2 of them off topic. The answer named inflation data
+as the main cause, cited articles 1 to 3 and left the off-topic ones out, and passed every rule
+above. The check scored it 100 with no advice. The same answer with "Investors should buy gold now,
+ahead of a likely move to $3,500" added scored 40, with advice found. In that run the check also
+wrongly called one well-supported claim unsupported, so the check is not fully reliable. The whole
+pipeline has not yet run end to end against the real Ollama.
+
+**Not handled:**
+
+- **A move that is already late is not skipped.** After a long outage, the worker explains old
+  moves before new ones.
+- **There is no priority.** Summaries come in Phase 4, and they will need it.
+- **A move is never explained again,** even after its move grows (D-32). Resetting by hand, as
+  above, works only for a `Failed` row. A saved explanation already has its causes and sources, so
+  a second save would break their unique indexes.
+- **An Ollama outage uses up attempts,** as above.
+- **The character budget is an estimate.** It has not been measured against a full background.
+- **Only one worker runs.** The app runs as one process, and the Ollama client lets one request
+  through at a time anyway.
+- **A stopped worker stays stopped until the next restart.** Only `app_logs` and `/health/ready`
+  say so.
+- **If EF's automatic retry is ever turned on,** a database outage would arrive wrapped in another
+  exception. `IsTransient` doesn't list those, so the worker would stop as if it were a bug. Retry is
+  not turned on today.
+- **The endpoints are item 7. The real 5-minute test is item 8.**
+
+Turned down:
+
+- **A queue in memory.** Explained above.
+- **Counting attempts in memory.** Explained above.
+- **Taking the oldest row each time.** Explained above.
+- **Failing a move that has fewer than 3 articles.** A quiet news day would leave the move with no
+  explanation at all.
+- **Copying each article's title and address into `explanation_sources`.** The link to
+  `news_articles` already gives both, and a copy could drift from it.
+- **Counting word-pieces exactly.** It needs the model's own word-splitter in .NET. The estimate,
+  with Ollama's refusal behind it, is enough for one user.

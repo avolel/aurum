@@ -32,6 +32,9 @@ public interface IPriceEventRepository
     /// <param name="now">The row's <c>CreatedAt</c> and <c>UpdatedAt</c>: raw SQL bypasses <c>ApplyAuditFields</c>.</param>
     Task<long?> InsertUnlessRecentAsync(NewPriceEvent e, TimeSpan cooldown, DateTimeOffset now, CancellationToken ct = default);
 
+    /// <summary>The move's events, oldest first by <c>DetectedAt</c>.</summary>
+    Task<List<PriceEventDto>> GetByMoveAsync(long moveId, CancellationToken ct = default);
+
     /// <summary>Points the event at its move, at once.</summary>
     /// <param name="now">The row's <c>UpdatedAt</c>.</param>
     Task SetMoveIdAsync(long eventId, long moveId, DateTimeOffset now, CancellationToken ct = default);
@@ -109,6 +112,17 @@ public sealed class PriceEventRepository(AurumDbContext db) : IPriceEventReposit
 
         return ids.Count == 0 ? null : ids[0];
     }
+
+    public Task<List<PriceEventDto>> GetByMoveAsync(long moveId, CancellationToken ct = default) =>
+        db.PriceEvents.AsNoTracking()
+            .Where(e => e.MoveId == moveId)
+            .OrderBy(e => e.DetectedAt).ThenBy(e => e.Id)
+            .Select(e => new PriceEventDto(
+                e.Symbol, e.DetectedAt, e.WindowCode, e.WindowStartedAt, e.WindowEndedAt, e.Direction,
+                e.StartMid, e.EndMid, e.DeltaAbsolute, e.DeltaPercent, e.VelocityPercentPerMinute,
+                e.Volatility, e.SampleCount, e.SourceCode, e.BaselineSourceCode, e.IsCrossSource,
+                e.ThresholdProfile, e.TriggeredRule))
+            .ToListAsync(ct);
 
     public Task SetMoveIdAsync(long eventId, long moveId, DateTimeOffset now, CancellationToken ct = default) =>
         db.PriceEvents

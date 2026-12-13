@@ -53,7 +53,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
         // newest stored tick whatever its source, and a newer leftover row would make the cache
         // drop this test's quote as older. The collection runs one class at a time.
         // Foreign-key order: explanations and events point at moves.
-        await fixture.ClearAsync("explanations", "price_events", "price_moves", "price_ticks");
+        await fixture.ClearAsync("explanation_sources", "explanation_factors", "explanations", "price_events", "price_moves", "price_ticks");
         // Seeded by the migration, so reset rather than deleted. The app never clears a stamp.
         await fixture.ExecuteSqlAsync($"""
             UPDATE price_sources SET "LastSuccessAt" = NULL, "LastFailureAt" = NULL, "LastFailureReason" = NULL

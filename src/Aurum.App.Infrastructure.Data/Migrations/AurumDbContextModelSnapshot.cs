@@ -32,19 +32,78 @@ namespace Aurum.App.Infrastructure.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CheckAnswerJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CheckPrompt")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CheckPromptVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int?>("CheckScore")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("Confidence")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ContextWindow")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExplainPromptVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ModelDigest")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<long>("MoveId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("OllamaVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("Seed")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("text");
+
+                    b.Property<double?>("Temperature")
+                        .HasColumnType("double precision");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WriteAnswerJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("WritePrompt")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
@@ -52,6 +111,80 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("explanations", (string)null);
+                });
+
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Explanations.ExplanationFactor", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Confidence")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ExplanationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsMain")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExplanationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_explanation_factors_ExplanationId_IsMain")
+                        .HasFilter("\"IsMain\"");
+
+                    b.HasIndex("ExplanationId", "Cause")
+                        .IsUnique();
+
+                    b.ToTable("explanation_factors", (string)null);
+                });
+
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Explanations.ExplanationSource", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ExplanationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("NewsArticleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NewsArticleId");
+
+                    b.HasIndex("ExplanationId", "NewsArticleId")
+                        .IsUnique();
+
+                    b.ToTable("explanation_sources", (string)null);
                 });
 
             modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Logging.AppLog", b =>
@@ -634,6 +767,30 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                     b.HasOne("Aurum.App.Infrastructure.Data.Entities.Pricing.PriceMove", null)
                         .WithMany()
                         .HasForeignKey("MoveId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Explanations.ExplanationFactor", b =>
+                {
+                    b.HasOne("Aurum.App.Infrastructure.Data.Entities.Explanations.Explanation", null)
+                        .WithMany()
+                        .HasForeignKey("ExplanationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Explanations.ExplanationSource", b =>
+                {
+                    b.HasOne("Aurum.App.Infrastructure.Data.Entities.Explanations.Explanation", null)
+                        .WithMany()
+                        .HasForeignKey("ExplanationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Aurum.App.Infrastructure.Data.Entities.News.NewsArticle", null)
+                        .WithMany()
+                        .HasForeignKey("NewsArticleId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
