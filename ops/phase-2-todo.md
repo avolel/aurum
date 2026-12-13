@@ -574,16 +574,16 @@ the scored test set was dropped (item 0).
 
 ## Done when
 
-- [ ] `dotnet test` passes, and no test reaches the real Ollama or any real outside service.
-- [ ] Starting from a new, empty database works: `docker compose down`, remove and recreate the
+- [x] `dotnet test` passes, and no test reaches the real Ollama or any real outside service.
+- [x] Starting from a new, empty database works: `docker compose down`, remove and recreate the
       `aurum_aurum-postgres-data` volume, then `docker compose up --build`. The models' volume is
       left alone, **and the models are still there afterwards** (0, 9). `down -v` can't do this
       check: both volumes are `external`, so it deletes neither.
-- [ ] With the real model: a move made by hand is explained, checked and saved within 5 minutes, and
+- [x] With the real model: a move made by hand is explained, checked and saved within 5 minutes, and
       appears at `/api/v1/explanations` and through `PriceHub` (6, 7).
-- [ ] Any explanation can be recreated from its saved prompt, prompt version, model version, Ollama
+- [x] Any explanation can be recreated from its saved prompt, prompt version, model version, Ollama
       version, temperature and seed (3, 6), within the limit item 3 writes down.
-- [ ] Every decision from this phase written up with the options turned down.
+- [x] Every decision from this phase written up with the options turned down.
 
 **Deliberately not in this batch:**
 

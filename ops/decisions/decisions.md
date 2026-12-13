@@ -3336,6 +3336,20 @@ entity any more, so the `var` loophole below can't happen. `best-practices-api.m
   `Users/Requests/`. Data can't reference Application, so a repository can never take one, and a raw
   password can't reach the data layer.
 
+Turned down:
+
+- **Repositories keep returning entities**, the old rule in `best-practices-api.md`. A tracked
+  entity handed to a caller saves any field the caller changes at the next save, whoever triggers
+  it. Every project that uses one also depends on how the table is shaped, and a read fetches every
+  column even when the caller needs two.
+- **Moving the entities out of the projects that reference Data**, so a break wouldn't compile.
+  It is the stronger guard, but it is a much larger change, for the same reason as in D-34.
+  `EntityBoundaryTests` gives most of the protection. If the test keeps getting worked around, this
+  is the next step.
+- **Keeping the DTOs in Application's `*/DTOs/` folders.** Data can't reference Application, so a
+  repository couldn't return them. A separate `Aurum.App.DTOs` project, which references only
+  SharedKernel, can be used by every project without pulling in EF or the entities.
+
 ## D-36 — Moves wait for their explanation in the database, and each gets a fixed number of attempts
 
 **DECIDED (2026-12-12).** Phase 2 item 6. One background worker, `ExplanationWorker`, explains each
