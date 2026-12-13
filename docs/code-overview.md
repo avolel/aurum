@@ -428,7 +428,7 @@ through.
 |---|---|
 | `Prices/` | Four queries, their handlers and input checks (validators) (section 12). The records they return are in `Aurum.App.DTOs`. |
 | `Macro/` | One query, the economic-figures snapshot, with its handler and input check (section 12, D-27). |
-| `Sessions/` | Two commands, `SignInCommand` and `SignOutCommand`, with their handlers and validators. The `SessionDto` reply is in `Aurum.App.DTOs` (section 13). |
+| `Sessions/` | Three commands, `SignInCommand`, `SignOutCommand` and `SignOutEveryoneCommand`, with their handlers and validators. The `SessionDto` reply is in `Aurum.App.DTOs` (section 13). |
 | `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), one query (`GetCurrentUserQuery`), their handlers and validators, and the request bodies, which stay here because they carry a raw password (D-35). The `UserCommandOutcome` list of results is in `Aurum.App.DTOs` (section 13). |
 | `PastMoves/` | The store of past moves: the text a move is described with, and the one-off seed from a daily price file (section 8, D-33). The SQL for `move_embeddings` is in `IMoveEmbeddingRepository`, in Data. |
 | `Explanations/` | The explanation pipeline: the worker, one attempt at one move, the background given to the model, and the rules its answer must follow (section 8, D-36). |
@@ -449,7 +449,7 @@ through.
 | `Controllers/PriceEventsController.cs` | `/api/v1/events` (section 12). |
 | `Controllers/MacroController.cs` | `/api/v1/macro/snapshot` (section 12). |
 | `Controllers/ExplanationsController.cs` | `/api/v1/explanations` and `/api/v1/explanations/{id}` (section 12). |
-| `Controllers/SessionsController.cs` | `/api/v1/sessions`: sign in and sign out (section 13). |
+| `Controllers/SessionsController.cs` | `/api/v1/sessions`: sign in, sign out, and sign out everyone else (section 13). |
 | `Controllers/UsersController.cs` | `/api/v1/users`: register, the current user, passwords and status (section 13). |
 | `Hubs/PriceHub.cs` | The live connection apps subscribe to, at `/hubs/price` (section 9). |
 | `Hubs/IPriceClient.cs` | The two messages the server sends: `PriceUpdated` and `ExplanationReady`. |
@@ -1557,14 +1557,14 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 | `api_quota_windows` | One service's request count for one month. | `PostgresQuotaGovernor` | `PostgresQuotaGovernor`, which `/api/v1/price/sources` also asks |
 | `price_events` | A price move over one window that crossed its threshold. Not split by time, so never deleted after 30 days. Unique on `(Symbol, WindowCode, WindowEndedAt)`. `MoveId` points at its move in `price_moves`; it is empty on events saved before moves existed. | `IPriceEventRepository.InsertUnlessRecentAsync`, called by `PricePollingService`; `PriceMoveGrouping` sets `MoveId` | The same insert, for the waiting-period check; `/api/v1/events` |
 | `price_moves` | One real price move, made of one or more events of one symbol and direction: `StartedAt` (earliest window start of its events), `FirstEventAt` and `LastEventAt` (the end times of its first and latest events). No "closed" flag (D-32). | `PriceMoveGrouping`, called by `PricePollingService` | `PriceMoveGrouping`, to find the newest move to join |
-| `explanations` | One move's explanation, and its place in the queue. `Status` (`Waiting`, `Published`, `AwaitingConfirmation`, `Failed`), `Attempts`, `Reason`, the summary, the main cause's confidence, the check score, and what's needed to trace it: model, digest, Ollama version, both prompt versions, temperature, seed, window size, the text sent to both steps and both raw answers. All but `MoveId`, `Status` and `Attempts` are empty while it waits. **Unique on `MoveId`**, so one move never gets two. `CreatedAt` is when the move was queued; `FinishedAt` when it was saved or failed (D-36). | `PriceMoveGrouping` adds the `Waiting` row; `ExplanationPipeline` fills it | `ExplanationWorker`, for the waiting rows |
-| `explanation_factors` | One cause of one explanation: `Cause` (one of FR-2.5's ten, by its C# name), `Confidence`, `IsMain`. Unique on `(ExplanationId, Cause)`, and a partial unique index allows only one main cause per explanation. | `ExplanationPipeline`, in the save's transaction | Nothing yet; item 7 will |
-| `explanation_sources` | One cited article: `ExplanationId`, `NewsArticleId`, `Position`. Unique on `(ExplanationId, NewsArticleId)`. The title and link come from `news_articles`, not a copy. | `ExplanationPipeline`, in the save's transaction | Nothing yet; item 7 will |
+| `explanations` | One move's explanation, and its place in the queue. `Status` (`Waiting`, `Published`, `AwaitingConfirmation`, `Failed`), `Attempts`, `Reason`, the summary, the main cause's confidence, the check score, and what's needed to trace it: model, digest, Ollama version, both prompt versions, temperature, seed, window size, the text sent to both steps and both raw answers. All but `MoveId`, `Status` and `Attempts` are empty while it waits. **Unique on `MoveId`**, so one move never gets two. `CreatedAt` is when the move was queued; `FinishedAt` when it was saved or failed (D-36). | `PriceMoveGrouping` adds the `Waiting` row; `ExplanationPipeline` fills it | `ExplanationWorker`, for the waiting rows; `/api/v1/explanations` (D-37) |
+| `explanation_factors` | One cause of one explanation: `Cause` (one of FR-2.5's ten, by its C# name), `Confidence`, `IsMain`. Unique on `(ExplanationId, Cause)`, and a partial unique index allows only one main cause per explanation. | `ExplanationPipeline`, in the save's transaction | `/api/v1/explanations`: the main cause in the list, every cause by id |
+| `explanation_sources` | One cited article: `ExplanationId`, `NewsArticleId`, `Position`. Unique on `(ExplanationId, NewsArticleId)`. The title and link come from `news_articles`, not a copy. | `ExplanationPipeline`, in the save's transaction | `/api/v1/explanations`: the count for everyone, the articles by id for Admins only (D-37) |
 | `move_embeddings` | One past move's text and its embedding: `MoveId` (null for a seed row), `Source` (`seed` or `live`), `OccurredAt`, `Text`, `Model`, `Embedding` (`vector(768)`). HNSW index on `Embedding` by cosine distance. **One seed row per day per model, one live row per move per model.** Not in EF's model: its migration is written by hand. | `IMoveEmbeddingRepository.InsertAsync`, called by `PastMoveSeeder` and, for live rows, `ExplanationPipeline` | `IMoveEmbeddingRepository.FindNearestAsync`, called by `ExplanationPipeline` |
 | `app_logs` | One durable log entry. | `AppLogDrainService` | Nothing in code — for people |
 | `macro_series`, `macro_observations` | Economic data series and their values. A release figure's `ReleasedAt` is its release's New York time (08:30 for all three today) on its publish date; a daily market figure's is empty. On release morning BLS writes the month's row and FRED's value replaces it later (D-23). | `FredImporter`, called by `MacroPollingService` | `FredImporter`, to compare before it writes; `MacroPollingService`, for each series' newest date; `/api/v1/macro/snapshot` |
 | `macro_releases` | One CPI, jobs or PCE release at its publish time, or one Fed rate decision (`fomc`, 14:00 New York), in UTC. Unique on `(ReleaseCode, ScheduledAt)`. Never deleted, so a date FRED or the Fed later moves stays behind. | `FredImporter.SaveReleaseDatesAsync` and `SaveReleaseTimesAsync`, called by `MacroPollingService` | `MacroPollingService`, to decide when to wake; it skips `fomc` rows (D-26, D-28) |
-| `news_articles` | One gold-related article: `Source` (the feed's code), headline, link, extract (at most 300 characters; null when the feed has none), `PublishedAt` in UTC. **Unique on `Url`, the only duplicate check**, across all feeds. `PublishedAt` is indexed for item 6's time-range search. Rows are never updated or deleted yet. | `NewsImporter`, called by `NewsPollingService` | `NewsImporter`, to find links already saved; `ExplanationPipeline`, for the news around a move (D-29) |
+| `news_articles` | One gold-related article: `Source` (the feed's code), headline, link, extract (at most 300 characters; null when the feed has none), `PublishedAt` in UTC. **Unique on `Url`, the only duplicate check**, across all feeds. `PublishedAt` is indexed for item 6's time-range search. Rows are never updated or deleted yet. | `NewsImporter`, called by `NewsPollingService` | `NewsImporter`, to find links already saved; `ExplanationPipeline`, for the news around a move (D-29); `/api/v1/explanations/{id}`, for Admins only (D-37) |
 | `users` | One account: `UserName` as typed, `NormalizedUserName` (trimmed, in capitals; **unique**, so "Admin" and "admin" are one account), `PasswordHash`, `Role` (`Admin` or `User`), `Status` (`Active`, `Locked` or `Deactivated`), `FailedLoginCount` (wrong passwords in a row), `LockedUntil` (set only for an Admin's automatic lock) and `DeactivatedAt`. **Never deleted**: deactivation is the end state and can't be undone. | `RegisterCommandHandler`, and the sign-in, password and status handlers through `UserRepository` | `UserRepository`, `GetCurrentUserQueryHandler` (section 13) |
 
 Sign-in sessions are not in Postgres. They are in Redis, which keeps them in memory only, so
@@ -2177,8 +2177,8 @@ Things to know before writing a test:
 An empty Expo shell (Expo is a toolkit for building React Native apps for phones and the web).
 `App.tsx` shows a placeholder screen with a summary of fake prices from `src/fixture/generateTicks.ts`.
 The chart library is chosen (`lightweight-charts`, D-2) and listed in `app/package.json`, but no code
-uses it yet. The API endpoints the dashboard needs exist; the dashboard itself comes in a later
-batch of app work, together with the Phase 2 explanation feed. The phone version of the chart is decided in Phase 4 (D-2).
+uses it yet. The API endpoints the dashboard and the explanation feed need exist (sections 12 and 13);
+the screens come in a later batch of app work. The phone version of the chart is decided in Phase 4 (D-2).
 The app will have to sign in first: every price endpoint and the live connection need a token
 (section 13).
 
@@ -2224,6 +2224,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | Try the endpoints in Swagger | Run in Development, sign in with `POST /api/v1/sessions`, copy the `token`, and paste it into the Authorize button. |
 | Unlock an account | As an Admin, `PUT /api/v1/users/{id}/status` with `{"status":"Active"}`. An Admin's automatic lock also lifts itself after 15 minutes. |
 | See failed and locked sign-ins | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "LogType" = 'SecurityLog' ORDER BY "CreatedAt" DESC;` (`AccountAutoLocked`, `InvalidSession`), and `SELECT "UserName", "Status", "FailedLoginCount", "LockedUntil" FROM users;`. |
+| Sign everyone else out | As an Admin, `DELETE /api/v1/sessions`. Every session ends but the one that sent it, your own other devices included (D-38). |
 | Sign everyone out, yourself included | `docker compose exec redis redis-cli eval "for _, key in ipairs(redis.call('keys', 'aurum:session:*')) do redis.call('unlink', key) end" 0`. It deletes only the sessions and leaves anything else in Redis alone. |
 | Start again from an empty database | `docker compose down`, then `docker volume rm aurum_aurum-postgres-data && docker volume create aurum_aurum-postgres-data`. `docker compose down -v` doesn't do it: both volumes are `external`, so Compose never deletes them. An empty database has no accounts, so create the first Admin straight away. |
 
@@ -2238,8 +2239,8 @@ come from another project, and their names do not exist here. The main gaps:
 
 | The docs describe | In this repository |
 |---|---|
-| Controllers | Five: three serving five read endpoints (section 12), and two for sign-in and users (section 13). |
-| Commands, feature repositories, the generic repository | Four features. `Sessions` and `Users` have six commands between them, each with a validator. Eleven repositories, one per group of tables (section 2). There is no generic repository. |
+| Controllers | Six: four serving seven read endpoints (section 12), and two for sign-in and users (section 13). |
+| Commands, feature repositories, the generic repository | Six feature folders in Application. `Sessions` and `Users` have seven commands between them, each with a validator. Eleven repositories, one per group of tables (section 2). There is no generic repository. |
 | Redux, Expo Router, `components/` | None installed. The app is an empty shell, and these are the target from the Phase 1 dashboard onward. |
 | Mapping between database rows and DTOs (the plain classes the API sends) | Done by hand in each repository, in the Data project (D-35). AutoMapper is not used, because every version has an unfixed security advisory. |
 

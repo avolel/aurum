@@ -53,8 +53,8 @@ Three differences in this repository, explained in D-5 of `ops/decisions/decisio
   can read the latest price, the circuit breakers and the request counter (D-20). It can also use
   Logging.
 - There's another, `Aurum.App.Infrastructure.AI`, for the client that talks to the local AI model
-  through Ollama, and the check that runs at startup. It uses Logging and SharedKernel only, and
-  nothing but `Aurum.Api` uses it yet (D-30).
+  through Ollama, and the check that runs at startup. It uses Logging and SharedKernel only (D-30).
+  Application uses it for the explanation pipeline and the store of past moves.
 - There's a third, `Aurum.App.Infrastructure.Auth`, for password hashing and the sign-in sessions
   kept in Redis (an in-memory database that runs as its own service). Its code uses only
   SharedKernel: password hashing works on plain strings, so it never sees a user row (D-35). The

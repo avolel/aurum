@@ -11,8 +11,7 @@ that runs on my own machine. It's a personal project, used by me alone.
 - Collects gold news and economic figures, such as inflation and jobs reports.
 - Explains each big move from that news and those figures, and checks the explanation.
 
-The server side works today. There's no endpoint for the explanations yet, and the app screens come
-after.
+The server side works today, explanations included. The app screens come next.
 
 ## Running it
 

@@ -829,6 +829,6 @@ public async Task Validate_SourceCodeOneOverMaxLength_HasError()
 | `src/Aurum.App.SharedKernel/Common/Pagination.cs` | `PaginationHelper.ClampPageSize`, which keeps a page size between 1 and 500 |
 | `src/Aurum.App.Logging/` | App logging, in its own project (D-24). It's not a command/query feature. Every controller uses it. |
 | `src/Aurum.Api/Program.cs` | Where MediatR and FluentValidation are set up, and sign-in (`AddSessionAuthentication`) |
-| `src/Aurum.App.Application/Sessions/`, `Users/` | The features with commands: sign-in, sign-out, register, passwords and status (D-31) |
+| `src/Aurum.App.Application/Sessions/`, `Users/` | The features with commands: sign-in, sign-out, sign out everyone, register, passwords and status (D-31, D-38) |
 | `src/Aurum.Api/Auth/SessionClaims.cs` | Reading the signed-in user's id and session in a controller |
 | `docs/code-overview.md`, section 13 | How sign-in works, and why the commands lock rows first |

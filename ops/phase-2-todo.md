@@ -558,17 +558,19 @@ the scored test set was dropped (item 0).
 
 ## 9. Deployment and docs
 
-- [ ] New settings and API keys in `appsettings.json`, `.env.example` and `docker-compose.yml`.
+- [x] New settings and API keys in `appsettings.json`, `.env.example` and `docker-compose.yml`.
       Compose passes on only the variables it lists, so a new key in `.env` needs its line there too.
       The FRED key and the `Macro:Fred` section are in all three (2026-11-07). So are the BLS key
       and the `Macro:Bls` section (2026-11-11). The news feeds need no key, and `News:Polling` is
       only in `appsettings.json` (2026-11-23). The three job model names are in all three
-      (2026-11-25); the rest of the `Ollama` section is only in `appsettings.json`.
+      (2026-11-25); the rest of the `Ollama` section is only in `appsettings.json`. `PastMoves:SeedFile`
+      is in all three; `Explanations` needs no key and is only in `appsettings.json`. Checked
+      2026-12-12: every settings section the code reads is in `appsettings.json`.
 - [x] The README's setup steps say to create the models' volume once, and to download the models.
       A fresh clone can't start without the volume (item 0). The download steps were added
       2026-11-25, with what the startup check writes when a model is missing.
-- [ ] `CLAUDE.md`, README and `docs/` brought up to date.
-- [ ] Run `dotnet format`.
+- [x] `CLAUDE.md`, README and `docs/` brought up to date.
+- [x] Run `dotnet format`.
 
 ---
 
