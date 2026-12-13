@@ -1,7 +1,7 @@
 # Aurum
 
-Aurum tracks the price of gold and records when it moves sharply. Later it will also explain why,
-using an AI model that runs on my own machine. It's a personal project, used by me alone.
+Aurum tracks the price of gold, records when it moves sharply, and explains why, using an AI model
+that runs on my own machine. It's a personal project, used by me alone.
 
 ## What it does
 
@@ -9,8 +9,10 @@ using an AI model that runs on my own machine. It's a personal project, used by 
 - Saves every price, and records the big moves.
 - Sends each new price to connected apps as it arrives.
 - Collects gold news and economic figures, such as inflation and jobs reports.
+- Explains each big move from that news and those figures, and checks the explanation.
 
-The server side works today. The AI explanations are being built, and the app screens come after.
+The server side works today. There's no endpoint for the explanations yet, and the app screens come
+after.
 
 ## Running it
 

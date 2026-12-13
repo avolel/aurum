@@ -30,6 +30,7 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
   - [From a move to a saved event (`SignificanceClassifier`, `IPriceEventRepository`)](#from-a-move-to-a-saved-event-significanceclassifier-ipriceeventrepository)
   - [From saved events to one move (`PriceMoveGrouping`)](#from-saved-events-to-one-move-pricemovegrouping)
   - [The store of past moves (`PastMoves/`, D-33)](#the-store-of-past-moves-pastmoves-d-33)
+  - [Explaining a move (`Explanations/`, D-36)](#explaining-a-move-explanations-d-36)
 - [9. Live updates to apps (`PriceHub`)](#9-live-updates-to-apps-pricehub)
 - [10. Settings](#10-settings)
   - [What makes the app refuse to start](#what-makes-the-app-refuse-to-start)
@@ -89,13 +90,15 @@ each series, with its age (section 12).
 **And it collects gold news.** `NewsPollingService` reads three RSS feeds (Investing.com
 commodities, FXStreet and CNBC Finance) at startup and every 15 minutes. It keeps only articles
 whose headline or extract mentions gold or something that moves it, and saves each link once in
-`news_articles` (D-29). The explanations planned for Phase 2 will cite them. There's no web address
-for news yet.
+`news_articles` (D-29). Explanations cite them. There's no web address for news yet.
 
-**It can talk to the local AI model, but nothing does yet.** `IOllamaClient` sends requests to
-Ollama, the program that runs AI models on this machine, one at a time. It accepts only answers that
-fit a fixed shape exactly. At startup `OllamaStartupCheck` checks each model is downloaded, loads it,
-and writes the result to `app_logs`. Item 6 will be the first to use the client (D-30).
+**And it explains each big move with a local AI model.** `IOllamaClient` sends requests to Ollama,
+the program that runs AI models on this machine, one at a time, and accepts only answers that fit a
+fixed shape exactly (D-30). Each new price move is queued as a `Waiting` row in `explanations`.
+`ExplanationWorker` gathers the news, economic figures and similar past moves around it, asks the
+model for an explanation, asks it again to check that explanation, and saves the result. It then
+adds the move to the store of past moves and tells connected apps (section 8, D-36). There's no web
+address for explanations yet (item 7).
 
 This is one poll. **`PricePollingService` drives every step.** Each solid arrow is one call the
 poller makes, numbered in order. The label says what goes in and what comes out. An arrow with a head
@@ -262,7 +265,8 @@ and the session store themselves. Its classes are `internal` (hidden outside the
 | `Constants/ErrorMessages.cs` | Messages the endpoints send back, such as the 503 "no price yet" text. |
 | `Constants/SupportedSymbol.cs` | The price symbols: `XAUUSD` (gold in US dollars) and `XAGUSD` (silver). `All` lists both. `Find` matches a symbol typed in any case and returns the stored spelling. |
 | `Constants/PriceEventDirection.cs` | `"Up"` and `"Down"`, for the `price_events` and `price_moves` tables. |
-| `Constants/ExplanationStatus.cs` | The values of `explanations.Status`. Only `Waiting` so far; item 6 adds the rest. |
+| `Constants/ExplanationStatus.cs` | The values of `explanations.Status`: `Waiting`, `Published`, `AwaitingConfirmation`, `Failed` (D-36). |
+| `Constants/MacroReleaseCodes.cs` | `fomc`, the release code of the Fed's rate decisions, shared by `FomcCalendar` and the explanation background. |
 | `Constants/FredConstants.cs` | FRED's date format (`yyyy-MM-dd`) and the `"."` it sends for a period with no figure. |
 | `Constants/BlsConstants.cs` | BLS's success status (`REQUEST_SUCCEEDED`), the `"-"` it sends for a period with no figure, and `M13`, its annual average, which the client skips. |
 | `Constants/NewsArticleConstants.cs` | The size of each `news_articles` text column: source 64, title 512, link 2,048, extract 300. The table setup and `RssClient` both read it. `RssClient` cuts titles and extracts to fit and skips an article whose link is too long, because one value that is too long fails the whole feed's save. |
@@ -284,7 +288,7 @@ through its repositories and `IUnitOfWork`, and gets DTOs back. `DbContextBounda
 | `AurumDbContextFactory.cs` | Used only by the `dotnet ef` command-line tool, so migrations can run without starting the app. Never runs in production. |
 | `DatabaseMigrator.cs` | `MigrateAsync`, which `Program.cs` calls at startup to apply the migrations. |
 | `Entities/Pricing/*.cs` | `PriceTick`, `PriceSource`, `PriceEvent`, `PriceMove`, `ApiQuotaWindow`. A `PriceMove` is one real move made of several events (D-32). |
-| `Entities/Explanations/Explanation.cs` | One move's explanation. For now only its move and a status: a `Waiting` row is the move's place in the queue for item 6 (`AddPriceMoves`). |
+| `Entities/Explanations/*.cs` | `Explanation`, one move's explanation: a `Waiting` row is the move's place in the queue (`AddPriceMoves`), and the result fills the rest (`AddExplanationResults`). `ExplanationFactor`, one cause with its confidence. `ExplanationSource`, one cited news article (D-36). |
 | `Entities/Macro/*.cs` | `MacroSeries`, `MacroObservation` (the first migration creates their tables) and `MacroRelease`, one calendar row (`AddMacroReleases`). `FredImporter` writes all three, called by `MacroPollingService`. |
 | `Entities/News/NewsArticle.cs` | One saved news article: feed, headline, link, extract, publish time (`AddNewsArticles`). `NewsImporter` writes it, called by `NewsPollingService`. |
 | `Entities/Logging/AppLog.cs` | One row of the app's own durable log. |
@@ -292,7 +296,8 @@ through its repositories and `IUnitOfWork`, and gets DTOs back. `DbContextBounda
 | `Repositories/IUnitOfWork.cs` | `IUnitOfWork` and `UnitOfWork`: save changes, or run work inside one database transaction. |
 | `Repositories/Users/IUserRepository.cs` | `IUserRepository` and `UserRepository`: the reads and writes the sign-in and user commands need, including the two that lock a user's row and the one that takes the user-administration lock (section 13). |
 | `Repositories/Prices/` | `IPriceTickRepository`, `IPriceEventRepository` (including the one-statement "save unless too recent", D-18), `IPriceMoveRepository`, `IPriceSourceRepository`. |
-| `Repositories/Explanations/`, `Quota/`, `Macro/`, `News/`, `PastMoves/`, `Logging/` | One repository each: `IExplanationRepository`, `IQuotaWindowRepository` (the counter's raw SQL, D-7), `IMacroRepository`, `INewsArticleRepository`, `IMoveEmbeddingRepository` (the `move_embeddings` SQL, D-33), `IAppLogRepository`. |
+| `Repositories/Explanations/`, `Quota/`, `Macro/`, `News/`, `PastMoves/`, `Logging/` | One repository each: `IExplanationRepository` (the queue: read the waiting rows, count an attempt, save a result, mark failed), `IQuotaWindowRepository` (the counter's raw SQL, D-7), `IMacroRepository`, `INewsArticleRepository`, `IMoveEmbeddingRepository` (the `move_embeddings` SQL, D-33), `IAppLogRepository`. |
+| `Migrations/` | Thirteen migrations: initial schema, extra price-service rows, app logs, price events, dropping the unused `price_sources.IsEnabled` and `price_sources.Priority` columns (one each), the log level column, the release calendar, news articles, users, price moves with their waiting explanations, the store of past moves (written by hand, D-33), and the explanation results (D-36). |
 
 Each repository file holds the interface and its class. Reads return DTOs, writes take input
 records, and the fields are copied by hand. A write that a method doesn't save itself is saved by
@@ -300,11 +305,10 @@ the caller's `IUnitOfWork`.
 
 **`Aurum.App.DTOs`** — the records passed between layers (D-35). It uses SharedKernel only.
 Folders by area: `Prices/`, `Users/`, `Sessions/`, `Macro/`, `PastMoves/`, `Logging/`, `News/`,
-`Quota/`. A `...Dto` or `...Row` record is what a repository or endpoint returns (`PriceTickDto`,
+`Quota/`, `Explanations/`. A `...Dto` or `...Row` record is what a repository or endpoint returns (`PriceTickDto`,
 `PriceSourceRow`). A `New...` record is what a repository saves (`NewPriceTick`, `NewAppLog`).
 `UserCredentials` carries a password hash, so it is only ever returned by the two "lock and read"
 methods and never sent by a controller (D-31).
-| `Migrations/` | Eleven migrations: initial schema, extra price-service rows, app logs, price events, dropping the unused `price_sources.IsEnabled` and `price_sources.Priority` columns (one each), the log level column, the release calendar, news articles, users, and price moves with their explanations. |
 
 **`Aurum.App.Infrastructure.Pricing`** — almost all of the real logic lives here.
 
@@ -404,8 +408,8 @@ section 12).
 | `OllamaOptions.cs` | `Ollama` settings: address, the job-to-model map, `KeepAlive`, time limit, attempts, temperature, seed. Works out the total time limit. |
 | `OllamaOptionsValidator.cs` | Refuses bad Ollama settings at startup (section 10). |
 | `OllamaAnswerException.cs`, `OllamaModelMissingException.cs` | An answer that didn't fit or was cut off, with the raw answer kept; a model that isn't downloaded. |
-| `Answers/` | Draft answer records for item 6: `ExplanationAnswer`, `CauseAnswer`, `CheckAnswer`, and `Cause`, FR-2.5's ten categories, sent and read by name. |
-| `PromptTemplate.cs` | Loads the highest version of a prompt from `prompts/` beside the app's files, copied there from `ops/prompts/`. |
+| `Answers/` | The answer records: `ExplanationAnswer`, `CauseAnswer`, `CheckAnswer`, and `Cause`, FR-2.5's ten categories, sent and read by name. |
+| `PromptTemplate.cs` | Loads the highest version of a prompt from `prompts/` beside the app's files, copied there from `ops/prompts/`. Public, so the explanation pipeline in Application can load `explain` and `check`. |
 | `OllamaStartupCheck.cs` | Runs once in the background at startup: checks each job's model is downloaded, loads it, and logs the result. Never stops the app. |
 
 **`Aurum.App.Infrastructure.Auth`** — password hashing and sign-in sessions (D-31, section 13).
@@ -425,6 +429,7 @@ through.
 | `Sessions/` | Two commands, `SignInCommand` and `SignOutCommand`, with their handlers and validators. The `SessionDto` reply is in `Aurum.App.DTOs` (section 13). |
 | `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), one query (`GetCurrentUserQuery`), their handlers and validators, and the request bodies, which stay here because they carry a raw password (D-35). The `UserCommandOutcome` list of results is in `Aurum.App.DTOs` (section 13). |
 | `PastMoves/` | The store of past moves: the text a move is described with, and the one-off seed from a daily price file (section 8, D-33). The SQL for `move_embeddings` is in `IMoveEmbeddingRepository`, in Data. |
+| `Explanations/` | The explanation pipeline: the worker, one attempt at one move, the background given to the model, and the rules its answer must follow (section 8, D-36). |
 | `Validation/ValidationErrors.cs` | Turns a failed input check into the `Errors` list of an `ApiResponse`. |
 | `Common/CQRS/` | `ICommand<T>` (a request that changes data) and `IQuery<T>` (a request that only reads). CQRS stands for "command query responsibility segregation", which here means reads and writes are separate request types. |
 | `Common/Behaviors/` | Three steps every request passes through before its handler: logging, validation, and a database transaction for commands. |
@@ -444,9 +449,11 @@ through.
 | `Controllers/SessionsController.cs` | `/api/v1/sessions`: sign in and sign out (section 13). |
 | `Controllers/UsersController.cs` | `/api/v1/users`: register, the current user, passwords and status (section 13). |
 | `Hubs/PriceHub.cs` | The live connection apps subscribe to, at `/hubs/price` (section 9). |
-| `Hubs/IPriceClient.cs` | The one message the server sends: `PriceUpdated`. |
+| `Hubs/IPriceClient.cs` | The two messages the server sends: `PriceUpdated` and `ExplanationReady`. |
 | `Hubs/PriceUpdate.cs` | The message records (`PriceUpdate`, `QuoteMessage`, `WindowMessage`) and the one method that builds them. |
 | `Hubs/SignalRPriceBroadcaster.cs` | The real `IPriceBroadcaster`: sends to a symbol's group from outside the hub. |
+| `Hubs/ExplanationReady.cs`, `Hubs/SignalRExplanationBroadcaster.cs` | The "explanation ready" message, and the real `IExplanationBroadcaster` that sends it to a symbol's group (D-36). |
+| `Health/ExplanationWorkerHealthCheck.cs` | Makes `/health/ready` report "Degraded" once the explanation worker has stopped on a bug. |
 | `appsettings.json` | Default settings. Environment variables override them. |
 | `Dockerfile` | How the `api` container is built. |
 
@@ -525,19 +532,27 @@ it goes in this file.
     100-second limit switched off. It registers `OllamaClient` once for the whole app, and adds
     `OllamaStartupCheck` as a background job. It is a method on `Program`, not inline, so the client
     tests run this exact setup (D-30).
-16. **Health checks.** `/health` always answers "Healthy" if the process is running. `/health/ready`
-    also checks it can reach Postgres and Redis. The Redis check uses the app's own
+16. **Past moves and explanations.** Binds `PastMoves`, registers `PastMoveSeeder` (one per scope)
+    and adds `PastMoveSeedService`, which seeds the store of past moves once at startup (D-33).
+    Binds `Explanations` and checks it at startup: a value outside its range, or a `PollInterval`
+    that isn't positive, stops the app. Registers `ExplanationPipeline` (one per scope), adds
+    `ExplanationWorker` as a background job, and registers `ExplanationWorkerState`, which the
+    worker sets when a bug stops it (D-36).
+17. **Health checks.** `/health` always answers "Healthy" if the process is running. `/health/ready`
+    also checks it can reach Postgres and Redis, and reports "Degraded" (still a 200) once the
+    explanation worker has stopped on a bug. The Redis check uses the app's own
     `IConnectionMultiplexer`, so it tests the connection the app really uses. Both addresses are
     open without signing in, so Docker and other monitors can call them.
-17. **Live updates.** `AddSignalR()`, then `SignalRPriceBroadcaster` as the one `IPriceBroadcaster`.
-    There is no do-nothing stand-in to replace (D-19).
-18. **After the app is built: the order each request passes through.** Serilog's request log first,
+18. **Live updates.** `AddSignalR()`, then `SignalRPriceBroadcaster` as the one `IPriceBroadcaster`
+    and `SignalRExplanationBroadcaster` as the one `IExplanationBroadcaster`. There is no do-nothing
+    stand-in to replace (D-19).
+19. **After the app is built: the order each request passes through.** Serilog's request log first,
     so a refused request (401 or 403) is still logged. Then `UseAuthentication` (who is this?) and
     `UseAuthorization` (may they do this?), before any endpoint. In Development the endpoint
     description at `/openapi/v1.json` is opened to everyone, because Swagger must load it before
     anyone can sign in. Then `MapHub<PriceHub>` puts the hub at `/hubs/price`, `MapControllers()`
     adds the controllers, and the two health checks are added, open to everyone.
-19. **Migrations.** `MigrateAsync` applies any pending database migrations, then the web server
+20. **Migrations.** `MigrateAsync` applies any pending database migrations, then the web server
     starts. This is only safe with one copy of the app running; two copies migrating at once would
     clash.
 
@@ -552,9 +567,10 @@ This matters, because getting it wrong causes bugs that only show up under load.
 | `OllamaClient` (as `IOllamaClient`) | Singleton | Its lock must be the only one in the app, so only one request reaches the graphics card at a time. A second copy would have its own lock (D-30). |
 | `IConnectionMultiplexer` | Singleton | StackExchange.Redis's connection is safe to share between threads and meant to be shared. A copy per request would open a new connection to Redis each time. |
 | `PasswordService` (as `IPasswordService`), `RedisSessionStore` (as `ISessionStore`) | Singleton | Neither holds request state. The store keeps everything in Redis and uses the one shared connection. |
-| `SignalRPriceBroadcaster` | Singleton | The poller is a singleton and holds it. It keeps no state; SignalR's hub context, which it uses, is a singleton too. |
+| `ExplanationWorkerState` | Singleton | The worker writes it and the health check reads it, so both must see the one copy. |
+| `SignalRPriceBroadcaster`, `SignalRExplanationBroadcaster` | Singleton | The poller is a singleton and holds the first. It keeps no state; SignalR's hub context, which it uses, is a singleton too. |
 | `PriceHub` | New for every call from an app | SignalR creates a hub for each call and throws it away. Anything that must last goes in the cache, the engine or SignalR's groups. |
-| `AurumDbContext`, `IUnitOfWork`, every repository, `IQuotaGovernor`, `IPriceFeed`, `FredImporter`, `NewsImporter`, `PastMoveSeeder` | One per scope ("scoped") | A `DbContext` is not safe to share between threads. A scope is one web request, one poll, one series or feed in the macro and news timers, or one batch of log rows. Everything one piece of work writes comes from its one scope, so it shares one context and one transaction (D-34). |
+| `AurumDbContext`, `IUnitOfWork`, every repository, `IQuotaGovernor`, `IPriceFeed`, `FredImporter`, `NewsImporter`, `PastMoveSeeder`, `ExplanationPipeline` | One per scope ("scoped") | A `DbContext` is not safe to share between threads. A scope is one web request, one poll, one series or feed in the macro and news timers, one waiting explanation, or one batch of log rows. Everything one piece of work writes comes from its one scope, so it shares one context and one transaction (D-34). |
 | Each price service class, `FredClient`, `BlsClient` and `RssClient` | New every time ("transient") | It holds a web client, and .NET recycles the network connections behind those every few minutes. |
 
 **The singletons never hold a `DbContext`.** When they need the database (for warm-up at startup),
@@ -1212,9 +1228,10 @@ Things to know:
 
 ### The store of past moves (`PastMoves/`, D-33)
 
-Item 6 will give the model "similar past moves" as background. They are found by comparing
-embeddings, the lists of numbers an AI model makes from a text, so two texts can be compared by
-meaning. The code is in `src/Aurum.App.Application/PastMoves/`. Item 6 calls it; nothing else does.
+The explanation pipeline gives the model "similar past moves" as background. They are found by
+comparing embeddings, the lists of numbers an AI model makes from a text, so two texts can be
+compared by meaning. The code is in `src/Aurum.App.Application/PastMoves/`. Only the seed and the
+explanation pipeline call it.
 
 | File | What it does |
 |---|---|
@@ -1257,7 +1274,70 @@ Things that will catch you out:
   have them.
 - **The search only looks at rows made by the current Embed model.** Changing the model needs a new
   migration (the length is part of the column) and a re-seed.
-- **Live moves aren't added yet.** Item 6 adds them after saving an explanation.
+- **A live move is added only after its explanation is saved** (next section). A move that fails
+  never joins the store.
+
+### Explaining a move (`Explanations/`, D-36)
+
+The code is in `src/Aurum.App.Application/Explanations/`.
+
+| File | What it does |
+|---|---|
+| `ExplanationWorker.cs` | The background job. At startup, then `Explanations:PollInterval` after each pass ends, it reads every `Waiting` row, oldest first, and gives each one attempt, in a new scope. |
+| `ExplanationPipeline.cs` | One attempt at one row: count the attempt, gather the background, write, check, save. Then add the move to the store of past moves and tell connected apps. |
+| `BackgroundBuilder.cs`, `Background.cs` | Turns the move and everything read around it into the text the model is given. Numbers the news articles from 1, and cuts the background to fit. No clock and no database. |
+| `AnswerRules.cs` | The rules Ollama's shape check can't express. `Problem` returns the first one broken, or null. |
+| `ExplanationOptions.cs` | `Explanations` settings (section 10). |
+| `ExplanationWorkerState.cs` | Set when a bug stops the worker; `/health/ready` reads it. |
+| `IExplanationBroadcaster.cs` | "Tell connected apps this explanation is ready." The SignalR version is in `Aurum.Api` (section 9). |
+
+One attempt, in order:
+
+1. **Count the attempt** (`AddAttemptAsync`), saved alone before any work, so an attempt that
+   crashes the app still counts. Past `MaxAttempts`, the row is marked `Failed` and nothing else
+   runs.
+2. **Read the move and its events.** A missing move marks the row `Failed` at once.
+3. **Find similar past moves.** The move is described with `MoveText.Describe`, embedded, and the
+   `SimilarMoves` nearest are read from `move_embeddings`.
+4. **Build the background.** News from 8 hours before the move's start, releases and released
+   figures from 4 hours before it, both up to when the move was queued; the daily figures as they
+   stood at the start; the similar moves. Cut to `BackgroundCharBudget` characters, news first. A
+   cut is logged as `ExplanationBackgroundCut`.
+5. **Write.** The Write job gets `explain.v1.md` and the background, and returns an
+   `ExplanationAnswer`. If `AnswerRules` finds a problem, the attempt fails like an answer that
+   doesn't fit.
+6. **Check.** The Check job gets `check.v1.md`, the background and the answer, and returns a score,
+   whether it found advice, and a reason.
+7. **Decide the status.** `Published`, or `AwaitingConfirmation` when fewer than 3 articles are
+   cited, the score is below `CheckPassScore`, or advice was found. `Reason` lists each.
+8. **Save, in one transaction:** the `explanations` row's results, its causes and its sources. Only
+   this, or `Failed`, takes a row out of `Waiting`. `ExplanationSaved` is logged.
+9. **After the save,** each on its own: add a `live` row to `move_embeddings`, reusing the
+   embedding from step 3, then send `ExplanationReady`. A failure is logged and the explanation
+   stays saved.
+
+What a failure does:
+
+| Failure | Result | Logged as |
+|---|---|---|
+| Ollama down or slow, an answer that doesn't fit, a database error | The attempt is used; the row stays `Waiting` for the next pass. On the last attempt it is `Failed`. | `ExplanationAttemptFailed`, then `ExplanationFailed` |
+| The move is missing | `Failed` at once | `ExplanationFailed` |
+| A bug (any other exception) | The row stays `Waiting`, and the worker stops until the next restart. `/health/ready` reports "Degraded". | `ExplanationWorkerStopped` |
+| The database fails while reading the queue, outside any attempt | Nothing changes; the next pass tries again | `ExplanationPassFailed` |
+
+Things that will catch you out:
+
+- **Each row needs its own scope.** A failed save leaves the explanation, causes and sources in EF's
+  memory; a shared context would write them with the next row. `Failed_save_is_not_written_by_the_next_row`
+  fails if the worker shares one scope.
+- **An Ollama outage uses up attempts.** With the shipped settings, about 2 minutes of Ollama
+  refusing connections fails every waiting row. A failed row is never retried on its own.
+- **`ExplanationPipeline.IsTransient` decides what counts as outside trouble.** An exception it
+  doesn't list stops the worker. A new kind of outside failure needs adding there.
+- **The model cites articles by number.** The app turns the numbers back into `news_articles` ids. A
+  number for an article cut from the background is refused, because the model never saw it.
+- **Editing a prompt in place keeps its version** (D-30). The saved prompt text still shows what was
+  sent.
 
 ---
 
@@ -1295,7 +1375,17 @@ PriceUpdated(...)           ◄─────────
                                        PricePollingService → TryPublishAsync("XAUUSD")
                                          → SignalRPriceBroadcaster: send to group "price:XAUUSD"
 PriceUpdated(...)           ◄─────────
+
+            … each explanation that is saved …
+
+                                       ExplanationPipeline → PublishReadyAsync("XAUUSD", id, status)
+                                         → SignalRExplanationBroadcaster: send to group "price:XAUUSD"
+ExplanationReady(...)       ◄─────────
 ```
+
+`ExplanationReady` carries only `symbol`, `explanationId` and `status` (`Published` or
+`AwaitingConfirmation`). An app fetches the text over HTTP, from item 7's endpoints. Nothing is sent
+for a `Failed` row (D-36).
 
 **The pricing code never sees SignalR.** The poller only knows `IPriceBroadcaster`, declared in
 `Aurum.App.Infrastructure.Pricing/Realtime/`. The SignalR version lives in `Aurum.Api/Hubs/` and is
@@ -1381,6 +1471,7 @@ and `Ollama__Jobs__Embed__Model`. Anything else is changed in `appsettings.json`
 | `Macro:Polling` | `RefreshInterval`, `HistoryStart` | 6 hours, `2006-01-01` | How often `MacroPollingService` refreshes FRED. `HistoryStart` is where a series with no saved rows starts; a series that has rows re-reads from 60 days before its newest one. |
 | `News:Polling` | `Interval` | 15 minutes | How often `NewsPollingService` reads the three feeds, counted from the end of the last pass. Only in `appsettings.json`: the feeds need no key, so there's no `.env` or compose line (D-29). |
 | `Ollama` | `BaseUrl`, `KeepAlive`, `RequestTimeout`, `MaxAttempts`, `Temperature`, `Seed` | `http://localhost:11434` (compose: `http://ollama:11434`), `-1`, 3 minutes, 2, 0, 42 | The local AI model (D-30). `KeepAlive` `-1` means Ollama never unloads a model. `RequestTimeout` is per attempt; the total is worked out from it, 6 minutes 2 seconds with the shipped values. Local models are for this personal build; production would use a paid cloud AI service instead (D-6). |
+| `Explanations` | `PollInterval`, `MaxAttempts`, `CheckPassScore`, `BackgroundCharBudget`, `SimilarMoves` | 1 minute, 3, 60, 40,000, 5 | The explanation worker (D-36). `PollInterval` is the wait after each pass, and so the gap between a failing row's attempts. A check score below `CheckPassScore` publishes with a warning. `BackgroundCharBudget` is about 10,000 of the model's word-pieces. Only in `appsettings.json`, so there is no compose line. |
 | `Ollama:Jobs:<Job>` | `Model`, `ContextWindow` | Write and Check: `gemma4:12b-it-qat`, 16,384. Embed: `nomic-embed-text`, 2,048 | Which model does each job, and how much text it reads at once. Compose passes on each `Model` from `.env`; `ContextWindow` is only in `appsettings.json`. |
 
 The shipped thresholds, from `appsettings.json`. Each waiting period equals its window's length.
@@ -1431,6 +1522,8 @@ fix.
 | `Ollama:BaseUrl` is missing, or `KeepAlive` is blank. | `[Required]` on `OllamaOptions` |
 | One of the three jobs is missing from `Ollama:Jobs`, a job's `Model` is blank, or its `ContextWindow` is not positive. | `OllamaOptionsValidator` |
 | `Ollama:RequestTimeout` is not positive, `MaxAttempts` is below 2 (the retry library refuses zero retries), or `Temperature` is negative. | `OllamaOptionsValidator` |
+| `Explanations:PollInterval` is not positive. | `Program.cs` |
+| `Explanations:MaxAttempts` is outside 1 to 10, `CheckPassScore` outside 0 to 100, `BackgroundCharBudget` outside 1,000 to 200,000, or `SimilarMoves` outside 1 to 20. A missing value reads as 0, so a missing section stops the app too. | `[Range]` on `ExplanationOptions` |
 
 A missing or unreachable model does **not** stop the app. The startup check writes an
 `OllamaModelMissing` or `OllamaStartupCheckFailed` row to `app_logs` instead, so prices keep working
@@ -1460,12 +1553,14 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 | `api_quota_windows` | One service's request count for one month. | `PostgresQuotaGovernor` | `PostgresQuotaGovernor`, which `/api/v1/price/sources` also asks |
 | `price_events` | A price move over one window that crossed its threshold. Not split by time, so never deleted after 30 days. Unique on `(Symbol, WindowCode, WindowEndedAt)`. `MoveId` points at its move in `price_moves`; it is empty on events saved before moves existed. | `IPriceEventRepository.InsertUnlessRecentAsync`, called by `PricePollingService`; `PriceMoveGrouping` sets `MoveId` | The same insert, for the waiting-period check; `/api/v1/events` |
 | `price_moves` | One real price move, made of one or more events of one symbol and direction: `StartedAt` (earliest window start of its events), `FirstEventAt` and `LastEventAt` (the end times of its first and latest events). No "closed" flag (D-32). | `PriceMoveGrouping`, called by `PricePollingService` | `PriceMoveGrouping`, to find the newest move to join |
-| `explanations` | One move's explanation. For now only `MoveId` and `Status` (`Waiting`). **Unique on `MoveId`**, so one move never gets two. `CreatedAt` is when the move was queued. Item 6 adds the rest of the columns and reads the waiting rows. | `PriceMoveGrouping`, when it opens a move | Nothing yet; item 6 will |
-| `move_embeddings` | One past move's text and its embedding: `MoveId` (null for a seed row), `Source` (`seed` or `live`), `OccurredAt`, `Text`, `Model`, `Embedding` (`vector(768)`). HNSW index on `Embedding` by cosine distance. **One seed row per day per model, one live row per move per model.** Not in EF's model: its migration is written by hand. | `IMoveEmbeddingRepository.InsertAsync`, called by `PastMoveSeeder`; item 6 will add live rows | `IMoveEmbeddingRepository.FindNearestAsync`; item 6 will call it |
+| `explanations` | One move's explanation, and its place in the queue. `Status` (`Waiting`, `Published`, `AwaitingConfirmation`, `Failed`), `Attempts`, `Reason`, the summary, the main cause's confidence, the check score, and what's needed to trace it: model, digest, Ollama version, both prompt versions, temperature, seed, window size, the text sent to both steps and both raw answers. All but `MoveId`, `Status` and `Attempts` are empty while it waits. **Unique on `MoveId`**, so one move never gets two. `CreatedAt` is when the move was queued; `FinishedAt` when it was saved or failed (D-36). | `PriceMoveGrouping` adds the `Waiting` row; `ExplanationPipeline` fills it | `ExplanationWorker`, for the waiting rows |
+| `explanation_factors` | One cause of one explanation: `Cause` (one of FR-2.5's ten, by its C# name), `Confidence`, `IsMain`. Unique on `(ExplanationId, Cause)`, and a partial unique index allows only one main cause per explanation. | `ExplanationPipeline`, in the save's transaction | Nothing yet; item 7 will |
+| `explanation_sources` | One cited article: `ExplanationId`, `NewsArticleId`, `Position`. Unique on `(ExplanationId, NewsArticleId)`. The title and link come from `news_articles`, not a copy. | `ExplanationPipeline`, in the save's transaction | Nothing yet; item 7 will |
+| `move_embeddings` | One past move's text and its embedding: `MoveId` (null for a seed row), `Source` (`seed` or `live`), `OccurredAt`, `Text`, `Model`, `Embedding` (`vector(768)`). HNSW index on `Embedding` by cosine distance. **One seed row per day per model, one live row per move per model.** Not in EF's model: its migration is written by hand. | `IMoveEmbeddingRepository.InsertAsync`, called by `PastMoveSeeder` and, for live rows, `ExplanationPipeline` | `IMoveEmbeddingRepository.FindNearestAsync`, called by `ExplanationPipeline` |
 | `app_logs` | One durable log entry. | `AppLogDrainService` | Nothing in code — for people |
 | `macro_series`, `macro_observations` | Economic data series and their values. A release figure's `ReleasedAt` is its release's New York time (08:30 for all three today) on its publish date; a daily market figure's is empty. On release morning BLS writes the month's row and FRED's value replaces it later (D-23). | `FredImporter`, called by `MacroPollingService` | `FredImporter`, to compare before it writes; `MacroPollingService`, for each series' newest date; `/api/v1/macro/snapshot` |
 | `macro_releases` | One CPI, jobs or PCE release at its publish time, or one Fed rate decision (`fomc`, 14:00 New York), in UTC. Unique on `(ReleaseCode, ScheduledAt)`. Never deleted, so a date FRED or the Fed later moves stays behind. | `FredImporter.SaveReleaseDatesAsync` and `SaveReleaseTimesAsync`, called by `MacroPollingService` | `MacroPollingService`, to decide when to wake; it skips `fomc` rows (D-26, D-28) |
-| `news_articles` | One gold-related article: `Source` (the feed's code), headline, link, extract (at most 300 characters; null when the feed has none), `PublishedAt` in UTC. **Unique on `Url`, the only duplicate check**, across all feeds. `PublishedAt` is indexed for item 6's time-range search. Rows are never updated or deleted yet. | `NewsImporter`, called by `NewsPollingService` | `NewsImporter`, to find links already saved. Item 6 will read it (D-29) |
+| `news_articles` | One gold-related article: `Source` (the feed's code), headline, link, extract (at most 300 characters; null when the feed has none), `PublishedAt` in UTC. **Unique on `Url`, the only duplicate check**, across all feeds. `PublishedAt` is indexed for item 6's time-range search. Rows are never updated or deleted yet. | `NewsImporter`, called by `NewsPollingService` | `NewsImporter`, to find links already saved; `ExplanationPipeline`, for the news around a move (D-29) |
 | `users` | One account: `UserName` as typed, `NormalizedUserName` (trimmed, in capitals; **unique**, so "Admin" and "admin" are one account), `PasswordHash`, `Role` (`Admin` or `User`), `Status` (`Active`, `Locked` or `Deactivated`), `FailedLoginCount` (wrong passwords in a row), `LockedUntil` (set only for an Admin's automatic lock) and `DeactivatedAt`. **Never deleted**: deactivation is the end state and can't be undone. | `RegisterCommandHandler`, and the sign-in, password and status handlers through `UserRepository` | `UserRepository`, `GetCurrentUserQueryHandler` (section 13) |
 
 Sign-in sessions are not in Postgres. They are in Redis, which keeps them in memory only, so
@@ -1481,9 +1576,11 @@ Things that will catch you out:
   wrong order, so both were deleted (D-20).
 - **`price_events` is an ordinary table on purpose (D-18).** Do not turn it into a TimescaleDB table
   or give it the 30-day deletion. Events are the app's history and must outlive the prices.
-- **A move can't be deleted while its events or its explanation point at it.** Both links refuse the
-  delete. Delete the `explanations` rows and the events first, or clear their `MoveId`. The tests
-  delete in that order.
+- **A move can't be deleted while its events, its explanation or its `move_embeddings` row point at
+  it.** Every link refuses the delete, and so do the links from `explanation_factors` and
+  `explanation_sources`. Delete in this order: `explanation_sources`, `explanation_factors`,
+  `explanations`, `move_embeddings`, the events (or clear their `MoveId`), then the move. A news
+  article cited by an explanation can't be deleted either. The tests delete in that order.
 - **The first migration does more than create tables.** It also turns `price_ticks` into a
   TimescaleDB table, sets the 30-day deletion, and adds the GoldAPI row. Read it before adding a
   migration that touches `price_ticks`.
@@ -1537,7 +1634,7 @@ Web request
   → ApiResponse<T>                  the one response shape every endpoint returns
 ```
 
-The first three steps are ASP.NET's, set up in `Program.cs` (section 3, step 18). The three
+The first three steps are ASP.NET's, set up in `Program.cs` (section 3, step 19). The three
 behaviors (`LoggingBehavior`, `ValidationBehavior`, `TransactionBehavior`) are in
 `src/Aurum.App.Application/Common/Behaviors/`. They run in the order `Program.cs` registers them.
 `TransactionBehavior` saves a command's changes only after its handler returns, which is why the
@@ -1606,8 +1703,8 @@ fills the tables.
 | Release (CPI, jobs, PCE) | `ReleasedAt` is at or before `asOf` | `ReleasedAt` |
 | Daily market figure (yields, VIX, the dollar index) | `ObservedOn` is before `asOf`'s New York date, because a day's figure isn't final until that day ends | `ObservedOn` |
 
-- **This is what stops a figure from the future.** Item 6 will pass a move's start time, so a CPI
-  figure published after the move can't be used to explain it.
+- **This is what stops a figure from the future.** The explanation pipeline passes a move's start
+  time, so a CPI figure published after the move can't be used to explain it.
 - Rows with no value (FRED's `"."`) are skipped, so the row before them is returned.
 - A series with no qualifying row is left out, not returned as empty.
 - `AgeDays` is worked out in the handler only, so the endpoint and item 6's prompt can't disagree.
@@ -1856,6 +1953,7 @@ Aurum.Api.Tests/
 │   ├── CountingHandler.cs     ← a fake network that counts requests
 │   ├── ListAppLog.cs          ← a stand-in log service that keeps each row so a test can check it
 │   ├── RecordingBroadcaster.cs ← a fake sender that remembers each send, and can look or throw
+│   ├── RecordingExplanationBroadcaster.cs ← the same for "explanation ready" messages
 │   ├── TickReplay.cs          ← turns the hand-written replay file into prices and feeds them in
 │   ├── AurumApiFactory.cs     ← the whole API from Program.cs, with no timers and no real services
 │   ├── FakeOllamaClient.cs    ← a stand-in AI client that answers what the test sets up
@@ -1866,6 +1964,7 @@ Aurum.Api.Tests/
 ├── Modules/Macro/             ← FredClientTests and BlsClientTests, with real answers saved as files; FredImporterTests; FredReleaseTests; FomcCalendarTests; MacroPollingServiceTests
 ├── Modules/News/              ← RssClientTests, with one real answer from each feed saved as a file; GoldNewsTests; NewsImporterTests; NewsPollingServiceTests
 ├── Modules/AI/                ← OllamaClientTests, OllamaOptionsValidatorTests, OllamaAnswersTests, PromptTemplateTests, OllamaStartupCheckTests
+├── Modules/Explanations/      ← the explanation repository and reads, BackgroundBuilder, AnswerRules, the pipeline, the worker and its health check
 ├── Modules/AppLogs/           ← the log service's field cutting, and the background writer
 ├── Modules/Auth/              ← PasswordServiceTests, RedisSessionStoreTests, SessionAuthenticationHandlerTests, AuthEndpointsTests, EndpointAuthorizationTests, TokenNeverLoggedTests
 ├── Modules/Users/             ← UserRepositoryTests, including the tests that a second writer waits for each lock
@@ -1887,6 +1986,9 @@ Aurum.Api.Tests/
 | `UserRepositoryTests`, `GetCurrentUserQueryHandlerTests` (Postgres) | `PasswordServiceTests`, and the handler tests for every sign-in and user command (the repository and session store are faked) |
 | `RedisSessionStoreTests`, `SessionAuthenticationHandlerTests` (Redis) | `SessionsControllerTests`, `UsersControllerTests`, and the validator tests for every command |
 | `AuthEndpointsTests`, `EndpointAuthorizationTests`, `TokenNeverLoggedTests` (both) | |
+| `ExplanationRepositoryTests`, `BackgroundReadsTests` (each time range includes both ends and leaves out a row one second outside) | `BackgroundBuilderTests` (articles numbered from 1, news cut first and reported, figures carry their age), `AnswerRulesTests` (one failing test per rule) |
+| `ExplanationPipelineTests` (`FakeOllamaClient` and a fake clock: each status and reason, attempts and `Failed`, a failed save leaves the row `Waiting` with no causes, the live embedding and the ready message, and what a failure after the save leaves) | `ExplanationWorkerHealthCheckTests` |
+| `ExplanationWorkerTests` (rows waiting at startup are explained, a failing row doesn't hold up the next, a failed save isn't written by the next row, a bug stops the worker and leaves the rows waiting) | |
 | | `PriceHubTests` (a real SignalR client against an in-memory server; under a second) |
 | | `FredClientTests` (a fake network; no request reaches FRED) |
 | | `BlsClientTests` (a fake network; no request reaches BLS) |
@@ -1915,7 +2017,8 @@ tests are about messages. Signing in to the hub is tested through the real `Prog
 `TokenNeverLoggedTests` and `EndpointAuthorizationTests`.
 
 `AurumApiFactory` is the test version of the whole API. It starts the app from the real `Program.cs`,
-pointed at the test database, but removes all three timers and swaps the three price services for
+pointed at the test database, but removes every timer and background job (the price, macro and news
+timers, the Ollama startup check, the past-move seed and the explanation worker) and swaps the three price services for
 stand-ins that fail without making a web request. A timer inside a test fires when it likes, so
 results would change from run to run. It would also spend real requests from a 100-request month,
 or read the real news feeds. Because nothing polls, the saved price starts empty. A test that needs
@@ -2077,6 +2180,8 @@ The app will have to sign in first: every price endpoint and the live connection
 | Change which AI model does a job | `Ollama__Jobs__<Job>__Model` in `.env` (compose passes it on), then download it with `docker exec aurum-ollama ollama pull <name>`. Changing the Embed model means rebuilding the store of past moves, because embeddings from two models can't be compared (D-6). |
 | Seed the store of past moves | Download the daily XAUUSD CSV from `stooq.com/q/d/?s=xauusd` into `ops/data/xauusd_d.csv` and restart. Check `SELECT "Details" FROM app_logs WHERE "Action" LIKE 'PastMove%' ORDER BY "CreatedAt" DESC;` (D-33). |
 | See whether the AI models are ready | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "Action" IN ('OllamaModelsLoaded', 'OllamaModelMissing', 'OllamaStartupCheckFailed') ORDER BY "CreatedAt" DESC;`, then `docker exec aurum-ollama ollama ps`. |
+| See why a move wasn't explained | `SELECT "Id", "MoveId", "Status", "Attempts", "Reason", "CreatedAt", "FinishedAt" FROM explanations ORDER BY "CreatedAt" DESC;`, then `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "Action" LIKE 'Explanation%' ORDER BY "CreatedAt" DESC;`. An `ExplanationWorkerStopped` row means a bug stopped the worker; `/health/ready` then reports "Degraded" until a restart (D-36). |
+| Try a failed explanation again | `UPDATE explanations SET "Status" = 'Waiting', "Attempts" = 0, "Reason" = NULL, "FinishedAt" = NULL WHERE "Id" = <id> AND "Status" = 'Failed';`. The next pass picks it up. Only for `Failed` rows: a saved one already has causes and sources (D-36). |
 | Change a prompt | Add a new file, `ops/prompts/<name>.v<n+1>.md`; the highest version is loaded. Don't edit a version in place: its number would then stand for two different texts (D-30). |
 | Add a field to an AI answer | The record in `Infrastructure.AI/Ollama/Answers/`. The schema sent to Ollama is built from it. An enum field needs `[JsonConverter(typeof(NamesOnlyEnumConverter<T>))]`, or it goes out as a number. |
 | Add an endpoint | Copy the shape of `Prices/` (section 12), then the checklist in `docs/best-practices-api.md`. Every endpoint needs a controller, handler and validator test file. It needs a signed-in user unless you add `[AllowAnonymous]`; if you do, add it to the list in `EndpointAuthorizationTests` too. For an Admin-only action add `[Authorize(Policy = AuthConstants.AdminPolicy)]`. |
