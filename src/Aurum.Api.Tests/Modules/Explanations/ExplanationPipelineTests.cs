@@ -32,6 +32,7 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
 
     private const int MaxAttempts = 2;
     private const int PassScore = 60;
+    private const string EmbedModel = "nomic-embed-text";
 
     // Detection. The move started 30 minutes before; its one event 15 minutes before.
     private static readonly DateTimeOffset Queued = new(2026, 7, 15, 13, 30, 0, TimeSpan.Zero);
@@ -39,18 +40,22 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
     private readonly FakeTimeProvider _clock = new(Queued);
     private readonly FakeOllamaClient _ollama = new();
     private readonly ListAppLog<ExplanationPipeline> _log = new();
+    private readonly RecordingExplanationBroadcaster _broadcaster = new();
 
-    // Children first: each table points at the next with Restrict. macro_observations go with macro_series.
     public Task InitializeAsync()
     {
         _ollama.EmbedAny(Enumerable.Repeat(0.1f, 768).ToArray());
         _ollama.Answer(OllamaJob.Check, new CheckAnswer(90, GivesAdvice: false, "Backed by the background."));
-        return fixture.ClearAsync(
-            "explanation_sources", "explanation_factors", "explanations", "price_events", "price_moves",
-            "news_articles", "move_embeddings", "macro_series", "macro_releases");
+        return ClearAsync();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    // Also after: a live move_embeddings row would stop other classes clearing price_moves.
+    public Task DisposeAsync() => ClearAsync();
+
+    // Children first: each table points at the next with Restrict. macro_observations go with macro_series.
+    private Task ClearAsync() => fixture.ClearAsync(
+        "explanation_sources", "explanation_factors", "explanations", "move_embeddings", "price_events",
+        "price_moves", "news_articles", "macro_series", "macro_releases");
 
     private sealed record Row(string Status, string? Reason, int Attempts, int? CheckScore);
 
@@ -59,6 +64,8 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
         double Temperature, int Seed, int ContextWindow, string WritePrompt, string CheckPrompt);
 
     private sealed record Factor(string Cause, int Confidence, bool IsMain);
+
+    private sealed record Embedding(long? MoveId, string Source, DateTimeOffset OccurredAt, string Text, string Model);
 
     private static ExplanationAnswer Answer(params int[] articles) => new(
         "Gold rose after a soft inflation report. The dollar fell.",
@@ -100,7 +107,7 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
     private async Task RunAsync(WaitingExplanation row, int charBudget = 100_000)
     {
         var ollamaOptions = new OllamaOptions();
-        ollamaOptions.Jobs[OllamaJob.Embed] = new() { Model = "nomic-embed-text", ContextWindow = 2048 };
+        ollamaOptions.Jobs[OllamaJob.Embed] = new() { Model = EmbedModel, ContextWindow = 2048 };
 
         await using var scope = fixture.CreateScope(_clock);
         var services = scope.ServiceProvider;
@@ -122,6 +129,7 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
                 SimilarMoves = 5,
             }),
             Options.Create(ollamaOptions),
+            _broadcaster,
             _log);
 
         await pipeline.ExplainOnceAsync(row, Ct);
@@ -317,6 +325,73 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
         Assert.Equal(new Row(ExplanationStatus.Waiting, null, 1, null), await RowAsync(row.Id));
         Assert.Equal(0, await fixture.CountRowsAsync("explanation_factors"));
         Assert.Single(_log.Entries, e => e.Action == "ExplanationAttemptFailed");
+
+        // Nothing after the save runs for a row that wasn't saved.
+        Assert.Equal(0, await fixture.CountRowsAsync("move_embeddings"));
+        Assert.Empty(_broadcaster.Sent);
+    }
+
+    [Fact]
+    public async Task Live_embedding_is_added_after_save()
+    {
+        var (row, _) = await QueueAsync();
+        _ollama.Answer(OllamaJob.Write, Answer(1, 2, 3));
+
+        await RunAsync(row);
+
+        // The text the search embedded, stored once: no second embed call.
+        var embed = Assert.Single(_ollama.Calls, c => c.Method == nameof(IOllamaClient.EmbedAsync));
+        Assert.Equal(
+            [new Embedding(row.MoveId, MoveEmbeddingSources.Live, Queued.AddMinutes(-30), embed.Text, EmbedModel)],
+            await fixture.QueryAsync<Embedding>(
+                $"""SELECT "MoveId", "Source", "OccurredAt", "Text", "Model" FROM move_embeddings"""));
+    }
+
+    [Fact]
+    public async Task Ready_is_broadcast_to_the_symbol_group()
+    {
+        var (row, _) = await QueueAsync();
+        _ollama.Answer(OllamaJob.Write, Answer(1, 2));
+
+        await RunAsync(row);
+
+        Assert.Equal(
+            [new RecordingExplanationBroadcaster.Ready(SupportedSymbol.Gold, row.Id, ExplanationStatus.AwaitingConfirmation)],
+            _broadcaster.Sent);
+    }
+
+    [Fact]
+    public async Task Failing_broadcast_leaves_saved_row_and_error_log()
+    {
+        var (row, _) = await QueueAsync();
+        _ollama.Answer(OllamaJob.Write, Answer(1, 2, 3));
+        _broadcaster.Throw = new InvalidOperationException("Hub is down.");
+
+        await RunAsync(row);
+
+        Assert.Equal(new Row(ExplanationStatus.Published, null, 1, 90), await RowAsync(row.Id));
+        Assert.Single(_log.Entries, e => e.Action == "ExplanationBroadcastFailed" && e.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task Failing_embedding_insert_still_broadcasts()
+    {
+        var (row, _) = await QueueAsync();
+        _ollama.Answer(OllamaJob.Write, Answer(1, 2, 3));
+
+        await fixture.AddRaiseTriggerAsync("move_embeddings", "true");
+        try
+        {
+            await RunAsync(row);
+        }
+        finally
+        {
+            await fixture.DropTriggerAsync("move_embeddings");
+        }
+
+        Assert.Equal(ExplanationStatus.Published, (await RowAsync(row.Id)).Status);
+        Assert.Single(_log.Entries, e => e.Action == "ExplanationEmbeddingFailed" && e.Level == LogLevel.Error);
+        Assert.Single(_broadcaster.Sent);
     }
 
     [Fact]

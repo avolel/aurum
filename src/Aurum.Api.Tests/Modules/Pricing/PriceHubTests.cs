@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Aurum.Api.Hubs;
 using Aurum.Api.Tests.Infrastructure;
+using Aurum.App.Application.Explanations;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Cache;
 using Aurum.App.Infrastructure.Pricing.Deltas;
@@ -62,6 +63,7 @@ public sealed class PriceHubTests : IAsyncLifetime
         builder.Services.AddSingleton<ILatestQuoteCache>(_cache);
         builder.Services.AddSingleton<IDeltaEngine>(_deltas);
         builder.Services.AddSingleton<IPriceBroadcaster, SignalRPriceBroadcaster>();
+        builder.Services.AddSingleton<IExplanationBroadcaster, SignalRExplanationBroadcaster>();
 
         // PriceHub carries [Authorize], and ASP.NET refuses such an endpoint without the authorization
         // middleware. These tests are about messages, so the hub is opened here; signing in to it is
@@ -179,6 +181,25 @@ public sealed class PriceHubTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, update.GetProperty("quote").ValueKind);
         Assert.All(update.GetProperty("windows").EnumerateObject(),
             window => Assert.Equal(JsonValueKind.Null, window.Value.ValueKind));
+    }
+
+    [Fact]
+    public async Task Explanation_ready_reaches_the_symbol_group()
+    {
+        var (connection, updates) = await ConnectAsync();
+        var ready = Channel.CreateUnbounded<JsonElement>();
+        connection.On<JsonElement>(nameof(IPriceClient.ExplanationReady), message => ready.Writer.TryWrite(message));
+
+        await connection.InvokeAsync(nameof(PriceHub.Subscribe), SupportedSymbol.Gold);
+        await NextAsync(updates);   // the snapshot every subscribe sends
+
+        await _app.Services.GetRequiredService<IExplanationBroadcaster>()
+            .PublishReadyAsync(SupportedSymbol.Gold, 42, ExplanationStatus.Published, CancellationToken.None);
+
+        var message = await NextAsync(ready.Reader);
+        Assert.Equal(SupportedSymbol.Gold, message.GetProperty("symbol").GetString());
+        Assert.Equal(42, message.GetProperty("explanationId").GetInt64());
+        Assert.Equal(ExplanationStatus.Published, message.GetProperty("status").GetString());
     }
 
     [Fact]

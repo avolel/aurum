@@ -6,4 +6,6 @@ namespace Aurum.Api.Hubs;
 public interface IPriceClient
 {
     Task PriceUpdated(PriceUpdate update);
+
+    Task ExplanationReady(ExplanationReady message);
 }

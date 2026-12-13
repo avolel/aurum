@@ -2,6 +2,7 @@ using Aurum.App.Application.Macro.Handlers.Queries;
 using Aurum.App.Application.Macro.Queries;
 using Aurum.App.Application.PastMoves;
 using Aurum.App.DTOs.Explanations;
+using Aurum.App.DTOs.PastMoves;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.Infrastructure.AI.Ollama.Answers;
 using Aurum.App.Infrastructure.Data.Repositories;
@@ -40,6 +41,7 @@ public sealed class ExplanationPipeline(
     TimeProvider clock,
     IOptions<ExplanationOptions> options,
     IOptions<OllamaOptions> ollamaOptions,
+    IExplanationBroadcaster broadcaster,
     IAppLogService<ExplanationPipeline> logger)
 {
     /// <summary>Fewer cited articles publish as AwaitingConfirmation (decision 1).</summary>
@@ -60,9 +62,12 @@ public sealed class ExplanationPipeline(
             return;
         }
 
+        NewExplanationResult result;
+        NewMoveEmbedding embedding;
+        string symbol;
         try
         {
-            var result = await ExplainAsync(row, ct);
+            (result, embedding, symbol) = await ExplainAsync(row, ct);
 
             await unitOfWork.ExecuteInTransactionAsync(async token =>
             {
@@ -79,6 +84,7 @@ public sealed class ExplanationPipeline(
         catch (CannotExplainException ex) when (!ct.IsCancellationRequested)
         {
             await FailAsync(row, ex.Message, null, ct);
+            return;
         }
         // Not when stopping: the attempt is counted and the row waits for the next start.
         // Only outside trouble uses an attempt. Anything else is a bug: it goes up to the caller,
@@ -95,10 +101,46 @@ public sealed class ExplanationPipeline(
             {
                 await FailAsync(row, $"attempt {attempt} of {maxAttempts} failed: {ex.Message}", ex, ct);
             }
+            return;
+        }
+
+        await AfterSaveAsync(row, result.Status, embedding, symbol, ct);
+    }
+
+    /// <summary>
+    /// The explanation is saved, so nothing here may undo it or use an attempt: each step is logged
+    /// on failure and skipped. Any exception, not only outside trouble: the row is already safe.
+    /// </summary>
+    private async Task AfterSaveAsync(
+        WaitingExplanation row, string status, NewMoveEmbedding embedding, string symbol, CancellationToken ct)
+    {
+        // Explained moves join the search, so later moves can find them (D-33).
+        try
+        {
+            await embeddings.InsertAsync(embedding, clock.GetUtcNow(), ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            await logger.LogErrorAsync("ExplanationEmbeddingFailed", ex,
+                details: $"Move {row.MoveId}'s explanation {row.Id} is saved, but the move wasn't added to the search: {ex.Message}",
+                logType: LogType.SystemLog, ct: ct);
+        }
+
+        try
+        {
+            await broadcaster.PublishReadyAsync(symbol, row.Id, status, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            await logger.LogErrorAsync("ExplanationBroadcastFailed", ex,
+                details: $"Explanation {row.Id} is saved, but connected apps weren't told: {ex.Message}",
+                logType: LogType.SystemLog, ct: ct);
         }
     }
 
-    private async Task<NewExplanationResult> ExplainAsync(WaitingExplanation row, CancellationToken ct)
+    /// <returns>The result, the move's search row reusing the vector already made, and its symbol.</returns>
+    private async Task<(NewExplanationResult, NewMoveEmbedding, string Symbol)> ExplainAsync(
+        WaitingExplanation row, CancellationToken ct)
     {
         var settings = options.Value;
 
@@ -112,10 +154,11 @@ public sealed class ExplanationPipeline(
             .Handle(new GetMacroSnapshotQuery(windows.SnapshotAsOf), ct);
 
         // The same text as a seed move's, so the search compares like with like (D-33).
-        var moveText = MoveText.Describe(MoveFacts.FromLiveMove(move, moveEvents, daily));
+        var facts = MoveFacts.FromLiveMove(move, moveEvents, daily);
+        var moveText = MoveText.Describe(facts);
         var vector = await ollama.EmbedAsync(moveText, ct);
-        var similar = await embeddings.FindNearestAsync(
-            vector, ollamaOptions.Value.Jobs[OllamaJob.Embed].Model, settings.SimilarMoves, move.Id, ct);
+        var embedModel = ollamaOptions.Value.Jobs[OllamaJob.Embed].Model;
+        var similar = await embeddings.FindNearestAsync(vector, embedModel, settings.SimilarMoves, move.Id, ct);
 
         var background = BackgroundBuilder.Build(
             move,
@@ -155,7 +198,7 @@ public sealed class ExplanationPipeline(
         var answer = write.Value;
         var reason = Reason(answer, check.Value, settings.CheckPassScore);
 
-        return new NewExplanationResult(
+        var result = new NewExplanationResult(
             reason is null ? ExplanationStatus.Published : ExplanationStatus.AwaitingConfirmation,
             reason,
             answer.Summary,
@@ -179,6 +222,8 @@ public sealed class ExplanationPipeline(
             ],
             // AnswerRules checked every number is 1 to the count.
             answer.ArticleNumbers.Select(n => background.NumberedArticles[n - 1].Id).ToList());
+
+        return (result, NewMoveEmbedding.Live(move.Id, facts.OccurredAt, moveText, embedModel, vector), move.Symbol);
     }
 
     /// <summary>Why the explanation needs a look before it is trusted, or null when it publishes (BR-13).</summary>
