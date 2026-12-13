@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- AddHttpClient, AddHostedService and the options builders. Same reason as Pricing, AI and
+         Auth: the shared framework already carries them, so a standalone package would add a
+         second copy. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Every project whose types are registered here (D-39). No packages of its own: MediatR,
+         FluentValidation, EF Core, Npgsql, StackExchange.Redis and Http.Resilience all arrive
+         through these references, at the versions those projects pin. -->
+    <ProjectReference Include="..\Aurum.App.Application\Aurum.App.Application.csproj" />
+    <ProjectReference Include="..\Aurum.App.Infrastructure.AI\Aurum.App.Infrastructure.AI.csproj" />
+    <ProjectReference Include="..\Aurum.App.Infrastructure.Auth\Aurum.App.Infrastructure.Auth.csproj" />
+    <ProjectReference Include="..\Aurum.App.Infrastructure.Data\Aurum.App.Infrastructure.Data.csproj" />
+    <ProjectReference Include="..\Aurum.App.Infrastructure.Pricing\Aurum.App.Infrastructure.Pricing.csproj" />
+    <ProjectReference Include="..\Aurum.App.Logging\Aurum.App.Logging.csproj" />
+    <ProjectReference Include="..\Aurum.App.DTOs\Aurum.App.DTOs.csproj" />
+    <ProjectReference Include="..\Aurum.App.SharedKernel\Aurum.App.SharedKernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- PricingRegistration.AddPriceSource is internal and the wiring tests call it directly. They
+         must drive the PRODUCTION registration: the subject is the order of the resilience handler
+         and the QuotaHandler inside that method, and a test that hand-composes the chain
+         re-declares that order and then asserts the test agrees with itself. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>Aurum.Api.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

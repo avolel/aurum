@@ -343,7 +343,7 @@ public async Task<PriceSourceDto> Handle(RefreshPriceSourceCommand request, Canc
 
 **If database retries are ever switched on, this changes.** `UnitOfWork` runs the transaction inside
 Entity Framework's retry wrapper (its "execution strategy"). Today that wrapper doesn't retry, because
-`Program.cs` doesn't switch retries on (`EnableRetryOnFailure`). If someone switches them on, a failed
+`DataRegistration.cs` doesn't switch retries on (`EnableRetryOnFailure`). If someone switches them on, a failed
 commit would re-run the *whole handler*, outside call included. Against a service with a small monthly
 request allowance, that's requests spent twice.
 
@@ -541,7 +541,7 @@ public class GetPriceSourceByCodeQueryHandler(IPriceSourceRepository repository)
 ```
 
 The same rule covers Pricing, AI, Auth, Logging and the tests. The only exceptions are the line in
-`Program.cs` that registers the context, and tests of Data-project classes. `DbContextBoundaryTests`
+`DataRegistration.cs` that registers the context, and tests of Data-project classes. `DbContextBoundaryTests`
 fails when anything else names the context in code.
 
 **No entity leaves the Data project either** (D-35). A repository returns a DTO from
@@ -828,7 +828,8 @@ public async Task Validate_SourceCodeOneOverMaxLength_HasError()
 | `src/Aurum.App.SharedKernel/Common/CursorPage.cs` | `CursorPage<T>` and `Cursor`, for lists that come back one page at a time |
 | `src/Aurum.App.SharedKernel/Common/Pagination.cs` | `PaginationHelper.ClampPageSize`, which keeps a page size between 1 and 500 |
 | `src/Aurum.App.Logging/` | App logging, in its own project (D-24). It's not a command/query feature. Every controller uses it. |
-| `src/Aurum.Api/Program.cs` | Where MediatR and FluentValidation are set up, and sign-in (`AddSessionAuthentication`) |
+| `src/Aurum.App.ServiceRegistration/CqrsRegistration.cs` | Where MediatR, FluentValidation and the pipeline steps are set up (D-39) |
+| `src/Aurum.Api/Program.cs` | Calls the `AddAurum*` registrations in order, and sets up sign-in (`AddSessionAuthentication`) |
 | `src/Aurum.App.Application/Sessions/`, `Users/` | The features with commands: sign-in, sign-out, sign out everyone, register, passwords and status (D-31, D-38) |
 | `src/Aurum.Api/Auth/SessionClaims.cs` | Reading the signed-in user's id and session in a controller |
 | `docs/code-overview.md`, section 13 | How sign-in works, and why the commands lock rows first |

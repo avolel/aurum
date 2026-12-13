@@ -13,7 +13,7 @@ public sealed class SourceCircuitStore
 {
     private readonly ConcurrentDictionary<string, SourceCircuit> _circuits;
 
-    // Internal because RegisteredPriceSource is; Program.cs registers it with a factory.
+    // Internal because RegisteredPriceSource is; PricingRegistration registers it with a factory.
     internal SourceCircuitStore(
         IEnumerable<RegisteredPriceSource> registered,
         TimeProvider clock,

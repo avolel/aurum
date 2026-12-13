@@ -34,12 +34,14 @@ dotnet ef migrations add <Name> --project src/Aurum.App.Infrastructure.Data   # 
 
 - **No web request may call a price service or `IOllamaClient`.** GoldAPI allows about 100 requests a
   month, retries included, and one Ollama call can take 6 minutes.
-- **Every registration goes in `Program.cs`** (D-5). The order of lines in `AddPriceSource<T>` matters.
+- **Every registration goes in `Aurum.App.ServiceRegistration`, one file per area, called from
+  `Program.cs`; web-only ones stay in `Program.cs`** (D-39). The order of lines in `AddPriceSource<T>`
+  matters.
 - **Controllers only call `IMediator`.** Logic lives in handlers: no service layer, and no handler that
   only passes the call on.
 - **Only `Aurum.App.Infrastructure.Data` uses `AurumDbContext`** (D-34). Handlers, timers, importers
   and tests go through repositories and `IUnitOfWork`; raw SQL lives in a Data repository too.
-  Exceptions: `Program.cs` registers it, and tests of Data classes use `PostgresFixture`.
+  Exceptions: `DataRegistration.cs` registers it, and tests of Data classes use `PostgresFixture`.
   `DbContextBoundaryTests` fails on a new use.
 - **Repositories return DTOs from `Aurum.App.DTOs`; no entity leaves Data** (D-35). Writes are named
   repository methods that take input records (`NewPriceTick`). `EntityBoundaryTests` fails on a new use.

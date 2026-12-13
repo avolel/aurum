@@ -68,6 +68,7 @@ When you add a decision, add a line for it here too.
 - [D-36 — Moves wait for their explanation in the database, and each gets a fixed number of attempts](#d-36--moves-wait-for-their-explanation-in-the-database-and-each-gets-a-fixed-number-of-attempts)
 - [D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts](#d-37--the-explanation-endpoints-show-news-sources-to-admins-only-list-every-status-and-leave-out-the-prompts)
 - [D-38 — An Admin can sign out everyone but the session that asked](#d-38--an-admin-can-sign-out-everyone-but-the-session-that-asked)
+- [D-39 — Registrations live in `Aurum.App.ServiceRegistration`, one method per area](#d-39--registrations-live-in-aurumappserviceregistration-one-method-per-area)
 
 ## The machine these decisions were made on
 
@@ -211,6 +212,10 @@ each area setting up its own services through one `Add<Module>Module` method. No
 (five until D-24, six until D-30, seven until D-31) following the layer table in `docs/best-practices-api.md`, with
 every service set up in `src/Aurum.Api/Program.cs`.**
 
+*Since D-39:* the registrations moved to `Aurum.App.ServiceRegistration`, one method per area,
+which `Program.cs` calls in order. Only the ones that name a type in `Aurum.Api` stay in
+`Program.cs`. The rest of this entry describes the rule as it was.
+
 The original reasoning still stands on its own terms, and I've kept it here rather than deleting it.
 The change was a change of direction, not a discovery that the first choice was wrong. One project
 meant one build, one thing to deploy, and one set of library versions. And the `Add<Module>Module`
@@ -253,6 +258,11 @@ controller going around MediatR to reach database or pricing code directly.
 uses `AurumDbContext`. `Program.cs` names it once, to register it, and nowhere else.
 
 **What moving all setup into `Program.cs` costs, written down so nobody mistakes it for a bug later:**
+
+*Since D-39:* the internal types listed below are named by `Aurum.App.ServiceRegistration`, not
+`Aurum.Api`, so the `InternalsVisibleTo` grants name that project. `AddPriceSource<T>` and
+`AddOllama` moved there too (`PricingRegistration.AddPriceSource<T>`, `AddAurumOllama`). The clash
+cost in the last point is what D-39 pays down.
 
 - `Aurum.App.Infrastructure.Pricing` lets `Aurum.Api` see its internal types (with
   `InternalsVisibleTo("Aurum.Api")`). Five types stay internal: `SourceCircuitStore`,
@@ -3607,3 +3617,56 @@ Turned down:
 - **Searching Redis for every `aurum:session:*` key** (with `SCAN`, which walks the keys in pages).
   It can't lock out a sign-in under way, so a session created mid-search could survive. It would
   also need new store code and leave each user's set of sessions out of date.
+
+## D-39 — Registrations live in `Aurum.App.ServiceRegistration`, one method per area
+
+**DECIDED (2026-12-13).** Replaces D-5's rule that every registration goes in `Program.cs`.
+
+**Why.** `Program.cs` had reached 512 lines and grew with every feature. D-5 named this as its real
+ongoing cost and said it was the first thing to reconsider. Every feature touched the same file, so
+any two changes clashed.
+
+**What changed.** A new project, `src/Aurum.App.ServiceRegistration`, holds one file per area, each
+with one extension method:
+
+```
+DataRegistration.cs           AddAurumData(connectionString)   context, unit of work, repositories
+RedisRegistration.cs          AddAurumRedis(redisConnectionString)
+AuthRegistration.cs           AddAurumAuthServices()           password service, session store
+CqrsRegistration.cs           AddAurumCqrs()                   MediatR, validators, behaviors
+AppLoggingRegistration.cs     AddAurumAppLogging()
+PricingRegistration.cs        AddAurumPricing()                and AddPriceSource<T>
+MacroRegistration.cs          AddAurumMacro()
+NewsRegistration.cs           AddAurumNews()
+OllamaRegistration.cs         AddAurumOllama()
+PastMovesRegistration.cs      AddAurumPastMoves()
+ExplanationsRegistration.cs   AddAurumExplanations()
+```
+
+`Program.cs` calls them one per line, in the old order, so it still reads as the list of what the
+app sets up and in what order. Order inside an area (the behaviors, `AddPriceSource<T>`'s handlers)
+lives in that area's method, with its comments.
+
+**What stays in `Program.cs`.** The new project can't reference `Aurum.Api`: that would be a cycle.
+So any registration that names a type in `Aurum.Api` stays: Serilog, OpenAPI with
+`BearerSecuritySchemeTransformer`, `AddControllers`, `AddSessionAuthentication`,
+`AddHttpContextAccessor` with `HttpRequestContextAccessor`, the health checks
+(`ExplanationWorkerHealthCheck`), SignalR with the two broadcasters, and everything after
+`Build()`. So do `TimeProvider.System` and the two connection-string checks; the health checks need
+both strings, so `Program.cs` reads them once and passes them in.
+
+**What the new project may name.** It is the composition root now. Pricing, AI and Auth grant it
+`InternalsVisibleTo`, in place of `Aurum.Api`, for the internal types D-5 lists. `Aurum.Api` names
+none of them any more. `DataRegistration.cs` is the one file outside the Data project allowed to
+name `AurumDbContext`, on the `AddDbContext` line (D-34). `DbContextBoundaryTests` checks that.
+
+**Aurum.Api's references.** It references `ServiceRegistration`, and still names Application, DTOs,
+Logging, SharedKernel, Auth, Pricing and Data, because its own code uses them: controllers, the
+Session handler, the hubs and `DatabaseMigrator`. Only the AI reference went.
+
+Turned down:
+
+- **One `AddAurum(configuration)` method that registers everything.** `Program.cs` would be
+  shorter, but the order between areas would be hidden in another file, and `Program.cs` would no
+  longer tell you what the app sets up.
+- **Keeping everything in `Program.cs`.** The clashes were the cost D-5 said would trigger this.

@@ -161,7 +161,7 @@ public class ShippedConfigurationTests
             })
             .Build();
 
-    /// <summary>Registers what <c>Program.cs</c> registers; the validator refuses either side missing.</summary>
+    /// <summary>Registers what <c>AddAurumPricing</c> registers; the validator refuses either side missing.</summary>
     private static ServiceProvider BuildHost() =>
         PricingOptionsHost.Build(
             BuildConfiguration(),

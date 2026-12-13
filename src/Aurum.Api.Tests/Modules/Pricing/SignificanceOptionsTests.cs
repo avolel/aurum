@@ -4,7 +4,7 @@ using Aurum.App.Infrastructure.Pricing.Deltas;
 namespace Aurum.Api.Tests.Modules.Pricing;
 
 /// <summary>
-/// The <c>Significance</c> rules <c>Program.cs</c> runs at boot. Calls the same methods the host does.
+/// The <c>Significance</c> rules <c>AddAurumPricing</c> runs at boot. Calls the same methods the host does.
 /// </summary>
 public class SignificanceOptionsTests
 {

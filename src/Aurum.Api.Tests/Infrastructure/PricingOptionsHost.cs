@@ -6,12 +6,12 @@ using Microsoft.Extensions.Options;
 namespace Aurum.Api.Tests.Infrastructure;
 
 /// <summary>
-/// The pricing options registered the way <c>Program.cs</c> registers them, so a test resolving
+/// The pricing options registered the way <c>AddAurumPricing</c> registers them, so a test resolving
 /// <c>IOptions&lt;PriceSourcesOptions&gt;</c> runs the same validation the host runs at boot.
 /// </summary>
 internal static class PricingOptionsHost
 {
-    /// <param name="registeredCodes">Stand-ins for <c>Program.AddPriceSource</c>'s registrations.</param>
+    /// <param name="registeredCodes">Stand-ins for <c>PricingRegistration.AddPriceSource</c>'s registrations.</param>
     public static ServiceProvider Build(IConfiguration config, params string[] registeredCodes)
     {
         var services = new ServiceCollection();

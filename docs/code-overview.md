@@ -184,7 +184,8 @@ aurum/
     ├── Aurum.App.Infrastructure.AI/       ← the Ollama client, the prompt loader, the startup check
     ├── Aurum.App.Infrastructure.Auth/     ← password hashing, and sign-in sessions kept in Redis
     ├── Aurum.App.Application/             ← the endpoints' logic, request plumbing, past moves
-    ├── Aurum.Api/                         ← the program that starts; wires everything together
+    ├── Aurum.App.ServiceRegistration/     ← registers the app's objects, one method per area (D-39)
+    ├── Aurum.Api/                         ← the program that starts; calls the registrations in order
     └── Aurum.Api.Tests/                   ← every test, run against a real Postgres and Redis
 ```
 
@@ -194,7 +195,8 @@ An arrow means "can use code from".
 
 ```mermaid
 flowchart TD
-    Api[Aurum.Api<br/>starts the app, registers everything, checks tokens]
+    Api[Aurum.Api<br/>starts the app, checks tokens]
+    Reg[Aurum.App.ServiceRegistration<br/>registers every object, one method per area]
     App[Aurum.App.Application<br/>endpoints' handlers, request pipeline]
     Pricing[Aurum.App.Infrastructure.Pricing<br/>price services, counter, cache, moves]
     Log[Aurum.App.Logging<br/>app log service, queue, background writer]
@@ -204,13 +206,19 @@ flowchart TD
     Auth[Aurum.App.Infrastructure.Auth<br/>password hashing, Redis sessions]
     Kernel[Aurum.App.SharedKernel<br/>ApiResponse, constants, base entity]
 
+    Api --> Reg
     Api --> App
     Api --> Pricing
     Api --> Log
     Api --> Data
     Api --> Kernel
-    Api --> AI
     Api --> Auth
+    Reg --> App
+    Reg --> Pricing
+    Reg --> Log
+    Reg --> Data
+    Reg --> AI
+    Reg --> Auth
     App --> Data
     App --> Pricing
     App --> Log
@@ -232,8 +240,10 @@ flowchart TD
 Every project above Data also uses `Aurum.App.DTOs`. Those arrows are left out to keep the picture
 readable.
 
-`Aurum.Api` uses all eight other projects because it is the one place that creates every object
-the app needs (see section 3). `Aurum.App.Infrastructure.Pricing` is a project the layer table in
+`Aurum.App.ServiceRegistration` uses every project whose classes it registers: it is where the
+app's objects are set up, one method per area (section 3, D-39). `Aurum.Api` uses it, plus the
+projects its own code names: controllers, the Session handler, the hubs and `DatabaseMigrator`. It
+no longer uses the AI project. `Aurum.App.Infrastructure.Pricing` is a project the layer table in
 `docs/best-practices-api.md` does not list. It exists because calling outside web services and
 running a background timer are neither "database code" nor "business rules", which are the only two
 boxes that table offers. `Aurum.App.Application` uses it so the endpoint handlers can read the
@@ -253,7 +263,7 @@ the session store in Redis (D-31). It references Data and DTOs, but its code use
 hasher works on plain strings, so it never sees a user row (D-35). It doesn't use Logging, because nothing in it logs. Application uses it directly,
 the same way the price handlers use Pricing (D-20): the sign-in and user handlers call the hasher
 and the session store themselves. Its classes are `internal` (hidden outside the project), and only
-`Aurum.Api` and the tests may see them, so `Program.cs` can register them.
+`Aurum.App.ServiceRegistration` and the tests may see them, so they can be registered (D-39).
 
 ### What is in each project
 
@@ -331,7 +341,7 @@ Aurum.App.Infrastructure.Pricing/
 │   ├── MetalPriceApiSource.cs          ← MetalpriceAPI
 │   ├── MetalApiGoldResponse.cs         ← the shape of MetalpriceAPI's JSON answer
 │   ├── QueryKeyAuthHandler.cs          ← adds MetalpriceAPI's or FRED's key to the web address
-│   ├── RegisteredPriceSource.cs        ← one service code `Program.cs` registered, for the startup checks
+│   ├── RegisteredPriceSource.cs        ← one service code `AddPriceSource<T>` registered, for the startup checks
 │   ├── IPriceFeed.cs                   ← "get me a price from anyone"
 │   ├── FailoverPriceFeed.cs            ← tries each service in order
 │   ├── SourceCircuit.cs                ← one service's circuit breaker
@@ -436,11 +446,29 @@ through.
 | `Common/CQRS/` | `ICommand<T>` (a request that changes data) and `IQuery<T>` (a request that only reads). CQRS stands for "command query responsibility segregation", which here means reads and writes are separate request types. |
 | `Common/Behaviors/` | Three steps every request passes through before its handler: logging, validation, and a database transaction for commands. |
 
+**`Aurum.App.ServiceRegistration`** — registers the app's objects, one file and one method per area
+(D-39). It can't reference `Aurum.Api`, which would be a loop, so anything that names a class in
+`Aurum.Api` is registered in `Program.cs` instead.
+
+| File | What it registers |
+|---|---|
+| `DataRegistration.cs` | `AddAurumData`: `AurumDbContext`, `IUnitOfWork` and the eleven repositories. The one file outside Data allowed to name the context (D-34). |
+| `RedisRegistration.cs` | `AddAurumRedis`: the one `IConnectionMultiplexer`. |
+| `AuthRegistration.cs` | `AddAurumAuthServices`: `PasswordService` and `RedisSessionStore`. |
+| `CqrsRegistration.cs` | `AddAurumCqrs`: MediatR, the validators and the three pipeline steps, in order. |
+| `AppLoggingRegistration.cs` | `AddAurumAppLogging`: the log queue, `IAppLogService<T>` and the background writer. |
+| `PricingRegistration.cs` | `AddAurumPricing`: the pricing settings and their checks, the pricing objects, the three price services and the poller. Also `AddPriceSource<T>`. |
+| `MacroRegistration.cs` | `AddAurumMacro`: FRED and BLS settings and clients, `FredImporter`, the macro timer. |
+| `NewsRegistration.cs` | `AddAurumNews`: the news settings, `RssClient`, `NewsImporter`, the news timer. |
+| `OllamaRegistration.cs` | `AddAurumOllama`: the Ollama settings, web client, `OllamaClient` and the startup check. |
+| `PastMovesRegistration.cs` | `AddAurumPastMoves`: `PastMoveSeeder` and the startup seed. |
+| `ExplanationsRegistration.cs` | `AddAurumExplanations`: the pipeline, the worker and `ExplanationWorkerState`. |
+
 **`Aurum.Api`** — the program you start.
 
 | File | What it is |
 |---|---|
-| `Program.cs` | Creates and registers every object the app uses, sets up sign-in and health checks, runs migrations, starts the web server. |
+| `Program.cs` | Calls the `AddAurum*` methods in order, registers what names a class in this project (sign-in, health checks, SignalR, logging, the endpoint description), runs migrations, starts the web server. |
 | `HttpRequestContextAccessor.cs` | Reads the signed-in user's id, the address and the request id from the current web request, for log rows. |
 | `Auth/SessionAuthenticationHandler.cs` | Reads the token from each request, looks up its session in Redis, and marks the request as that user (section 13). |
 | `Auth/SessionClaims.cs` | Reads the user id and the session's hash back off a signed-in request, for the controllers. |
@@ -464,53 +492,59 @@ through.
 
 ## 3. Startup: what `Program.cs` does, in order
 
-All registration happens in `src/Aurum.Api/Program.cs`. Registration means telling .NET's
-dependency injection container (the part of .NET that creates objects and hands them to whoever
-asks for them) which class to create for each interface, and how long each one lives. There are no
-`Add<Something>Module` helper methods anywhere (D-5). If you add a new class that needs creating,
-it goes in this file.
+`src/Aurum.Api/Program.cs` runs startup. Registration means telling .NET's dependency injection
+container (the part of .NET that creates objects and hands them to whoever asks for them) which
+class to create for each interface, and how long each one lives. Most of it lives in
+`Aurum.App.ServiceRegistration`, one `AddAurum*` method per area, and `Program.cs` calls them one
+per line in the order below (D-39). A class that names something in `Aurum.Api` is registered in
+`Program.cs` itself, because the registration project can't reference `Aurum.Api`. If you add a new
+class that needs creating, it goes in its area's file; a new area gets a new file and a new call.
 
-1. **Logging.** Serilog writes the framework's own lines (ASP.NET, EF and each web request) to the
+1. **Logging** (`Program.cs`). Serilog writes the framework's own lines (ASP.NET, EF and each web request) to the
    console as JSON. The app's own lines don't go there: they're saved in `app_logs` (step 6, D-25).
-2. **Controllers.** `AddControllers()` finds every controller in `Aurum.Api`, and after the app is
+2. **Controllers** (`Program.cs`). `AddControllers()` finds every controller in `Aurum.Api`, and after the app is
    built `MapControllers()` gives each one its web address. A new controller needs no other
    registration (D-20). `AddOpenApi()` registers the description of every endpoint, with
    `BearerSecuritySchemeTransformer` adding the token to it. Only in Development does the app serve
    it, with a Swagger page (a web page for trying the endpoints). Its Authorize button takes the
    token from `POST /api/v1/sessions`.
-3. **The clock.** `TimeProvider.System` is registered once. Every timestamp the app writes comes
+3. **The clock** (`Program.cs`). `TimeProvider.System` is registered once. Every timestamp the app writes comes
    from it, which lets tests swap in a fake clock.
 4. **The database.** Reads `ConnectionStrings:DefaultConnection`. **If it is empty, the app refuses
-   to start.** `docker-compose.yml` fills it from `.env`'s `ConnectionStrings__Aurum`. Registers
-   `AurumDbContext`, `IUnitOfWork` and the eleven repositories.
+   to start.** `docker-compose.yml` fills it from `.env`'s `ConnectionStrings__Aurum`. The check is
+   in `Program.cs`; `AddAurumData` registers `AurumDbContext`, `IUnitOfWork` and the eleven
+   repositories.
 5. **Redis.** Reads `Redis:ConnectionString`. **If it is empty, the app refuses to start.** Compose
-   fills it with `redis:6379` unless `.env` sets another. Registers one `IConnectionMultiplexer`
+   fills it with `redis:6379` unless `.env` sets another. The check is in `Program.cs`;
+   `AddAurumRedis` registers one `IConnectionMultiplexer`
    (StackExchange.Redis's connection to Redis) for the whole app. It connects on first use, with
    `AbortOnConnectFail` off, so a Redis that is down fails the call that needs it, not the app, and
    the client keeps trying to reconnect. StackExchange.Redis is held at 2.12.4, because the Redis
    health check package (`AspNetCore.HealthChecks.Redis` 9.0.0) is built against version 2.
-6. **Sign-in.** Registers `PasswordService` and `RedisSessionStore`, one each for the whole app.
+6. **Sign-in.** `AddAurumAuthServices` registers `PasswordService` and `RedisSessionStore`, one each
+   for the whole app.
    Then `Program.AddSessionAuthentication` sets up the `Session` sign-in scheme, handled by
    `SessionAuthenticationHandler`; the `Admin` policy (a named rule: the user's role must be Admin);
    and a fallback policy, the rule for every endpoint that names none, which requires a signed-in
    user. So a new endpoint is closed unless it is opened on purpose with `[AllowAnonymous]`. It is a
    method on `Program`, not inline, so the sign-in tests run this exact setup (section 13).
-7. **The request pipeline.** Registers MediatR (the library that routes a request object to its
+7. **The request pipeline.** `AddAurumCqrs` registers MediatR (the library that routes a request object to its
    handler), every FluentValidation validator, and the three pipeline steps. The order of those
    three lines is the order a request passes through them.
-8. **App logging.** Registers the log queue, the log service and the request-details reader, all
-   one for the whole app, and the background job that writes queued rows to `app_logs`.
-9. **Settings.** Binds six settings sections and registers the checks for each. `ValidateOnStart()`
+8. **App logging.** `Program.cs` registers the request-details reader (`HttpRequestContextAccessor`,
+   which lives in `Aurum.Api`). `AddAurumAppLogging` registers the log queue and the log service,
+   one each for the whole app, and the background job that writes queued rows to `app_logs`.
+9. **Settings.** `AddAurumPricing` does steps 9 to 12. It binds six settings sections and registers the checks for each. `ValidateOnStart()`
    means a bad setting stops the app at startup, with a message naming the setting, instead of
    failing later.
 10. **Pricing objects.** The circuit store, latest-price cache and price-move engine are created
     once for the whole app, because they hold state between polls. The request counter and the
     failover feed are created fresh for each poll.
-11. **The three price services.** `Program.AddPriceSource<T>` is called once per service. It sets up
+11. **The three price services.** `PricingRegistration.AddPriceSource<T>` is called once per service. It sets up
     that service's web client with timeouts, retries, the request counter and the step that adds the
     service's API key (section 6).
 12. **The poller.** `PricePollingService` is registered as a background job.
-13. **Economic data.** Binds `Macro:Fred` and checks it at startup, so a blank FRED key stops the
+13. **Economic data** (`AddAurumMacro`). Binds `Macro:Fred` and checks it at startup, so a blank FRED key stops the
     app. Registers `FredClient`'s web client with the standard retry setup and `QueryKeyAuthHandler`
     for the key. It has no request counter: FRED has no monthly allowance, only 120 requests a
     minute (D-22). Then the same for `Macro:Bls` and `BlsClient`, which fetches the newest month
@@ -523,30 +557,30 @@ it goes in this file.
     calendar row: `BlsClient` a minute after a CPI or jobs release, FRED an hour after every release
     (D-26). Each pass also saves the Fed's decision days from `FomcCalendar`. Nothing is fetched
     for them, and once the last day has passed each pass logs an `FomcCalendarStale` warning (D-28).
-14. **News.** Binds `News:Polling` and checks it at startup, so a zero or negative interval stops the
+14. **News** (`AddAurumNews`). Binds `News:Polling` and checks it at startup, so a zero or negative interval stops the
     app. Registers `RssClient`'s web client with the standard retry setup. It has no request counter,
     because the feeds have no allowance, and no base address, because each feed's full address is
     the request. Registers `NewsImporter` (one per scope) and adds `NewsPollingService` as a
     background job. It reads every feed straight away, then again `Interval` after each pass ends
     (D-29).
-15. **The AI model.** `Program.AddOllama` binds `Ollama` and checks it at startup, so a missing job
+15. **The AI model.** `AddAurumOllama` binds `Ollama` and checks it at startup, so a missing job
     or a bad time limit stops the app. It registers the named web client `Ollama` with the standard
     retry setup: 3 minutes an attempt, 2 attempts, a fixed 2-second wait, and the web client's own
     100-second limit switched off. It registers `OllamaClient` once for the whole app, and adds
-    `OllamaStartupCheck` as a background job. It is a method on `Program`, not inline, so the client
-    tests run this exact setup (D-30).
-16. **Past moves and explanations.** Binds `PastMoves`, registers `PastMoveSeeder` (one per scope)
+    `OllamaStartupCheck` as a background job. The client tests call it, so they run this exact setup
+    (D-30).
+16. **Past moves and explanations** (`AddAurumPastMoves`, `AddAurumExplanations`). Binds `PastMoves`, registers `PastMoveSeeder` (one per scope)
     and adds `PastMoveSeedService`, which seeds the store of past moves once at startup (D-33).
     Binds `Explanations` and checks it at startup: a value outside its range, or a `PollInterval`
     that isn't positive, stops the app. Registers `ExplanationPipeline` (one per scope), adds
     `ExplanationWorker` as a background job, and registers `ExplanationWorkerState`, which the
     worker sets when a bug stops it (D-36).
-17. **Health checks.** `/health` always answers "Healthy" if the process is running. `/health/ready`
+17. **Health checks** (`Program.cs`). `/health` always answers "Healthy" if the process is running. `/health/ready`
     also checks it can reach Postgres and Redis, and reports "Degraded" (still a 200) once the
     explanation worker has stopped on a bug. The Redis check uses the app's own
     `IConnectionMultiplexer`, so it tests the connection the app really uses. Both addresses are
     open without signing in, so Docker and other monitors can call them.
-18. **Live updates.** `AddSignalR()`, then `SignalRPriceBroadcaster` as the one `IPriceBroadcaster`
+18. **Live updates** (`Program.cs`). `AddSignalR()`, then `SignalRPriceBroadcaster` as the one `IPriceBroadcaster`
     and `SignalRExplanationBroadcaster` as the one `IExplanationBroadcaster`. There is no do-nothing
     stand-in to replace (D-19).
 19. **After the app is built: the order each request passes through.** Serilog's request log first,
@@ -663,7 +697,7 @@ Which class owns each box:
 
 | Box | Class |
 |---|---|
-| "Start a try", the retry decision, the 10 s and 40 s limits | Polly retry and timeouts, set up in `Program.AddPriceSource<T>` |
+| "Start a try", the retry decision, the 10 s and 40 s limits | Polly retry and timeouts, set up in `PricingRegistration.AddPriceSource<T>` |
 | "Request counter", "Mark this month as refused" | `QuotaHandler`, which calls `PostgresQuotaGovernor` |
 | "Send it over the network" | .NET's `HttpClient`, after the key step adds the API key |
 | "Is there a price…" | The service class and `PriceQuote.Normalize` |
@@ -851,7 +885,7 @@ All in `Sources/PriceSourceException.cs`:
 ## 6. What happens to one web request: the per-service pipeline
 
 Every web request a source class sends passes through a stack of layers before it leaves the
-process. `Program.AddPriceSource<T>` builds this stack, the same way for every service. Only the
+process. `PricingRegistration.AddPriceSource<T>` builds this stack, the same way for every service. Only the
 step that adds the API key differs.
 
 ```
@@ -889,7 +923,7 @@ Read it from the outside in:
 The registration that builds this, simplified:
 
 ```csharp
-// src/Aurum.Api/Program.cs — inside AddPriceSource<T>
+// src/Aurum.App.ServiceRegistration/PricingRegistration.cs — inside AddPriceSource<T>
 
 clientBuilder.AddResilienceHandler("price-source", (pipeline, context) =>
 {
@@ -1511,22 +1545,22 @@ fix.
 | `TotalTimeout` is too short for `MaxAttempts` tries plus the waits between them. | `PriceSourcesOptionsValidator.MinimumTotalTimeout` |
 | `TotalTimeout` is not shorter than `PollInterval`, so one poll could still be retrying when the next starts. | `PriceSourcesOptionsValidator` |
 | `PriceFeed:Resilience:MaxAttempts` is outside 1 to 5. | `[Range]` on `PriceFeedResilienceOptions` |
-| `PollInterval` is not positive, or `StaleAfter` is not longer than it. | `Program.cs` / `PricePollingOptions` |
+| `PollInterval` is not positive, or `StaleAfter` is not longer than it. | `PricingRegistration.cs` / `PricePollingOptions` |
 | `FailureThreshold` is below 1, or the circuit break is not longer than `PollInterval`. | `PriceFeedCircuitOptionsValidator` |
 | `MaxSamplesPerSymbol` can't hold 36 hours of prices at `PollInterval`. | `DeltaEngineOptions.BufferCoversLongestWindow` |
 | A `Significance:Windows` key isn't one of the six window codes (a typo would switch that window off). | `SignificanceOptions.WindowKeysAreKnown` |
 | A `MinPercent` or `Cooldown` is zero or less, or `CrossSourceMagnitudeMultiplier` is below 1. | `SignificanceOptions.ValuesAreInRange` |
 | `Significance:ThresholdProfile` is empty, which includes the whole section being missing. | `[Required]` on `SignificanceOptions` |
 | `MoveJoinGap` is zero or less, or `MoveMaxLength` is shorter than it. A setting left out reads as zero, so this also catches a missing one, which would open a new move for nearly every event. | `SignificanceOptions.MoveLimitsAreInRange` |
-| `MoveJoinGap` is shorter than `PollInterval`, so every poll would open a new move. | `SignificanceOptions.JoinGapCoversPollInterval`, wired in `Program.cs` |
+| `MoveJoinGap` is shorter than `PollInterval`, so every poll would open a new move. | `SignificanceOptions.JoinGapCoversPollInterval`, wired in `PricingRegistration.cs` |
 | `Macro:Fred:ApiKey` is blank, or `Macro:Fred:BaseUrl` is missing. | `[Required]` on `FredOptions` |
 | `Macro:Bls:ApiKey` is blank, or `Macro:Bls:BaseUrl` is missing. | `[Required]` on `BlsOptions` |
-| `Macro:Polling:RefreshInterval` is not positive, or `HistoryStart` is not a past date. | `Program.cs` |
-| `News:Polling:Interval` is not positive. A zero wait would read every feed again and again with no pause. | `Program.cs` |
+| `Macro:Polling:RefreshInterval` is not positive, or `HistoryStart` is not a past date. | `MacroRegistration.cs` |
+| `News:Polling:Interval` is not positive. A zero wait would read every feed again and again with no pause. | `NewsRegistration.cs` |
 | `Ollama:BaseUrl` is missing, or `KeepAlive` is blank. | `[Required]` on `OllamaOptions` |
 | One of the three jobs is missing from `Ollama:Jobs`, a job's `Model` is blank, or its `ContextWindow` is not positive. | `OllamaOptionsValidator` |
 | `Ollama:RequestTimeout` is not positive, `MaxAttempts` is below 2 (the retry library refuses zero retries), or `Temperature` is negative. | `OllamaOptionsValidator` |
-| `Explanations:PollInterval` is not positive. | `Program.cs` |
+| `Explanations:PollInterval` is not positive. | `ExplanationsRegistration.cs` |
 | `Explanations:MaxAttempts` is outside 1 to 10, `CheckPassScore` outside 0 to 100, `BackgroundCharBudget` outside 1,000 to 200,000, or `SimilarMoves` outside 1 to 20. A missing value reads as 0, so a missing section stops the app too. | `[Range]` on `ExplanationOptions` |
 
 A missing or unreachable model does **not** stop the app. The startup check writes an
@@ -1640,7 +1674,7 @@ Web request
 
 The first three steps are ASP.NET's, set up in `Program.cs` (section 3, step 19). The three
 behaviors (`LoggingBehavior`, `ValidationBehavior`, `TransactionBehavior`) are in
-`src/Aurum.App.Application/Common/Behaviors/`. They run in the order `Program.cs` registers them.
+`src/Aurum.App.Application/Common/Behaviors/`. They run in the order `AddAurumCqrs` registers them.
 `TransactionBehavior` saves a command's changes only after its handler returns, which is why the
 user commands lock rows first (section 13).
 
@@ -2030,7 +2064,7 @@ Aurum.Api.Tests/
 | | `RssClientTests` (the three saved feeds, the date formats, skipped articles, HTML removal and cutting; a fake network for the request) |
 | | `GoldNewsTests` (which headlines count as gold-related, and that "Goldman" doesn't) |
 | | `NewsPollingServiceTests` (the "feed can't be read" warning is written once and cleared on recovery; not the loop itself) |
-| | `OllamaClientTests` (the real setup from `Program.cs` over a fake network: every setting on every request, strict answers, one request at a time with retries inside the lock; the retry test waits a real 2 seconds) |
+| | `OllamaClientTests` (the real setup from `AddAurumOllama` over a fake network: every setting on every request, strict answers, one request at a time with retries inside the lock; the retry test waits a real 2 seconds) |
 | | `OllamaOptionsValidatorTests`, `OllamaAnswersTests` (the schema lists every cause by name; a cause that isn't one is refused), `PromptTemplateTests` (the real prompt files reach the test output; the highest version wins) |
 | | `OllamaStartupCheckTests` (a missing model or an unreachable Ollama is logged and never stops the app), `FakeOllamaClientTests` |
 
@@ -2189,7 +2223,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | You want to… | Start here |
 |---|---|
 | Change how often prices are fetched | `PricePolling:PollInterval` in `appsettings.json` or `.env`. The startup check tells you if the first service can't afford it. |
-| Add a fourth price service | Write a class implementing `IPriceSource` (copy `ApiNinjasSource`), add a `Program.AddPriceSource<T>` call in `Program.cs`, add a `PriceSources` entry, and add a migration that inserts its `price_sources` row (the tick table's foreign key needs it). |
+| Add a fourth price service | Write a class implementing `IPriceSource` (copy `ApiNinjasSource`), add an `AddPriceSource<T>` call in `AddAurumPricing` (`src/Aurum.App.ServiceRegistration/PricingRegistration.cs`), add a `PriceSources` entry, and add a migration that inserts its `price_sources` row (the tick table's foreign key needs it). |
 | Turn a service off | Set `PriceSources__<Name>__Enabled=false` in `.env` (compose passes it on). Switching off the first service needs a longer `PricePolling__PollInterval` too, or the next one can't afford it and the app won't start. |
 | Watch the fallback work | `PriceSources__ApiNinjas__Enabled=false PricePolling__PollInterval=1.00:00:00 docker compose up`. `/api/v1/price/live` should then show `isFallback: true`. |
 | Check the services from outside | `GET /api/v1/price/sources`, signed in: breaker state, last failure, and requests left for each one. |
@@ -2201,7 +2235,7 @@ The app will have to sign in first: every price endpoint and the live connection
 | Change what apps receive live | `src/Aurum.Api/Hubs/PriceUpdate.cs`. Every message is built in `PriceUpdate.From`; `PriceHubTests` reads the raw JSON. |
 | See recent events | `SELECT "WindowCode", "Direction", "DeltaPercent", "TriggeredRule", "WindowEndedAt" FROM price_events ORDER BY "WindowEndedAt" DESC;` |
 | Add a new table | A new entity in `Entities/`, its setup in `AurumDbContext.OnModelCreating`, then `dotnet ef migrations add <Name> --project src/Aurum.App.Infrastructure.Data`. |
-| Register a new class | `src/Aurum.Api/Program.cs`. Nowhere else (D-5). |
+| Register a new class | Its area's file in `src/Aurum.App.ServiceRegistration/`. A new area gets a new file and an `AddAurum*` call in `Program.cs`, in order. Only a class that names something in `Aurum.Api` is registered in `Program.cs` itself (D-39). |
 | Add a FRED series | A new field in `Macro/FredSeries.cs`, added to `All`. Set `IsRelease` to true only for a figure with a publish date, such as CPI; those come back as first published values (D-22). |
 | Measure how late FRED and BLS post a figure | `ops/bench/fred_delay.py`, run by hand before 08:25 New York time on release morning. It logs one line per series per minute, with a `source` field, and ends with the gap between BLS and FRED. Each morning spends about 155 of BLS's 500 requests a day. |
 | Add a release to the calendar | A new field in `Macro/FredRelease.cs`, with FRED's release id, its New York time and its series, added to `All`. Check the id against FRED's `release/dates` by hand first: release 101 looked right and listed every day (D-26). |

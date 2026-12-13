@@ -2,13 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Aurum.App.Infrastructure.AI.Ollama;
+using Aurum.App.ServiceRegistration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Aurum.Api.Tests.Modules.AI;
 
 /// <summary>
-/// <see cref="OllamaClient.ChatAsync{T}"/> through <c>Program.AddOllama</c>, the production
+/// <see cref="OllamaClient.ChatAsync{T}"/> through <c>AddAurumOllama</c>, the production
 /// registration, with only the network swapped for a stub. The lock and retry tests need the real
 /// resilience handler, because the subject is where the lock sits relative to it.
 /// </summary>
@@ -42,9 +43,9 @@ public class OllamaClientTests
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(Settings).Build());
         services.AddLogging();
 
-        Program.AddOllama(services);
+        services.AddAurumOllama();
 
-        // Replace only what touches a socket; the resilience handler stays as Program.cs builds it.
+        // Replace only what touches a socket; the resilience handler stays as AddAurumOllama builds it.
         services.ConfigureHttpClientDefaults(b => b.ConfigurePrimaryHttpMessageHandler(() => transport));
         return services.BuildServiceProvider();
     }

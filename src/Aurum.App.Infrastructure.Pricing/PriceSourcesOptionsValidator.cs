@@ -164,7 +164,7 @@ internal class PriceSourcesOptionsValidator(
             return;
         }
 
-        // A non-positive interval is reported by Program.cs's own check.
+        // A non-positive interval is reported by AddAurumPricing's own check.
         if (pollInterval > TimeSpan.Zero && source.TotalTimeout >= pollInterval)
         {
             failures.Add(
@@ -256,7 +256,7 @@ internal class PriceSourcesOptionsValidator(
     /// </summary>
     /// <remarks>
     /// Rebuilds Polly's exponential schedule (base × 2^i before retry i). Only true while
-    /// <c>Program.AddPriceSource</c> sets <c>Delay</c>, <c>BackoffType</c> and <c>UseJitter = false</c>
+    /// <c>PricingRegistration.AddPriceSource</c> sets <c>Delay</c>, <c>BackoffType</c> and <c>UseJitter = false</c>
     /// explicitly (D-15). Internal so the shipped-configuration test runs this rule, not a copy.
     /// </remarks>
     internal static TimeSpan MinimumTotalTimeout(

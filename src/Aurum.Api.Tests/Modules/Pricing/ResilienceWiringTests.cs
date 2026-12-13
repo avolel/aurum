@@ -5,6 +5,7 @@ using Aurum.App.Logging;
 using Aurum.App.Infrastructure.Pricing;
 using Aurum.App.Infrastructure.Pricing.Quota;
 using Aurum.App.Infrastructure.Pricing.Sources;
+using Aurum.App.ServiceRegistration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,7 +17,7 @@ namespace Aurum.Api.Tests.Modules.Pricing;
 /// That the retry loop sits <em>above</em> the quota governor, against a real Postgres ledger.
 /// </summary>
 /// <remarks>
-/// Calls <see cref="Program.AddPriceSource{T}"/>, the production registration, because the subject
+/// Calls <see cref="PricingRegistration.AddPriceSource{T}"/>, the production registration, because the subject
 /// is the order of two lines inside it; a hand-composed chain would only agree with itself. A swap
 /// makes retries free in the ledger and billed by the provider (D-7), and nothing else would notice.
 /// </remarks>
@@ -76,10 +77,10 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
         fixture.AddDatabase(services, _clock);
         services.AddScoped<IQuotaGovernor, PostgresQuotaGovernor>();
 
-        Program.AddPriceSource<WiringProbeSource>(services, SourceCode, (_, _) => { });
+        PricingRegistration.AddPriceSource<WiringProbeSource>(services, SourceCode, (_, _) => { });
 
         // Replace only the outermost thing that touches a socket. Everything above it — the
-        // resilience pipeline, QuotaHandler, their order — is exactly what Program.cs builds.
+        // resilience pipeline, QuotaHandler, their order — is exactly what PricingRegistration builds.
         services.ConfigureHttpClientDefaults(b => b.ConfigurePrimaryHttpMessageHandler(() => transport));
 
         return services.BuildServiceProvider();
