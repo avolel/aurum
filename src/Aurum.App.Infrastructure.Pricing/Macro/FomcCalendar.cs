@@ -1,3 +1,5 @@
+using Aurum.App.SharedKernel.Constants;
+
 namespace Aurum.App.Infrastructure.Pricing.Macro;
 
 /// <summary>
@@ -14,7 +16,7 @@ namespace Aurum.App.Infrastructure.Pricing.Macro;
 internal static class FomcCalendar
 {
     /// <summary>The <c>macro_releases.release_code</c>. Not a <see cref="FredRelease"/>, so no fetch.</summary>
-    public const string Code = "fomc";
+    public const string Code = MacroReleaseCodes.Fomc;
 
     public static readonly TimeOnly DecisionTime = new(14, 0);
 

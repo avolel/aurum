@@ -93,7 +93,7 @@ public static class BackgroundBuilder
     private static List<string> ReleaseLines(
         IReadOnlyList<MacroReleaseRow> releases, IReadOnlyList<MacroFigureRow> released, PriceMoveDto move) =>
         releases.Select(r => (At: r.ScheduledAt,
-                Text: $"{(r.ReleaseCode == "fomc" ? "Fed rate decision" : $"{r.ReleaseCode} release")} scheduled"))
+                Text: $"{(r.ReleaseCode == MacroReleaseCodes.Fomc ? "Fed rate decision" : $"{r.ReleaseCode} release")} scheduled"))
             .Concat(released.Select(f => (At: f.ReleasedAt!.Value,
                 Text: $"{f.Title} came out: {WithUnits(f.Value, f.Units)} for {f.ObservedOn:yyyy-MM}")))
             .Where(x => x.At <= move.FirstEventAt)
