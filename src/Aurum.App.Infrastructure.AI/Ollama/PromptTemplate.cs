@@ -5,7 +5,7 @@ namespace Aurum.App.Infrastructure.AI.Ollama;
 /// comes from the file name, so a changed prompt is a new file, and each explanation can record
 /// which version it was written with.
 /// </summary>
-internal static class PromptTemplate
+public static class PromptTemplate
 {
     /// <summary>Where the csproj copies <c>ops/prompts/</c> in the build and publish output.</summary>
     private static readonly string Folder = Path.Combine(AppContext.BaseDirectory, "prompts");
