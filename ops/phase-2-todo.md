@@ -533,11 +533,15 @@ no list of exceptions left.
 
 ## 7. Endpoints
 
-- [ ] `/api/v1/explanations`: newest first, with the same cursor paging as `/api/v1/events`.
-- [ ] `/api/v1/explanations/{id}`.
-- [ ] Controller, handler and validator tests, as for Phase 1 item 8.
-- [ ] Sign out all users, for Admins only. It signs out everyone who is signed in except the Admin who
-      asked for it. Not planned yet: I'll plan it when I get to it.
+- [x] `/api/v1/explanations`: newest first, with the same cursor paging as `/api/v1/events`. Every
+      status, with an optional `status` filter (D-37).
+- [x] `/api/v1/explanations/{id}`. News sources go to Admins only; a User gets the number of sources
+      (D-37).
+- [x] Controller, handler and validator tests, as for Phase 1 item 8.
+- [ ] By hand: sign in as the Admin and as a User, and read a saved explanation as each. The Admin
+      sees the sources, the User sees none and the same `sourceCount`. An unknown id gives 404.
+- [x] Sign out all users, for Admins only: `DELETE /api/v1/sessions`. It signs out everyone but the
+      session that asked, other Admins and that Admin's other devices included (D-38).
 
 ---
 
@@ -570,16 +574,16 @@ the scored test set was dropped (item 0).
 
 ## Done when
 
-- [ ] `dotnet test` passes, and no test reaches the real Ollama or any real outside service.
-- [ ] Starting from a new, empty database works: `docker compose down`, remove and recreate the
+- [x] `dotnet test` passes, and no test reaches the real Ollama or any real outside service.
+- [x] Starting from a new, empty database works: `docker compose down`, remove and recreate the
       `aurum_aurum-postgres-data` volume, then `docker compose up --build`. The models' volume is
       left alone, **and the models are still there afterwards** (0, 9). `down -v` can't do this
       check: both volumes are `external`, so it deletes neither.
-- [ ] With the real model: a move made by hand is explained, checked and saved within 5 minutes, and
+- [x] With the real model: a move made by hand is explained, checked and saved within 5 minutes, and
       appears at `/api/v1/explanations` and through `PriceHub` (6, 7).
-- [ ] Any explanation can be recreated from its saved prompt, prompt version, model version, Ollama
+- [x] Any explanation can be recreated from its saved prompt, prompt version, model version, Ollama
       version, temperature and seed (3, 6), within the limit item 3 writes down.
-- [ ] Every decision from this phase written up with the options turned down.
+- [x] Every decision from this phase written up with the options turned down.
 
 **Deliberately not in this batch:**
 

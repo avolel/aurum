@@ -25,6 +25,9 @@ public interface IUserRepository
     /// <summary>Locked (see remarks). Null if no such name.</summary>
     Task<UserCredentials?> GetByUserNameForUpdateAsync(string userName, CancellationToken ct = default);
 
+    /// <summary>Every user's id, in order, each row locked (see remarks). For signing everyone out.</summary>
+    Task<List<long>> GetAllIdsForUpdateAsync(CancellationToken ct = default);
+
     /// <summary>
     /// Waits until no other transaction holds the user-administration lock, then holds it until this
     /// one ends. Register and status changes take it first, so their check-then-write steps (is the
@@ -72,6 +75,11 @@ public sealed class UserRepository(AurumDbContext db, TimeProvider clock) : IUse
         return SingleForUpdateAsync(
             db.Users.FromSql($"""SELECT * FROM users WHERE "NormalizedUserName" = {normalized} FOR UPDATE"""), ct);
     }
+
+    // In Id order, so two callers lock the rows in the same order and can't deadlock.
+    // SqlQuery reads a scalar from a column named "Value".
+    public Task<List<long>> GetAllIdsForUpdateAsync(CancellationToken ct = default) =>
+        db.Database.SqlQuery<long>($"""SELECT "Id" AS "Value" FROM users ORDER BY "Id" FOR UPDATE""").ToListAsync(ct);
 
     // Mapped after the query, not in it: EF would wrap a composed query, and the lock belongs on this SELECT.
     private static async Task<UserCredentials?> SingleForUpdateAsync(IQueryable<User> forUpdate, CancellationToken ct) =>

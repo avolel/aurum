@@ -44,12 +44,15 @@ public sealed class EndpointAuthorizationTests(PostgresFixture postgres, RedisFi
     [InlineData("GET", "/api/v1/price/history")]
     [InlineData("GET", "/api/v1/price/sources")]
     [InlineData("GET", "/api/v1/events")]
+    [InlineData("GET", "/api/v1/explanations")]
+    [InlineData("GET", "/api/v1/explanations/9")]
     [InlineData("GET", "/api/v1/macro/snapshot")]
     [InlineData("GET", "/api/v1/users/me")]
     [InlineData("PUT", "/api/v1/users/me/password")]
     [InlineData("PUT", "/api/v1/users/9/password")]
     [InlineData("PUT", "/api/v1/users/9/status")]
     [InlineData("DELETE", "/api/v1/sessions/current")]
+    [InlineData("DELETE", "/api/v1/sessions")]
     [InlineData("POST", "/hubs/price/negotiate?negotiateVersion=1")]
     public async Task Protected_endpoint_without_a_token_returns_401(string method, string path)
     {

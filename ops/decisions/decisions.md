@@ -66,6 +66,8 @@ When you add a decision, add a line for it here too.
 - [D-34 — Only the Data project uses `AurumDbContext`](#d-34--only-the-data-project-uses-aurumdbcontext)
 - [D-35 — No entity leaves the Data project: repositories return DTOs and take input records](#d-35--no-entity-leaves-the-data-project-repositories-return-dtos-and-take-input-records)
 - [D-36 — Moves wait for their explanation in the database, and each gets a fixed number of attempts](#d-36--moves-wait-for-their-explanation-in-the-database-and-each-gets-a-fixed-number-of-attempts)
+- [D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts](#d-37--the-explanation-endpoints-show-news-sources-to-admins-only-list-every-status-and-leave-out-the-prompts)
+- [D-38 — An Admin can sign out everyone but the session that asked](#d-38--an-admin-can-sign-out-everyone-but-the-session-that-asked)
 
 ## The machine these decisions were made on
 
@@ -3334,6 +3336,20 @@ entity any more, so the `var` loophole below can't happen. `best-practices-api.m
   `Users/Requests/`. Data can't reference Application, so a repository can never take one, and a raw
   password can't reach the data layer.
 
+Turned down:
+
+- **Repositories keep returning entities**, the old rule in `best-practices-api.md`. A tracked
+  entity handed to a caller saves any field the caller changes at the next save, whoever triggers
+  it. Every project that uses one also depends on how the table is shaped, and a read fetches every
+  column even when the caller needs two.
+- **Moving the entities out of the projects that reference Data**, so a break wouldn't compile.
+  It is the stronger guard, but it is a much larger change, for the same reason as in D-34.
+  `EntityBoundaryTests` gives most of the protection. If the test keeps getting worked around, this
+  is the next step.
+- **Keeping the DTOs in Application's `*/DTOs/` folders.** Data can't reference Application, so a
+  repository couldn't return them. A separate `Aurum.App.DTOs` project, which references only
+  SharedKernel, can be used by every project without pulling in EF or the entities.
+
 ## D-36 — Moves wait for their explanation in the database, and each gets a fixed number of attempts
 
 **DECIDED (2026-12-12).** Phase 2 item 6. One background worker, `ExplanationWorker`, explains each
@@ -3499,3 +3515,95 @@ Turned down:
   `news_articles` already gives both, and a copy could drift from it.
 - **Counting word-pieces exactly.** It needs the model's own word-splitter in .NET. The estimate,
   with Ollama's refusal behind it, is enough for one user.
+
+## D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts
+
+**DECIDED (2026-12-12).** Phase 2 item 7. Two read-only endpoints return the explanations that item
+6 saves. Until now the hub's `ExplanationReady` message carried only an explanation's id, and
+nothing could fetch the text.
+
+```
+GET /api/v1/explanations?symbol=&status=&limit=&cursor=   → a page of explanations, newest first
+GET /api/v1/explanations/{id}                             → one explanation in full; 404 if no row has that id
+```
+
+**News sources go to Admins only.** Everyone signed in gets the explanation: its summary, causes,
+confidence, status and the settings of the run. Only an Admin also gets its sources, the headline,
+link, feed and publish time of each article it cites. A User gets an empty source list and
+`SourceCount`, the number of sources. D-29 says the feeds' terms forbid showing `news_articles` to
+anyone else. Until now that held only because no other account existed. Now the code enforces it.
+The controller reads the role from the session's claims, never from the request. When the caller
+isn't an Admin, the app doesn't even read `news_articles`.
+
+**The list shows every status,** `Waiting` and `Failed` included, with an optional `status` filter.
+A `Waiting` row comes back with its result fields empty.
+
+**The saved prompts and raw answers are not returned.** Each can be about 40,000 characters. They
+are only needed to recreate a run, and I do that from the database.
+
+**Order and paging.** Newest first by the row's `CreatedAt`, the time the move was queued, then by
+`Id`. Several moves queued in one save share a `CreatedAt`, and `Id` keeps a page boundary between
+them from repeating or skipping a row. Paging uses the same bookmark (`Cursor`) as
+`/api/v1/events`. `FinishedAt` can't be the order: a `Waiting` row has none. The symbol is stored
+on `price_moves`, so the query joins that table.
+
+**The size of a move.** A move has no size of its own, only its events do. The reply's
+`LargestDeltaPercent` is the largest among the move's events: the highest for a rise, the most
+negative for a fall.
+
+**No new index.** `explanations` gets one row per move, a few a day.
+
+**Not handled:**
+
+- **`status` must match exactly.** `published` is refused with a 400, like `window` on
+  `/api/v1/events`.
+- **No filter by date or cause.**
+- **A User can still see that sources exist,** and how many. Only their text and links are hidden.
+- **Signing out all users** is the last part of item 7. It became D-38.
+
+Turned down:
+
+- **Sources for everyone.** It breaks the feeds' terms as soon as a second account exists.
+- **A nested reply (the move, the result and the run settings as separate objects).** A flat reply
+  keeps the app's TypeScript interface simple.
+- **Returning the prompts.** Explained above.
+
+## D-38 — An Admin can sign out everyone but the session that asked
+
+**DECIDED (2026-12-12).** Phase 2 item 7, its last part.
+
+```
+DELETE /api/v1/sessions   Admin only → 200; a User gets 403; no token gets 401
+```
+
+**Everyone is signed out but the one session that sent the request.** That includes other Admins.
+It also includes the calling Admin's other devices, so a leaked token of my own is ended too. The
+address has no verb in it: `DELETE /api/v1/sessions/current` ends one session, and this ends the
+rest.
+
+**The app finds every session through the `users` table, not by searching Redis.**
+`SignOutEveryoneCommandHandler` does this inside the request's database transaction:
+
+1. Take the user-administration lock (a named Postgres lock held until the transaction ends).
+2. Lock every `users` row with `SELECT … FOR UPDATE`, in `Id` order.
+3. For every other user, end all their sessions (`RevokeAllAsync`). For the caller, end all but the
+   calling session (`RevokeOthersAsync`).
+4. Write one `SecurityLog` warning row, `AllSessionsEnded`, with the caller's id and the number of
+   users.
+
+This keeps D-31's rule that a command which ends sessions locks the user's row first. A sign-in
+under way holds its own row, so it finishes first, and the session it creates is then ended here.
+The locks are taken in the same order as `SetUserStatusCommandHandler`: the administration lock,
+then rows. Sign-in locks only one row, so the two can't each wait on the other (a deadlock).
+
+**Not handled:**
+
+- **The reply doesn't say how many sessions ended.** `RevokeAllAsync` doesn't report a count.
+- **A user registered after the command commits can sign in at once.** That session starts after
+  the command, so it isn't one the command should have ended.
+
+Turned down:
+
+- **Searching Redis for every `aurum:session:*` key** (with `SCAN`, which walks the keys in pages).
+  It can't lock out a sign-in under way, so a session created mid-search could survive. It would
+  also need new store code and leave each user's set of sessions out of date.

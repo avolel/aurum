@@ -146,11 +146,51 @@ public class SessionsControllerTests
     }
 
     [Fact]
+    public async Task DeleteAll_SignedIn_SendsTheIdsFromTheClaimsAndLogs()
+    {
+        var (status, body) = Unwrap(await CreateController(SignedIn()).DeleteAll());
+
+        Assert.Equal(200, status);
+        Assert.True(body.Success);
+        _mediator.Verify(m => m.Send(new SignOutEveryoneCommand(7, Hash), It.IsAny<CancellationToken>()), Times.Once);
+        _appLog.Verify(l => l.LogAsync(LogType.ActionLog, nameof(SessionsController.DeleteAll), It.IsAny<string?>(), 200,
+            It.IsAny<long?>(), LogLevel.Information, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteAll_WithInvalidInput_Returns400WithFieldErrors()
+    {
+        _mediator.Setup(m => m.Send(It.IsAny<SignOutEveryoneCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ValidationException([new ValidationFailure("SessionHash", "bad hash")]));
+
+        var (status, body) = Unwrap(await CreateController(SignedIn()).DeleteAll());
+
+        Assert.Equal(400, status);
+        Assert.Contains("SessionHash", body.Errors!.Keys);
+    }
+
+    [Fact]
+    public async Task DeleteAll_WhenSendThrows_Returns500AndLogsTheError()
+    {
+        var failure = new InvalidOperationException("redis down");
+        _mediator.Setup(m => m.Send(It.IsAny<SignOutEveryoneCommand>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+
+        var (status, body) = Unwrap(await CreateController(SignedIn()).DeleteAll());
+
+        Assert.Equal(500, status);
+        Assert.Equal(ErrorMessages.UnexpectedErrorMessage, body.Message);
+        _appLog.Verify(l => l.LogErrorAsync(nameof(SessionsController.DeleteAll), failure, 500, null, LogType.ActionLog,
+            CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
     public void Authorization_SignInIsOpenAndSignOutNeedsASession()
     {
         // These tests call actions directly, past the middleware, so the attributes are pinned here.
         Assert.NotNull(typeof(SessionsController).GetCustomAttribute<AuthorizeAttribute>());
         Assert.NotNull(typeof(SessionsController).GetMethod(nameof(SessionsController.Create))!.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Null(typeof(SessionsController).GetMethod(nameof(SessionsController.DeleteCurrent))!.GetCustomAttribute<AllowAnonymousAttribute>());
+        Assert.Equal(AuthConstants.AdminPolicy,
+            typeof(SessionsController).GetMethod(nameof(SessionsController.DeleteAll))!.GetCustomAttribute<AuthorizeAttribute>()?.Policy);
     }
 }

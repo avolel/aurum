@@ -50,6 +50,55 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/users/me")).StatusCode);
     }
 
+    private async Task<string> SignInAsync(string userName)
+    {
+        var signedIn = await _factory.CreateClient()
+            .PostAsJsonAsync("/api/v1/sessions", new { userName, password = Password });
+        Assert.Equal(HttpStatusCode.Created, signedIn.StatusCode);
+        return (await DataAsync(signedIn)).GetProperty("token").GetString()!;
+    }
+
+    private HttpClient ClientFor(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    [Fact]
+    public async Task SignOutEveryone_ByAnAdmin_KeepsOnlyTheCallingSession()
+    {
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        var caller = ClientFor(await SignInAsync("admin"));
+        Assert.Equal(HttpStatusCode.Created, (await caller.PostAsJsonAsync("/api/v1/users",
+            new { userName = "admin2", password = Password, role = UserRoles.Admin })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await caller.PostAsJsonAsync("/api/v1/users",
+            new { userName = "alice", password = Password })).StatusCode);
+        var callersOtherDevice = ClientFor(await SignInAsync("admin"));
+        var secondAdmin = ClientFor(await SignInAsync("admin2"));
+        var user = ClientFor(await SignInAsync("alice"));
+
+        Assert.Equal(HttpStatusCode.OK, (await caller.DeleteAsync("/api/v1/sessions")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await caller.GetAsync("/api/v1/users/me")).StatusCode);
+        foreach (var signedOut in new[] { callersOtherDevice, secondAdmin, user })
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await signedOut.GetAsync("/api/v1/users/me")).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task SignOutEveryone_ByAUser_Returns403()
+    {
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        await ClientFor(await SignInAsync("admin"))
+            .PostAsJsonAsync("/api/v1/users", new { userName = "alice", password = Password });
+        var user = ClientFor(await SignInAsync("alice"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.DeleteAsync("/api/v1/sessions")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await user.GetAsync("/api/v1/users/me")).StatusCode);
+    }
+
     [Fact]
     public async Task SecondAnonymousRegister_Returns401()
     {
