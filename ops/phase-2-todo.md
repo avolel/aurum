@@ -522,11 +522,11 @@ no list of exceptions left.
       group. D-19 lists "events over SignalR" as not handled, so this is the first message on the
       hub that isn't a price.
 - [x] Decision written up: the queue in the database, and the explanation's statuses (D-36).
-- [ ] By hand: `docker compose up --build`, then wait for a real move or insert one with a waiting
+- [x] By hand: `docker compose up --build`, then wait for a real move or insert one with a waiting
       row. It should reach `Published` or `AwaitingConfirmation` within 5 minutes of being queued,
       with its causes and 3 to 5 sources saved, a `live` row in `move_embeddings`, and
       `ExplanationReady` on the hub.
-- [ ] By hand, with Ollama stopped: the row's `Attempts` goes up each minute, it ends `Failed` with
+- [x] By hand, with Ollama stopped: the row's `Attempts` goes up each minute, it ends `Failed` with
       a reason, and the next row is still taken.
 
 ---
