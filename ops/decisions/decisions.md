@@ -66,6 +66,8 @@ When you add a decision, add a line for it here too.
 - [D-34 — Only the Data project uses `AurumDbContext`](#d-34--only-the-data-project-uses-aurumdbcontext)
 - [D-35 — No entity leaves the Data project: repositories return DTOs and take input records](#d-35--no-entity-leaves-the-data-project-repositories-return-dtos-and-take-input-records)
 - [D-36 — Moves wait for their explanation in the database, and each gets a fixed number of attempts](#d-36--moves-wait-for-their-explanation-in-the-database-and-each-gets-a-fixed-number-of-attempts)
+- [D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts](#d-37--the-explanation-endpoints-show-news-sources-to-admins-only-list-every-status-and-leave-out-the-prompts)
+- [D-38 — An Admin can sign out everyone but the session that asked](#d-38--an-admin-can-sign-out-everyone-but-the-session-that-asked)
 
 ## The machine these decisions were made on
 
@@ -3543,7 +3545,7 @@ negative for a fall.
   `/api/v1/events`.
 - **No filter by date or cause.**
 - **A User can still see that sources exist,** and how many. Only their text and links are hidden.
-- **Signing out all users** is the last part of item 7, and isn't planned yet.
+- **Signing out all users** is the last part of item 7. It became D-38.
 
 Turned down:
 
@@ -3551,3 +3553,43 @@ Turned down:
 - **A nested reply (the move, the result and the run settings as separate objects).** A flat reply
   keeps the app's TypeScript interface simple.
 - **Returning the prompts.** Explained above.
+
+## D-38 — An Admin can sign out everyone but the session that asked
+
+**DECIDED (2026-12-12).** Phase 2 item 7, its last part.
+
+```
+DELETE /api/v1/sessions   Admin only → 200; a User gets 403; no token gets 401
+```
+
+**Everyone is signed out but the one session that sent the request.** That includes other Admins.
+It also includes the calling Admin's other devices, so a leaked token of my own is ended too. The
+address has no verb in it: `DELETE /api/v1/sessions/current` ends one session, and this ends the
+rest.
+
+**The app finds every session through the `users` table, not by searching Redis.**
+`SignOutEveryoneCommandHandler` does this inside the request's database transaction:
+
+1. Take the user-administration lock (a named Postgres lock held until the transaction ends).
+2. Lock every `users` row with `SELECT … FOR UPDATE`, in `Id` order.
+3. For every other user, end all their sessions (`RevokeAllAsync`). For the caller, end all but the
+   calling session (`RevokeOthersAsync`).
+4. Write one `SecurityLog` warning row, `AllSessionsEnded`, with the caller's id and the number of
+   users.
+
+This keeps D-31's rule that a command which ends sessions locks the user's row first. A sign-in
+under way holds its own row, so it finishes first, and the session it creates is then ended here.
+The locks are taken in the same order as `SetUserStatusCommandHandler`: the administration lock,
+then rows. Sign-in locks only one row, so the two can't each wait on the other (a deadlock).
+
+**Not handled:**
+
+- **The reply doesn't say how many sessions ended.** `RevokeAllAsync` doesn't report a count.
+- **A user registered after the command commits can sign in at once.** That session starts after
+  the command, so it isn't one the command should have ended.
+
+Turned down:
+
+- **Searching Redis for every `aurum:session:*` key** (with `SCAN`, which walks the keys in pages).
+  It can't lock out a sign-in under way, so a session created mid-search could survive. It would
+  also need new store code and leave each user's set of sessions out of date.

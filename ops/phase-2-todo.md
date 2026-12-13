@@ -540,8 +540,8 @@ no list of exceptions left.
 - [x] Controller, handler and validator tests, as for Phase 1 item 8.
 - [ ] By hand: sign in as the Admin and as a User, and read a saved explanation as each. The Admin
       sees the sources, the User sees none and the same `sourceCount`. An unknown id gives 404.
-- [ ] Sign out all users, for Admins only. It signs out everyone who is signed in except the Admin who
-      asked for it. Not planned yet: I'll plan it when I get to it.
+- [x] Sign out all users, for Admins only: `DELETE /api/v1/sessions`. It signs out everyone but the
+      session that asked, other Admins and that Admin's other devices included (D-38).
 
 ---
 

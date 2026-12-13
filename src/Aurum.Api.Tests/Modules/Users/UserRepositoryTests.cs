@@ -156,6 +156,38 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetAllIdsForUpdateAsync_SeveralUsers_ReturnsEveryIdInOrder()
+    {
+        var alice = await SeedAsync("alice");
+        var admin = await SeedAsync("admin", UserRoles.Admin);
+        var locked = await SeedAsync("locked", status: UserStatuses.Locked);
+        await using var db = fixture.CreateDbContext();
+
+        Assert.Equal([alice, admin, locked], await Repository(db).GetAllIdsForUpdateAsync(Ct));
+    }
+
+    [Fact]
+    public async Task GetAllIdsForUpdateAsync_InOpenTransaction_OtherWriterWaitsForCommit()
+    {
+        // Signing everyone out relies on this: a sign-in under way on any row finishes first.
+        await SeedAsync("alice");
+        var bob = await SeedAsync("bob");
+        await using var command = fixture.CreateDbContext();
+        await using var transaction = await command.Database.BeginTransactionAsync(Ct);
+        await Repository(command).GetAllIdsForUpdateAsync(Ct);
+
+        await using var signIn = fixture.CreateDbContext();
+        var update = signIn.Users.Where(u => u.Id == bob)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.FailedLoginCount, 0), Ct);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        Assert.False(update.IsCompleted, "The UPDATE ran while the row should have been locked.");
+
+        await transaction.CommitAsync(Ct);
+        Assert.Equal(1, await update.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
     public async Task LockUserAdministrationAsync_HeldByOpenTransaction_SecondTakerWaitsForCommit()
     {
         // Register and status changes rely on this to run their check-then-write one at a time.

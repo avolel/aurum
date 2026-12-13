@@ -1828,6 +1828,7 @@ from the request body, so a caller can't act as someone else by sending another 
 |---|---|---|
 | `POST /api/v1/sessions` | Anyone | Body `userName`, `password`. **201** with the token and `expiresAt`. **401** for every refusal, with one message, so the reply never says whether the name exists or why it failed. |
 | `DELETE /api/v1/sessions/current` | Signed in | Ends this session only; the user's others stay. **200**. |
+| `DELETE /api/v1/sessions` | Admin | Ends every session of every user, other Admins and the caller's other devices included, but keeps the one that sent the request (D-38). **200**. Writes an `AllSessionsEnded` warning row. |
 | `POST /api/v1/users` | Anyone while there are no users; an Admin after that | Body `userName`, `password`, `role` (optional; `User` if left out). **201** with the new user. The first account becomes Admin whatever role it asks for, so someone can manage the rest. After that: **401** with no sign-in, **403** signed in but not an Admin, **409** name already in use (ignoring case). |
 | `GET /api/v1/users/me` | Signed in | **200** with id, name, role, status and creation time. |
 | `PUT /api/v1/users/me/password` | Signed in | Body `currentPassword`, `newPassword`. **200**, and every other session of the user ends. **400** when the current password is wrong. |
@@ -1903,6 +1904,7 @@ Changing a user's role would not reach sessions already open, but no endpoint ch
 | `SetUserStatusCommand` to `Active` | Status, `LockedUntil` cleared, failure count 0 | None (an unlocked user has none) |
 | `SetUserPasswordCommand` (Admin) | New hash | All of the user's, so whoever knew the old password is signed out everywhere |
 | `ChangeOwnPasswordCommand` | New hash, after the current password is checked | All but the caller's own session |
+| `SignOutEveryoneCommand` (Admin) | Nothing in `users`; it locks every row | Every user's, but the caller's own session |
 
 **The last active Admin can't be locked or deactivated**, or nobody would be left to unlock anyone.
 The handler counts active Admins before changing anything.
@@ -1926,8 +1928,9 @@ Two kinds of database lock close the gaps:
   become Admin. And two Admins could each lock the other at once: each would count two active
   Admins, and the result would be none.
 
-`SetUserStatusCommand` always takes the administration lock before the row lock. Taking them in
-one fixed order means two commands can't each hold one lock while waiting for the other (a
+`SetUserStatusCommand` always takes the administration lock before the row lock.
+`SignOutEveryoneCommand` does the same, then locks every row in `Id` order
+(`GetAllIdsForUpdateAsync`). Taking them in one fixed order means two commands can't each hold one lock while waiting for the other (a
 deadlock). `UserRepositoryTests` checks that a second writer really waits for each lock.
 
 ### Keeping passwords and tokens out of the logs
