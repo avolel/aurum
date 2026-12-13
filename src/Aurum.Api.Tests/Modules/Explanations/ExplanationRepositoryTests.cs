@@ -87,7 +87,7 @@ public class ExplanationRepositoryTests(PostgresFixture fixture) : IAsyncLifetim
             $"""SELECT "Status", "Reason", "Confidence", "FinishedAt" FROM explanations WHERE "Id" = {id}""")).Single();
 
     [Fact]
-    public async Task Oldest_waiting_row_comes_first()
+    public async Task Waiting_rows_come_oldest_first()
     {
         var first = await QueueAsync();
         _clock.Advance(TimeSpan.FromMinutes(1));
@@ -96,17 +96,22 @@ public class ExplanationRepositoryTests(PostgresFixture fixture) : IAsyncLifetim
         await using var scope = fixture.CreateScope(_clock);
         var explanations = scope.ServiceProvider.GetRequiredService<IExplanationRepository>();
 
-        Assert.Equal(new WaitingExplanation(first.Id, first.MoveId, 0, Queued), await explanations.GetOldestWaitingAsync(Ct));
+        Assert.Equal(
+            [
+                new WaitingExplanation(first.Id, first.MoveId, 0, Queued),
+                new WaitingExplanation(second.Id, second.MoveId, 0, Queued.AddMinutes(1)),
+            ],
+            await explanations.GetWaitingAsync(Ct));
 
         // A failed row leaves the queue, with its reason and time.
         await explanations.MarkFailedAsync(first.Id, "Ollama did not answer", _clock.GetUtcNow(), Ct);
         Assert.Equal(new ExplanationRow(ExplanationStatus.Failed, "Ollama did not answer", null, _clock.GetUtcNow()),
             await RowAsync(first.Id));
-        Assert.Equal(new WaitingExplanation(second.Id, second.MoveId, 0, Queued.AddMinutes(1)),
-            await explanations.GetOldestWaitingAsync(Ct));
+        Assert.Equal([new WaitingExplanation(second.Id, second.MoveId, 0, Queued.AddMinutes(1))],
+            await explanations.GetWaitingAsync(Ct));
 
         await explanations.MarkFailedAsync(second.Id, "gave up", _clock.GetUtcNow(), Ct);
-        Assert.Null(await explanations.GetOldestWaitingAsync(Ct));
+        Assert.Empty(await explanations.GetWaitingAsync(Ct));
     }
 
     [Fact]
@@ -123,8 +128,8 @@ public class ExplanationRepositoryTests(PostgresFixture fixture) : IAsyncLifetim
         }
 
         await using var next = fixture.CreateScope(_clock);
-        var waiting = await next.ServiceProvider.GetRequiredService<IExplanationRepository>().GetOldestWaitingAsync(Ct);
-        Assert.Equal((id, 2), (waiting?.Id, waiting?.Attempts));
+        var waiting = Assert.Single(await next.ServiceProvider.GetRequiredService<IExplanationRepository>().GetWaitingAsync(Ct));
+        Assert.Equal((id, 2), (waiting.Id, waiting.Attempts));
 
         // The raw SQL stamps the caller's time, never now().
         var updatedAt = await fixture.QueryAsync<DateTimeOffset>($"""SELECT "UpdatedAt" AS "Value" FROM explanations WHERE "Id" = {id}""");
@@ -151,7 +156,7 @@ public class ExplanationRepositoryTests(PostgresFixture fixture) : IAsyncLifetim
         Assert.Equal(cited.Select((articleId, i) => new SourceRow(articleId, i + 1)), sources);
 
         await using var scope = fixture.CreateScope(_clock);
-        Assert.Null(await scope.ServiceProvider.GetRequiredService<IExplanationRepository>().GetOldestWaitingAsync(Ct));
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<IExplanationRepository>().GetWaitingAsync(Ct));
     }
 
     [Fact]

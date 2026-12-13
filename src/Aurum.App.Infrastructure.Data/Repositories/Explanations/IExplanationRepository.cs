@@ -15,8 +15,8 @@ public interface IExplanationRepository
     /// <summary>Queues the move's explanation, waiting for the AI model. Saved by the caller's unit of work.</summary>
     void AddWaiting(long moveId);
 
-    /// <summary>The waiting row queued first, or null when the queue is empty.</summary>
-    Task<WaitingExplanation?> GetOldestWaitingAsync(CancellationToken ct = default);
+    /// <summary>Every waiting row, queued first at the front.</summary>
+    Task<List<WaitingExplanation>> GetWaitingAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Adds one to the row's attempts, at once, and returns the new count. Not left for a later save,
@@ -42,12 +42,12 @@ public sealed class ExplanationRepository(AurumDbContext db) : IExplanationRepos
 {
     public void AddWaiting(long moveId) => db.Explanations.Add(new Explanation { MoveId = moveId });
 
-    public Task<WaitingExplanation?> GetOldestWaitingAsync(CancellationToken ct = default) =>
+    public Task<List<WaitingExplanation>> GetWaitingAsync(CancellationToken ct = default) =>
         db.Explanations.AsNoTracking()
             .Where(x => x.Status == ExplanationStatus.Waiting)
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)   // Id breaks a tie between rows queued in one save
             .Select(x => new WaitingExplanation(x.Id, x.MoveId, x.Attempts, x.CreatedAt))
-            .FirstOrDefaultAsync(ct);
+            .ToListAsync(ct);
 
     public async Task<int> AddAttemptAsync(long id, DateTimeOffset now, CancellationToken ct = default)
     {

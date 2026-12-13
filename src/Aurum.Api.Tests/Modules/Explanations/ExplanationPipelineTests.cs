@@ -97,8 +97,7 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
         services.GetRequiredService<IExplanationRepository>().AddWaiting(moveId);
         await services.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Ct);
 
-        var row = await services.GetRequiredService<IExplanationRepository>().GetOldestWaitingAsync(Ct)
-            ?? throw new InvalidOperationException("The row was not queued.");
+        var row = Assert.Single(await services.GetRequiredService<IExplanationRepository>().GetWaitingAsync(Ct));
         var ids = await fixture.QueryAsync<long>(
             $"""SELECT "Id" AS "Value" FROM news_articles ORDER BY "PublishedAt" DESC""");
         return (row, ids);

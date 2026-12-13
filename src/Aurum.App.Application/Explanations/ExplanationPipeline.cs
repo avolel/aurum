@@ -254,7 +254,7 @@ public sealed class ExplanationPipeline(
     }
 
     /// <summary>Ollama, the network or the database had a problem that may be gone next time.</summary>
-    private static bool IsTransient(Exception ex) => ex is
+    internal static bool IsTransient(Exception ex) => ex is
         OllamaAnswerException                      // the model's answer didn't fit
         or HttpRequestException                    // Ollama is down or unreachable
         or TimeoutRejectedException                // Polly's time-out: HttpClient.Timeout is off (Program.AddOllama)
