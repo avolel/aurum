@@ -3499,3 +3499,55 @@ Turned down:
   `news_articles` already gives both, and a copy could drift from it.
 - **Counting word-pieces exactly.** It needs the model's own word-splitter in .NET. The estimate,
   with Ollama's refusal behind it, is enough for one user.
+
+## D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts
+
+**DECIDED (2026-12-12).** Phase 2 item 7. Two read-only endpoints return the explanations that item
+6 saves. Until now the hub's `ExplanationReady` message carried only an explanation's id, and
+nothing could fetch the text.
+
+```
+GET /api/v1/explanations?symbol=&status=&limit=&cursor=   → a page of explanations, newest first
+GET /api/v1/explanations/{id}                             → one explanation in full; 404 if no row has that id
+```
+
+**News sources go to Admins only.** Everyone signed in gets the explanation: its summary, causes,
+confidence, status and the settings of the run. Only an Admin also gets its sources, the headline,
+link, feed and publish time of each article it cites. A User gets an empty source list and
+`SourceCount`, the number of sources. D-29 says the feeds' terms forbid showing `news_articles` to
+anyone else. Until now that held only because no other account existed. Now the code enforces it.
+The controller reads the role from the session's claims, never from the request. When the caller
+isn't an Admin, the app doesn't even read `news_articles`.
+
+**The list shows every status,** `Waiting` and `Failed` included, with an optional `status` filter.
+A `Waiting` row comes back with its result fields empty.
+
+**The saved prompts and raw answers are not returned.** Each can be about 40,000 characters. They
+are only needed to recreate a run, and I do that from the database.
+
+**Order and paging.** Newest first by the row's `CreatedAt`, the time the move was queued, then by
+`Id`. Several moves queued in one save share a `CreatedAt`, and `Id` keeps a page boundary between
+them from repeating or skipping a row. Paging uses the same bookmark (`Cursor`) as
+`/api/v1/events`. `FinishedAt` can't be the order: a `Waiting` row has none. The symbol is stored
+on `price_moves`, so the query joins that table.
+
+**The size of a move.** A move has no size of its own, only its events do. The reply's
+`LargestDeltaPercent` is the largest among the move's events: the highest for a rise, the most
+negative for a fall.
+
+**No new index.** `explanations` gets one row per move, a few a day.
+
+**Not handled:**
+
+- **`status` must match exactly.** `published` is refused with a 400, like `window` on
+  `/api/v1/events`.
+- **No filter by date or cause.**
+- **A User can still see that sources exist,** and how many. Only their text and links are hidden.
+- **Signing out all users** is the last part of item 7, and isn't planned yet.
+
+Turned down:
+
+- **Sources for everyone.** It breaks the feeds' terms as soon as a second account exists.
+- **A nested reply (the move, the result and the run settings as separate objects).** A flat reply
+  keeps the app's TypeScript interface simple.
+- **Returning the prompts.** Explained above.

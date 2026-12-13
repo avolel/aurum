@@ -39,6 +39,7 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
 - [12. The read endpoints, the request pipeline and app logging](#12-the-read-endpoints-the-request-pipeline-and-app-logging)
   - [The four read endpoints (item 8, D-20)](#the-four-read-endpoints-item-8-d-20)
   - [The economic-figures endpoint (Phase 2 item 1, D-27)](#the-economic-figures-endpoint-phase-2-item-1-d-27)
+  - [The explanation endpoints (Phase 2 item 7, D-37)](#the-explanation-endpoints-phase-2-item-7-d-37)
   - [App logging](#app-logging)
 - [13. Signing in (D-31)](#13-signing-in-d-31)
   - [Where each piece lives](#where-each-piece-lives)
@@ -90,15 +91,16 @@ each series, with its age (section 12).
 **And it collects gold news.** `NewsPollingService` reads three RSS feeds (Investing.com
 commodities, FXStreet and CNBC Finance) at startup and every 15 minutes. It keeps only articles
 whose headline or extract mentions gold or something that moves it, and saves each link once in
-`news_articles` (D-29). Explanations cite them. There's no web address for news yet.
+`news_articles` (D-29). Explanations cite them. News has no web address of its own; an Admin sees
+the articles an explanation cites, and nobody else does (D-37).
 
 **And it explains each big move with a local AI model.** `IOllamaClient` sends requests to Ollama,
 the program that runs AI models on this machine, one at a time, and accepts only answers that fit a
 fixed shape exactly (D-30). Each new price move is queued as a `Waiting` row in `explanations`.
 `ExplanationWorker` gathers the news, economic figures and similar past moves around it, asks the
 model for an explanation, asks it again to check that explanation, and saves the result. It then
-adds the move to the store of past moves and tells connected apps (section 8, D-36). There's no web
-address for explanations yet (item 7).
+adds the move to the store of past moves and tells connected apps (section 8, D-36).
+`/api/v1/explanations` lists them, and `/api/v1/explanations/{id}` returns one (section 12, D-37).
 
 This is one poll. **`PricePollingService` drives every step.** Each solid arrow is one call the
 poller makes, numbered in order. The label says what goes in and what comes out. An arrow with a head
@@ -446,6 +448,7 @@ through.
 | `Controllers/PricesController.cs` | `/api/v1/price/live`, `/history` and `/sources` (section 12). |
 | `Controllers/PriceEventsController.cs` | `/api/v1/events` (section 12). |
 | `Controllers/MacroController.cs` | `/api/v1/macro/snapshot` (section 12). |
+| `Controllers/ExplanationsController.cs` | `/api/v1/explanations` and `/api/v1/explanations/{id}` (section 12). |
 | `Controllers/SessionsController.cs` | `/api/v1/sessions`: sign in and sign out (section 13). |
 | `Controllers/UsersController.cs` | `/api/v1/users`: register, the current user, passwords and status (section 13). |
 | `Hubs/PriceHub.cs` | The live connection apps subscribe to, at `/hubs/price` (section 9). |
@@ -1290,6 +1293,7 @@ The code is in `src/Aurum.App.Application/Explanations/`.
 | `ExplanationOptions.cs` | `Explanations` settings (section 10). |
 | `ExplanationWorkerState.cs` | Set when a bug stops the worker; `/health/ready` reads it. |
 | `IExplanationBroadcaster.cs` | "Tell connected apps this explanation is ready." The SignalR version is in `Aurum.Api` (section 9). |
+| `Queries/`, `Handlers/Queries/`, `Validators/` | The two read endpoints (section 12, D-37). |
 
 One attempt, in order:
 
@@ -1712,6 +1716,31 @@ fills the tables.
 
 The code is in `Aurum.App.Application/Macro/`.
 
+### The explanation endpoints (Phase 2 item 7, D-37)
+
+Both only read what `ExplanationWorker` saved (section 8). They need a signed-in user, and they
+never call Ollama.
+
+| Address | Answer |
+|---|---|
+| `GET /api/v1/explanations?symbol=&status=&limit=&cursor=` | `ExplanationListItemDto`s, every status, newest queued first. `status` is an `ExplanationStatus` value, matched exactly. Paged like `/api/v1/events`. |
+| `GET /api/v1/explanations/{id}` | `ExplanationDto`: the list item's fields, plus attempts, the causes (main first), the sources (in cited order), `SourceCount` and the run's settings. **404** when no row has that id. |
+
+Rules worth knowing:
+
+- **Only an Admin gets the sources.** The controller passes `User.IsInRole(UserRoles.Admin)` from
+  the session's claims as `IncludeSources`. For anyone else `Sources` is empty, `SourceCount` is
+  still filled, and `news_articles` isn't read (D-29).
+- **The order is `CreatedAt`, the time the move was queued, then `Id`.** `FinishedAt` can't be
+  used: a `Waiting` row has none. The bookmark's time is the reply's `QueuedAt`.
+- **`LargestDeltaPercent` comes from the move's events**, the highest for a rise and the most
+  negative for a fall. A move has no size of its own. It is null if no event points at the move.
+- **A `Waiting` row comes back with its result fields null.**
+- **The saved prompts and raw answers are never returned.** Read them from the database.
+
+The code is in `Aurum.App.Application/Explanations/` (`Queries/`, `Handlers/Queries/`,
+`Validators/`), and the two reads are `GetPageAsync` and `GetByIdAsync` on `IExplanationRepository`.
+
 ### App logging
 
 `IAppLogService<T>`, in `src/Aurum.App.Logging/`, writes rows to `app_logs` without making the
@@ -1959,6 +1988,7 @@ Aurum.Api.Tests/
 │   ├── FakeOllamaClient.cs    ← a stand-in AI client that answers what the test sets up
 │   ├── FailingTickSaveInterceptor.cs        ← makes the save of one chosen price fail
 │   ├── FailingExplanationSaveInterceptor.cs ← makes any save of a new explanation fail
+│   ├── ExplanationSeeder.cs   ← queues, publishes and fails explanations, with their moves, events and articles
 │   └── …
 ├── Modules/Pricing/           ← one test class per production class, roughly
 ├── Modules/Macro/             ← FredClientTests and BlsClientTests, with real answers saved as files; FredImporterTests; FredReleaseTests; FomcCalendarTests; MacroPollingServiceTests
@@ -1987,6 +2017,7 @@ Aurum.Api.Tests/
 | `RedisSessionStoreTests`, `SessionAuthenticationHandlerTests` (Redis) | `SessionsControllerTests`, `UsersControllerTests`, and the validator tests for every command |
 | `AuthEndpointsTests`, `EndpointAuthorizationTests`, `TokenNeverLoggedTests` (both) | |
 | `ExplanationRepositoryTests`, `BackgroundReadsTests` (each time range includes both ends and leaves out a row one second outside) | `BackgroundBuilderTests` (articles numbered from 1, news cut first and reported, figures carry their age), `AnswerRulesTests` (one failing test per rule) |
+| `GetExplanationsQueryHandlerTests`, `GetExplanationQueryHandlerTests` (rows seeded with `ExplanationSeeder`) | `ExplanationsControllerTests` (an Admin asks for sources, a User doesn't), `GetExplanation…ValidatorTests` |
 | `ExplanationPipelineTests` (`FakeOllamaClient` and a fake clock: each status and reason, attempts and `Failed`, a failed save leaves the row `Waiting` with no causes, the live embedding and the ready message, and what a failure after the save leaves) | `ExplanationWorkerHealthCheckTests` |
 | `ExplanationWorkerTests` (rows waiting at startup are explained, a failing row doesn't hold up the next, a failed save isn't written by the next row, a bug stops the worker and leaves the rows waiting) | |
 | | `PriceHubTests` (a real SignalR client against an in-memory server; under a second) |

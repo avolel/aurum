@@ -14,6 +14,9 @@ public static class ExplanationStatus
     /// <summary>Gave up after the last attempt. <c>Reason</c> says why.</summary>
     public const string Failed = "Failed";
 
+    /// <summary>Every status above, for the list's <c>status</c> filter.</summary>
+    public static readonly IReadOnlyList<string> All = [Waiting, Published, AwaitingConfirmation, Failed];
+
     /// <summary>The column's length. <see cref="AwaitingConfirmation"/> is the longest, at 20.</summary>
     public const int MaxLength = 24;
 }

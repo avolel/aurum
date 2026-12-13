@@ -7,4 +7,6 @@ public static class ErrorMessages
         "The poller fills this on its next successful poll.";
 
     public const string UnexpectedErrorMessage = "An unexpected error occurred.";
+
+    public const string ExplanationNotFoundMessage = "No explanation has that id.";
 }
