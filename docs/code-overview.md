@@ -1623,7 +1623,9 @@ Things that will catch you out:
   TimescaleDB table, sets the 30-day deletion, and adds the GoldAPI row. Read it before adding a
   migration that touches `price_ticks`.
 - **Every timestamp comes from the injected clock.** `AurumDbContext` takes a `TimeProvider` and uses
-  it to fill `CreatedAt` and `UpdatedAt`. Raw SQL skips that, so raw SQL must pass those two values
+  it to fill `CreatedAt` and `UpdatedAt`. A new row keeps a `CreatedAt` its repository already set,
+  and gets the same `UpdatedAt`. Only `AppLogRepository` does this, so `app_logs.CreatedAt` is when
+  the log call ran, not when the drain saved it. Raw SQL skips all of this, so raw SQL must pass those two values
   itself, as `IQuotaWindowRepository` and `IPriceEventRepository` do. The app's own SQL never uses the SQL
   `now()` function. The two migrations that add `price_sources` rows do use it, because a migration
   runs outside the app and the app's clock can't reach it.

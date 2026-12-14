@@ -32,8 +32,7 @@ public sealed class AppLogRepository(AurumDbContext db) : IAppLogRepository
             HttpMethod = l.HttpMethod,
             CorrelationId = l.CorrelationId,
             Source = l.Source,
-            // The save's audit stamp overwrites these with the save time today.
+            // Kept by ApplyAuditFields, which also sets UpdatedAt to match.
             CreatedAt = l.LoggedAt,
-            UpdatedAt = l.LoggedAt,
         }));
 }

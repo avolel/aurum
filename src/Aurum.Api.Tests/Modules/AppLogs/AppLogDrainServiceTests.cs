@@ -110,6 +110,33 @@ public class AppLogDrainServiceTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ExecuteAsync_StoresTheLogCallTime_NotTheSaveTime()
+    {
+        var (drain, queue) = Build();
+        var loggedAt = new DateTimeOffset(2020, 1, 1, 12, 0, 0, TimeSpan.Zero);   // far from the save time
+        queue.TryEnqueue(new NewAppLog(
+            LogType.ActionLog.ToString(),
+            nameof(Microsoft.Extensions.Logging.LogLevel.Information),
+            Action,
+            loggedAt,
+            Details: "timed"));
+        await drain.StartAsync(Ct);
+
+        try
+        {
+            await WaitForRowsAsync("timed", 1);
+        }
+        finally
+        {
+            await drain.StopAsync(Ct);
+        }
+
+        var stamps = await fixture.QueryAsync<DateTimeOffset>(
+            $"""SELECT "CreatedAt" AS "Value" FROM app_logs UNION ALL SELECT "UpdatedAt" FROM app_logs""");
+        Assert.Equal([loggedAt, loggedAt], stamps);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_RowWithALongUserAgent_DoesNotLoseItsBatch()
     {
         var (drain, queue) = Build();

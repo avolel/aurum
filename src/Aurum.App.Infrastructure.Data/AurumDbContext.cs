@@ -256,6 +256,10 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
     }
 
+    /// <summary>
+    /// Stamps new rows with the save time, unless the repository already set <c>CreatedAt</c>:
+    /// <c>AppLogRepository</c> sets the time of the log call, which the drain saves later.
+    /// </summary>
     private void ApplyAuditFields()
     {
         var now = clock.GetUtcNow();
@@ -264,8 +268,12 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
             switch (entry.State)
             {
                 case EntityState.Added:
-                    entry.Entity.CreatedAt = now;
-                    entry.Entity.UpdatedAt = now;
+                    if (entry.Entity.CreatedAt == default)
+                    {
+                        entry.Entity.CreatedAt = now;
+                    }
+
+                    entry.Entity.UpdatedAt = entry.Entity.CreatedAt;
                     break;
                 case EntityState.Modified:
                     entry.Property(nameof(AuditableEntity.CreatedAt)).IsModified = false;

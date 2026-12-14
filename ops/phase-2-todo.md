@@ -474,9 +474,9 @@ no list of exceptions left.
 - [x] Tests: every test outside Data sets up rows through repositories, and checks columns no
       repository returns with `PostgresFixture.QueryAsync`.
 - [x] Both lists of known violations are empty and removed, and the full test run passes.
-- [ ] Found on the way, not fixed: `app_logs.CreatedAt` holds the time a row was saved, not logged.
-      `AurumDbContext.ApplyAuditFields` overwrites the time `AppLogService` stamps. The gap is
-      usually milliseconds.
+- [x] `app_logs.CreatedAt` is the time of the log call, not the save. `ApplyAuditFields` keeps a
+      `CreatedAt` the repository already set. Before this, rows queued during a database outage
+      showed the time the database came back.
 
 ---
 
