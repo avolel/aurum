@@ -20,9 +20,10 @@ Phase 3.
 - **Expo with react-native-web, exported for the web only.** This keeps D-1. Screens are React
   Native components, so the phone app reuses them later. The chart is the exception:
   `lightweight-charts` only runs on the web (D-2), so phones will need their own chart.
-- **The API serves the built web app from its own address.** No CORS (the browser rule that blocks
-  calls to another address) outside development, the hub's token goes to the same address, and the
-  app is still one container.
+- **The built web app has its own container, `web`.** nginx, a small web server, serves the app's
+  files and passes `/api` and `/hubs` on to the API. The browser sees one address, so there's no
+  CORS (the browser rule that blocks calls to another address) outside development, and the hub's
+  token goes to that same address. The API doesn't serve web files at all.
 
 **Who writes what.** Items marked **CORE** are the hard ones: Claude writes a build brief with
 failing tests, and I write the code. Items marked **COMMODITY** Claude writes.
@@ -33,8 +34,8 @@ live end of the chart.
 Decisions get written into `ops/decisions/decisions.md` **as each item is finished**, not at the
 end. New numbers start at D-41.
 
-**Every endpoint requires sign-in (D-31).** The web app's own files are the one new exception, and
-they're opened on purpose (item 1).
+**Every endpoint requires sign-in (D-31).** No exception is needed: the web app's files come from
+the `web` container, not the API.
 
 A few terms used below:
 
@@ -50,11 +51,11 @@ A few terms used below:
 
 ## Found while planning
 
-1. **The sign-in rule blocks the web app's own files.** Every endpoint needs sign-in unless marked
-   open (D-31). `index.html`, the JavaScript bundle and the catch-all route for screen addresses
-   have to be opened on purpose, and `EndpointAuthorizationTests` must list them. Requests under
-   `/api/*` and `/hubs/*` must **never** fall back to `index.html`: an unknown API path stays a 404
-   in JSON.
+1. **nginx has to get two things right.** Screen addresses such as `/explanations/12` are not
+   files, so nginx answers them with `index.html` and Expo Router picks the screen. Requests under
+   `/api/*` and `/hubs/*` must **never** get `index.html`: they go to the API, so an unknown API path
+   stays a 404 in JSON. And `/hubs` needs the WebSocket upgrade headers passed on, or the live price
+   never arrives. SignalR uses WebSockets.
 2. **No CORS exists.** The Expo dev server (port 8081) calls the API on another port. Allow
    `http://localhost:8081` **in Development only**, registered in `Program.cs` because it's
    web-only (D-39).
@@ -71,6 +72,11 @@ A few terms used below:
    scripting) could read it; accepted for a single-user app. Phones will use `expo-secure-store`.
 7. **A 401 at any point means signed out**, whether the session expired, the account was locked, or
    an Admin signed everyone out (D-38). The app clears the token, stops the hub and shows sign-in.
+8. **Behind nginx, `app_logs` records nginx's address, not the browser's.**
+   `HttpRequestContextAccessor` stores the address the request came from, which is now always the
+   `web` container. The address is only used in `app_logs`. Fixing it means `UseForwardedHeaders`,
+   trusting the address nginx passes on, but only from the compose network. Recommended: accept it.
+   With one user and ports open only on `127.0.0.1`, the address tells me nothing. Decided in item 1.
 
 ---
 
@@ -98,20 +104,26 @@ Each with the reason the existing ones don't cover it.
 - [x] This list written.
 - [x] Phase 4 rewritten in `plans/aurum-phased-plan.md`, and the phone phase added as Phase 4b:
       alerts, push, summaries, EAS builds, the phone chart from D-2.
-- [x] Decision D-40: web first, served by the API, alerts put off. D-1 and D-2 point to it.
+- [x] Decision D-40: web first, in its own container, alerts put off. D-1 and D-2 point to it.
 
 ---
 
-## 1. Serve the web app from the API · COMMODITY (server)
+## 1. The `web` container · COMMODITY
 
-- [ ] `Program.cs`: static files from `wwwroot`, and a catch-all to `index.html` that is open and
-      leaves out `/api` and `/hubs` (finding 1).
-- [ ] CORS for `http://localhost:8081`, in Development only (finding 2).
-- [ ] `src/Aurum.Api/Dockerfile`: a Node build stage runs `npx expo export --platform web` and
-      copies `dist/` into the API's `wwwroot`. `.dockerignore` leaves out `app/node_modules`.
-- [ ] Tests: `/` and `/explanations/12` return `index.html` without sign-in, `/api/v1/nope` returns a
-      404 in JSON, `/hubs/price` without a token returns 401.
-- [ ] The open-endpoint list in `EndpointAuthorizationTests` updated.
+- [ ] `app/Dockerfile`: a Node stage runs `npx expo export --platform web`, then an nginx stage
+      serves `dist/`. Built with `app/` as its folder, so the API's image and its `.dockerignore`
+      don't change. `app/.dockerignore` leaves out `node_modules`.
+- [ ] `app/nginx.conf`: the app's files, `index.html` for any other address, and `/api` and `/hubs`
+      passed on to `http://api:8080`, with the WebSocket headers for `/hubs` (finding 1).
+- [ ] `docker-compose.yml`: a `web` service on `127.0.0.1:8000`, started once the API is healthy.
+      The API keeps its own port for Swagger and `curl`.
+- [ ] CORS for `http://localhost:8081`, in Development only, in `Program.cs` (finding 2). A test
+      that a Production API sends no CORS header to that address.
+- [ ] By hand, against `http://localhost:8000`: `/` and `/explanations/12` return `index.html`,
+      `/api/v1/nope` returns a 404 in JSON, `/hubs/price/negotiate` without a token returns 401, and
+      the browser's network tab shows the hub connected over WebSockets.
+- [ ] The caller's address in `app_logs`: accept nginx's or add forwarded headers (finding 8). If
+      accepted, the comment in `HttpRequestContextAccessor` says so.
 - [ ] Decision D-41 written up.
 
 ---
@@ -204,7 +216,8 @@ Each with the reason the existing ones don't cover it.
 ## 10. Docs · COMMODITY
 
 - [ ] `app/README.md` rewritten: how to run it in development against the API.
-- [ ] `docs/code-overview.md`: a front-end section, and how the API serves the web app.
+- [ ] `docs/code-overview.md`: a front-end section, and how the `web` container serves the app and
+      passes `/api` and `/hubs` to the API.
 - [ ] The root README's start steps, kept short.
 - [ ] `CLAUDE.md`'s "Work in `app/`" row stays as it is.
 
@@ -212,13 +225,13 @@ Each with the reason the existing ones don't cover it.
 
 ## Done when
 
-- [ ] `dotnet test` passes, including item 1's tests and the updated open-endpoint list.
+- [ ] `dotnet test` passes, including item 1's CORS test.
 - [ ] `cd app && npx jest` passes: the slice, listener and chart-data tests from items 4 and 6.
 - [ ] `cd app && npx tsc --noEmit` passes.
-- [ ] By hand, with `docker compose up --build`, at the API's address: sign in; the price updates
-      without a reload; stop the main price source and see the fallback flag; an explanation appears
-      in the list when the worker saves one; a reload on `/explanations/12` works; sign out everyone
-      as Admin and the other tab drops to sign-in.
+- [ ] By hand, with `docker compose up --build`, at `http://localhost:8000`: sign in; the price
+      updates without a reload; stop the main price source and see the fallback flag; an
+      explanation appears in the list when the worker saves one; a reload on `/explanations/12`
+      works; sign out everyone as Admin and the other tab drops to sign-in.
 - [ ] First content shows in under 1.5 seconds on the web (Lighthouse, production build).
 - [ ] The price on screen is never older than twice the check interval.
 - [ ] Starting from a new, empty database still reaches a working system, now with the web app.

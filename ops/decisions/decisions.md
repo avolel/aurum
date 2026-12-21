@@ -69,7 +69,7 @@ When you add a decision, add a line for it here too.
 - [D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts](#d-37--the-explanation-endpoints-show-news-sources-to-admins-only-list-every-status-and-leave-out-the-prompts)
 - [D-38 — An Admin can sign out everyone but the session that asked](#d-38--an-admin-can-sign-out-everyone-but-the-session-that-asked)
 - [D-39 — Registrations live in `Aurum.App.ServiceRegistration`, one method per area](#d-39--registrations-live-in-aurumappserviceregistration-one-method-per-area)
-- [D-40 — The first app is a web app served by the API; phones and alerts come later](#d-40--the-first-app-is-a-web-app-served-by-the-api-phones-and-alerts-come-later)
+- [D-40 — The first app is a web app in its own container; phones and alerts come later](#d-40--the-first-app-is-a-web-app-in-its-own-container-phones-and-alerts-come-later)
 
 ## The machine these decisions were made on
 
@@ -3678,7 +3678,7 @@ Turned down:
   longer tell you what the app sets up.
 - **Keeping everything in `Program.cs`.** The clashes were the cost D-5 said would trigger this.
 
-## D-40 — The first app is a web app served by the API; phones and alerts come later
+## D-40 — The first app is a web app in its own container; phones and alerts come later
 
 **DECIDED (2026-12-21).** Changes the scope of Phase 4. The plan is `ops/phase-4-todo.md`.
 
@@ -3696,10 +3696,12 @@ number, but Phase 4 is built first. The news screen waits for Phase 3.
 - **Expo with react-native-web, exported for the web only.** This keeps D-1. Screens are written as
   React Native components, so the phone app can reuse them later. The chart is the known exception:
   `lightweight-charts` only runs on the web (D-2), so phones will need their own chart.
-- **The API serves the built web app from its own address.** That means no CORS (the browser rule
-  that blocks calls to another address) outside development, the hub's sign-in token goes to the
-  same address, and the app is still one container. Development allows the Expo dev server's
-  address only.
+- **The built web app has its own container, `web`.** nginx, a small web server, serves the app's
+  files and passes `/api` and `/hubs` on to the API. The browser sees one address, so there's no
+  CORS (the browser rule that blocks calls to another address) outside development, and the hub's
+  sign-in token goes to that same address. Development allows the Expo dev server's address only.
+  *Changed the same day, before anything was built:* the first version had the API serve the files
+  itself. See "Turned down".
 
 **Ground rules settled before any screen is written.**
 
@@ -3721,5 +3723,9 @@ Turned down:
   exist, and app-store review adds weeks. Meanwhile everything already built would stay invisible.
 - **A web framework such as Next.js for the web app.** It's better at the web alone, but the
   screens would have to be written again for phones, which breaks D-1.
-- **The web app served by its own container.** It's the usual setup, but it means CORS in
-  production, a second address for the hub, and a second container for one user.
+- **The API serves the web app's files.** One container fewer, but the API takes on web hosting: a
+  Node build stage in its Dockerfile, a web-only change rebuilds the API, and an open route to
+  `index.html` becomes the first exception to "every endpoint requires sign-in" (D-31).
+- **A web container the browser calls separately from the API.** It needs CORS in production and a
+  second address for the hub. Passing `/api` and `/hubs` through nginx avoids both. The cost is one
+  more container, and nginx has to pass on the WebSocket headers.
