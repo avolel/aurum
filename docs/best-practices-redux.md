@@ -1,9 +1,9 @@
 # Redux in React Native: how to organise it
 
 > **None of this exists yet.** There's no Redux in this repository. `app/` is a bare Expo starting
-> point: a placeholder `App.tsx` and a made-up price generator in `src/fixture/`. This guide describes the target from the Phase 1 dashboard onward, not code you can use
-> today. Examples use made-up names from this app's domain (prices, alerts, sign-in); alerts are a
-> Phase 4 feature.
+> point: a placeholder `App.tsx` and a made-up price generator in `src/fixture/`. This guide describes the target for the Phase 4 web app, not code you can use today.
+> Examples use made-up names from this app's domain (prices, alerts, sign-in); alerts come in the
+> later phone phase.
 
 **What Redux is:** a single shared store for data many screens need. Screens read from it, and send it
 "actions" (messages describing what happened) to change it. **Redux Toolkit** (RTK) is the official
@@ -57,9 +57,8 @@ app/
 RTK Query files sit in the feature's folder, **not** in a shared `store/api/` folder, and are named
 `featureApi.ts`, **not** `feature.api.ts`.
 
-The original guide said this was the one kind of file that doesn't take the `.slice.ts` or
-`.reducer.ts` ending "that CLAUDE.md lists". This repository's CLAUDE.md lists no such endings, and
-`docs/best-practices.md` suggests `alerts.reducer.ts`-style names. Settle on one style before work on the Phase 1 dashboard starts.
+These are the only names in use. `docs/best-practices.md` §7 used to suggest
+`alerts.reducer.ts`-style names; it now follows this table (D-40).
 
 ---
 

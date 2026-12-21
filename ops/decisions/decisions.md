@@ -69,6 +69,7 @@ When you add a decision, add a line for it here too.
 - [D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts](#d-37--the-explanation-endpoints-show-news-sources-to-admins-only-list-every-status-and-leave-out-the-prompts)
 - [D-38 — An Admin can sign out everyone but the session that asked](#d-38--an-admin-can-sign-out-everyone-but-the-session-that-asked)
 - [D-39 — Registrations live in `Aurum.App.ServiceRegistration`, one method per area](#d-39--registrations-live-in-aurumappserviceregistration-one-method-per-area)
+- [D-40 — The first app is a web app served by the API; phones and alerts come later](#d-40--the-first-app-is-a-web-app-served-by-the-api-phones-and-alerts-come-later)
 
 ## The machine these decisions were made on
 
@@ -83,6 +84,9 @@ When you add a decision, add a line for it here too.
 ## D-1 — Expo or plain React Native
 
 **DECIDED: Expo (its toolkit plus its cloud build service, EAS Build).**
+
+*Since decided (D-40):* phones moved out of Phase 4 into a later phone phase. "Phase 4" below
+means that phase.
 
 **I made this call without running the planned experiment.** No app was ever created to test it, so
 this is a judgement based on what each option is documented to do, not on a measurement. Here's what
@@ -102,6 +106,9 @@ cheap, and the right time to do it is when the app is first created, not in Phas
 
 **PARTLY DECIDED: TradingView's `lightweight-charts` for the website only. The phone chart is put off
 until Phase 4.**
+
+*Since decided (D-40):* phones moved out of Phase 4 into a later phone phase. "Phase 4" below
+means that phase.
 
 **This is a postponement, not a measurement.** The comparison experiment was never run. The `app/`
 folder was created, but the test harness, the scripted swipes and pinches, and the three trial chart
@@ -3670,3 +3677,49 @@ Turned down:
   shorter, but the order between areas would be hidden in another file, and `Program.cs` would no
   longer tell you what the app sets up.
 - **Keeping everything in `Program.cs`.** The clashes were the cost D-5 said would trigger this.
+
+## D-40 — The first app is a web app served by the API; phones and alerts come later
+
+**DECIDED (2026-12-21).** Changes the scope of Phase 4. The plan is `ops/phase-4-todo.md`.
+
+**What Phase 4 is now.** The user interface, on the web only, over the server that already exists.
+Phases 1 and 2 built prices, moves, explanations, economic figures and sign-in with no screen at
+all. `app/` is an empty Expo shell. Phase 4 used to be "phone apps and alerts".
+
+**What moved out.** Phone apps, EAS builds (Expo's cloud service that builds the app-store
+versions), the phone chart from D-2, alerts, push notifications, email and daily summaries move to
+a later phone phase. None of them has a server side yet. Phase 3 (news, server side) keeps its
+number, but Phase 4 is built first. The news screen waits for Phase 3.
+
+**How the web app is built.**
+
+- **Expo with react-native-web, exported for the web only.** This keeps D-1. Screens are written as
+  React Native components, so the phone app can reuse them later. The chart is the known exception:
+  `lightweight-charts` only runs on the web (D-2), so phones will need their own chart.
+- **The API serves the built web app from its own address.** That means no CORS (the browser rule
+  that blocks calls to another address) outside development, the hub's sign-in token goes to the
+  same address, and the app is still one container. Development allows the Expo dev server's
+  address only.
+
+**Ground rules settled before any screen is written.**
+
+- **File names follow `docs/best-practices-redux.md` §1.2**: `authSlice.ts`, `authSelectors.ts`,
+  `pricesApi.ts`. `docs/best-practices.md` §7 used `alerts.reducer.ts`-style names; it now matches.
+- **No shared web-address hooks yet.** Screens read and write the address with Expo Router's
+  `useLocalSearchParams` and `router.setParams`. A shared hook is written when a third screen needs
+  the same handling. The hook table in `docs/best-practices.md` §8 described another project's code
+  and is gone.
+- **The sign-in token is kept in the browser's `localStorage`**, so a reload keeps you signed in. A
+  script injected into the page could read it. I accept that for a single-user app; 8 hours with no
+  request still ends the session (D-31). Phones will use `expo-secure-store`.
+- **Any 401 means signed out**: an expired session, a locked account, or an Admin signing everyone
+  out (D-38). The app clears the token, stops the hub connection and shows sign-in.
+
+Turned down:
+
+- **Phones and alerts first, as planned.** Alerts and summaries need server work that doesn't
+  exist, and app-store review adds weeks. Meanwhile everything already built would stay invisible.
+- **A web framework such as Next.js for the web app.** It's better at the web alone, but the
+  screens would have to be written again for phones, which breaks D-1.
+- **The web app served by its own container.** It's the usual setup, but it means CORS in
+  production, a second address for the hub, and a second container for one user.
