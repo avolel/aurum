@@ -3,7 +3,7 @@
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` is an Expo shell holding a made-up price
 generator (`app/src/fixture/`) and nothing else. See `ops/decisions/decisions.md` for what's
-already decided. Items 0 and 1 are done, except item 1's check against the real API. Written 2026-12-21.
+already decided. Items 0 to 2 are done, except item 1's check against the real API. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -130,17 +130,17 @@ Each with the reason the existing ones don't cover it.
 
 ## 2. App skeleton · COMMODITY
 
-- [ ] Expo Router layout: `app/app/_layout.tsx`, and a `(signed-in)` group that sends you to
+- [x] Expo Router layout: `app/app/_layout.tsx`, and a `(signed-in)` group that sends you to
       `/sign-in` when there's no token.
-- [ ] Store and typed hooks, per `docs/best-practices-redux.md` §2.
-- [ ] `services/api.ts`, the RTK Query base: `/api/v1`, adds `Authorization: Bearer`, and passes a
+- [x] Store and typed hooks, per `docs/best-practices-redux.md` §2.
+- [x] `services/api.ts`, the RTK Query base: `/api/v1`, adds `Authorization: Bearer`, and passes a
       401 to sign-out (finding 7).
-- [ ] Types copied by hand from the server's DTOs: `LivePriceDto`, `PriceTickDto`, `PriceEventDto`,
+- [x] Types copied by hand from the server's DTOs: `LivePriceDto`, `PriceTickDto`, `PriceEventDto`,
       `ExplanationListItemDto`, `ExplanationDto`, `MacroFigureDto`, `UserDto`, `ApiResponse<T>`,
       `CursorPage<T>`. Each has a comment naming the C# class it copies (`best-practices.md`,
       habit 2).
-- [ ] The financial disclaimer on every screen, in the layout (BR-12).
-- [ ] `App.tsx` and `index.ts` replaced with the router entry. `src/fixture/` stays.
+- [x] The financial disclaimer on every screen, in the layout (BR-12).
+- [x] `App.tsx` and `index.ts` replaced with the router entry. `src/fixture/` stays.
 
 ---
 
