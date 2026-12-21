@@ -76,6 +76,19 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<IPriceBroadcaster, SignalRPriceBroadcaster>();
 builder.Services.AddSingleton<IExplanationBroadcaster, SignalRExplanationBroadcaster>();
 
+// ── CORS ──────────────────────────────────────────────────────────────────────────────────────
+// Only the Expo dev server calls from another address. In production the web container passes
+// /api and /hubs on from the browser's own address, so no CORS is needed (D-41).
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+        .WithOrigins("http://localhost:8081")
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        // The SignalR browser client sends credentials by default, and its connect call fails without this.
+        .AllowCredentials()));
+}
+
 var app = builder.Build();
 
 app.UseSerilogRequestLogging();
@@ -83,6 +96,11 @@ app.UseSerilogRequestLogging();
 // The UI is static files, not an endpoint: after UseAuthorization the sign-in fallback policy would block it.
 if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "Aurum API v1"));
+
+// Before authentication: a browser's preflight request (an OPTIONS check sent before the real call)
+// carries no token, and would otherwise get a 401.
+if (app.Environment.IsDevelopment())
+    app.UseCors();
 
 // After the request log, so a 401 or 403 is still logged; before the endpoints, which it protects.
 app.UseAuthentication();

@@ -25,8 +25,9 @@ internal sealed class HttpRequestContextAccessor(IHttpContextAccessor accessor)
                 UserId: http.User.FindFirstValue(ClaimTypes.NameIdentifier),
                 TenantId: http.User.FindFirstValue("tenant_id"),
 
-                // The socket peer, so a proxy behind one. Fix with UseForwardedHeaders and a
-                // known-proxy list at deployment, never by trusting X-Forwarded-For here.
+                // The socket peer, so behind the web container it's always nginx's address. Accepted
+                // (D-41): one user, ports on 127.0.0.1 only. A fix is UseForwardedHeaders with a
+                // known-proxy list, never trusting X-Forwarded-For here.
                 IpAddress: http.Connection.RemoteIpAddress?.ToString(),
                 UserAgent: http.Request.Headers.UserAgent.ToString() is { Length: > 0 } ua ? ua : null,
                 RequestPath: http.Request.Path.Value,

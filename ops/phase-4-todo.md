@@ -3,7 +3,7 @@
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` is an Expo shell holding a made-up price
 generator (`app/src/fixture/`) and nothing else. See `ops/decisions/decisions.md` for what's
-already decided. Only item 0 is done. Written 2026-12-21.
+already decided. Items 0 and 1 are done, except item 1's check against the real API. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -110,21 +110,21 @@ Each with the reason the existing ones don't cover it.
 
 ## 1. The `web` container · COMMODITY
 
-- [ ] `app/Dockerfile`: a Node stage runs `npx expo export --platform web`, then an nginx stage
+- [x] `app/Dockerfile`: a Node stage runs `npx expo export --platform web`, then an nginx stage
       serves `dist/`. Built with `app/` as its folder, so the API's image and its `.dockerignore`
       don't change. `app/.dockerignore` leaves out `node_modules`.
-- [ ] `app/nginx.conf`: the app's files, `index.html` for any other address, and `/api` and `/hubs`
+- [x] `app/nginx.conf`: the app's files, `index.html` for any other address, and `/api` and `/hubs`
       passed on to `http://api:8080`, with the WebSocket headers for `/hubs` (finding 1).
-- [ ] `docker-compose.yml`: a `web` service on `127.0.0.1:8000`, started once the API is healthy.
+- [x] `docker-compose.yml`: a `web` service on `127.0.0.1:8000`, started once the API is healthy.
       The API keeps its own port for Swagger and `curl`.
-- [ ] CORS for `http://localhost:8081`, in Development only, in `Program.cs` (finding 2). A test
+- [x] CORS for `http://localhost:8081`, in Development only, in `Program.cs` (finding 2). A test
       that a Production API sends no CORS header to that address.
 - [ ] By hand, against `http://localhost:8000`: `/` and `/explanations/12` return `index.html`,
       `/api/v1/nope` returns a 404 in JSON, `/hubs/price/negotiate` without a token returns 401, and
       the browser's network tab shows the hub connected over WebSockets.
-- [ ] The caller's address in `app_logs`: accept nginx's or add forwarded headers (finding 8). If
+- [x] The caller's address in `app_logs`: accept nginx's or add forwarded headers (finding 8). If
       accepted, the comment in `HttpRequestContextAccessor` says so.
-- [ ] Decision D-41 written up.
+- [x] Decision D-41 written up.
 
 ---
 

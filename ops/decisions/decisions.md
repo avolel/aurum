@@ -70,6 +70,7 @@ When you add a decision, add a line for it here too.
 - [D-38 — An Admin can sign out everyone but the session that asked](#d-38--an-admin-can-sign-out-everyone-but-the-session-that-asked)
 - [D-39 — Registrations live in `Aurum.App.ServiceRegistration`, one method per area](#d-39--registrations-live-in-aurumappserviceregistration-one-method-per-area)
 - [D-40 — The first app is a web app in its own container; phones and alerts come later](#d-40--the-first-app-is-a-web-app-in-its-own-container-phones-and-alerts-come-later)
+- [D-41 — How the `web` container serves the app and reaches the API](#d-41--how-the-web-container-serves-the-app-and-reaches-the-api)
 
 ## The machine these decisions were made on
 
@@ -3729,3 +3730,54 @@ Turned down:
 - **A web container the browser calls separately from the API.** It needs CORS in production and a
   second address for the hub. Passing `/api` and `/hubs` through nginx avoids both. The cost is one
   more container, and nginx has to pass on the WebSocket headers.
+
+## D-41 — How the `web` container serves the app and reaches the API
+
+**DECIDED (2026-12-21).** Phase 4 item 1. Builds the container D-40 chose.
+
+**The container.** `app/Dockerfile` has two stages. A Node stage runs `npx expo export --platform web`,
+which writes the finished files to `dist/`. An nginx stage serves them. The build context is `app/`,
+so the API's Dockerfile and the root `.dockerignore` didn't change. `docker-compose.yml` runs it as
+`web` on `127.0.0.1:8000`. That's the address to open in a browser. The API keeps `127.0.0.1:8080`
+for Swagger and `curl`.
+
+**`app/nginx.conf` sends each request one of three ways.**
+
+- `/api/…` goes to `http://api:8080` unchanged. It never falls back to `index.html`, so an unknown
+  API path is still the API's own 404 in JSON.
+- `/hubs/…` goes to the API with the `Upgrade` and `Connection` headers passed on. SignalR connects
+  over WebSockets, and without those headers nginx would drop the upgrade.
+- Anything else is a file if one exists, and `index.html` if not. Screen addresses such as
+  `/explanations/12` aren't files: `index.html` loads, and the router picks the screen. So a reload
+  on any screen works.
+
+**`web` starts only once the API is healthy.** nginx looks up the name `api` when it starts, and
+won't start if the name doesn't exist yet.
+
+**CORS in Development only.** The Expo dev server, on `http://localhost:8081`, is the only other
+address allowed, and only when `ASPNETCORE_ENVIRONMENT` is Development. It's registered in
+`Program.cs`, because it's web-only (D-39). It runs before sign-in is checked, because a browser's
+preflight (the OPTIONS check sent before the real call) carries no token. Credentials are allowed
+because the SignalR browser client sends them by default. `CorsTests` checks all three cases: the
+dev server is allowed in Development, another address is refused, and Production sends no CORS
+header at all.
+
+**`app_logs` records nginx's address, not the browser's.** Every request now comes from the `web`
+container, so `HttpRequestContextAccessor` sees nginx. Only `app_logs` uses the address. I accept
+that: there's one user, and every port is open on `127.0.0.1` only, so the address tells me nothing.
+The comment in `HttpRequestContextAccessor` says so.
+
+**Not handled:**
+
+- **No compression or cache headers.** nginx sends the bundle as it is. If Phase 4's Lighthouse
+  check misses 1.5 seconds, this is the first thing to add.
+- **nginx keeps the API's address from when it started.** If the `api` container is recreated alone,
+  restart `web` as well.
+
+Turned down:
+
+- **Forwarded headers, so `app_logs` gets the browser's address.** `UseForwardedHeaders` trusting
+  only the compose network would work. It adds settings and a trust rule to get an address that's
+  always mine.
+- **CORS allowed in every environment.** Production never needs it, so allowing it there would only
+  widen what another site could ask the API for.
