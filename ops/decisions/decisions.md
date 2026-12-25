@@ -69,6 +69,8 @@ When you add a decision, add a line for it here too.
 - [D-37 — The explanation endpoints show news sources to Admins only, list every status, and leave out the prompts](#d-37--the-explanation-endpoints-show-news-sources-to-admins-only-list-every-status-and-leave-out-the-prompts)
 - [D-38 — An Admin can sign out everyone but the session that asked](#d-38--an-admin-can-sign-out-everyone-but-the-session-that-asked)
 - [D-39 — Registrations live in `Aurum.App.ServiceRegistration`, one method per area](#d-39--registrations-live-in-aurumappserviceregistration-one-method-per-area)
+- [D-40 — The first app is a web app in its own container; phones and alerts come later](#d-40--the-first-app-is-a-web-app-in-its-own-container-phones-and-alerts-come-later)
+- [D-41 — How the `web` container serves the app and reaches the API](#d-41--how-the-web-container-serves-the-app-and-reaches-the-api)
 
 ## The machine these decisions were made on
 
@@ -83,6 +85,9 @@ When you add a decision, add a line for it here too.
 ## D-1 — Expo or plain React Native
 
 **DECIDED: Expo (its toolkit plus its cloud build service, EAS Build).**
+
+*Since decided (D-40):* phones moved out of Phase 4 into a later phone phase. "Phase 4" below
+means that phase.
 
 **I made this call without running the planned experiment.** No app was ever created to test it, so
 this is a judgement based on what each option is documented to do, not on a measurement. Here's what
@@ -102,6 +107,9 @@ cheap, and the right time to do it is when the app is first created, not in Phas
 
 **PARTLY DECIDED: TradingView's `lightweight-charts` for the website only. The phone chart is put off
 until Phase 4.**
+
+*Since decided (D-40):* phones moved out of Phase 4 into a later phone phase. "Phase 4" below
+means that phase.
 
 **This is a postponement, not a measurement.** The comparison experiment was never run. The `app/`
 folder was created, but the test harness, the scripted swipes and pinches, and the three trial chart
@@ -3670,3 +3678,106 @@ Turned down:
   shorter, but the order between areas would be hidden in another file, and `Program.cs` would no
   longer tell you what the app sets up.
 - **Keeping everything in `Program.cs`.** The clashes were the cost D-5 said would trigger this.
+
+## D-40 — The first app is a web app in its own container; phones and alerts come later
+
+**DECIDED (2026-12-21).** Changes the scope of Phase 4. The plan is `ops/phase-4-todo.md`.
+
+**What Phase 4 is now.** The user interface, on the web only, over the server that already exists.
+Phases 1 and 2 built prices, moves, explanations, economic figures and sign-in with no screen at
+all. `app/` is an empty Expo shell. Phase 4 used to be "phone apps and alerts".
+
+**What moved out.** Phone apps, EAS builds (Expo's cloud service that builds the app-store
+versions), the phone chart from D-2, alerts, push notifications, email and daily summaries move to
+a later phone phase. None of them has a server side yet. Phase 3 (news, server side) keeps its
+number, but Phase 4 is built first. The news screen waits for Phase 3.
+
+**How the web app is built.**
+
+- **Expo with react-native-web, exported for the web only.** This keeps D-1. Screens are written as
+  React Native components, so the phone app can reuse them later. The chart is the known exception:
+  `lightweight-charts` only runs on the web (D-2), so phones will need their own chart.
+- **The built web app has its own container, `web`.** nginx, a small web server, serves the app's
+  files and passes `/api` and `/hubs` on to the API. The browser sees one address, so there's no
+  CORS (the browser rule that blocks calls to another address) outside development, and the hub's
+  sign-in token goes to that same address. Development allows the Expo dev server's address only.
+  *Changed the same day, before anything was built:* the first version had the API serve the files
+  itself. See "Turned down".
+
+**Ground rules settled before any screen is written.**
+
+- **File names follow `docs/best-practices-redux.md` §1.2**: `authSlice.ts`, `authSelectors.ts`,
+  `pricesApi.ts`. `docs/best-practices.md` §7 used `alerts.reducer.ts`-style names; it now matches.
+- **No shared web-address hooks yet.** Screens read and write the address with Expo Router's
+  `useLocalSearchParams` and `router.setParams`. A shared hook is written when a third screen needs
+  the same handling. The hook table in `docs/best-practices.md` §8 described another project's code
+  and is gone.
+- **The sign-in token is kept in the browser's `localStorage`**, so a reload keeps you signed in. A
+  script injected into the page could read it. I accept that for a single-user app; 8 hours with no
+  request still ends the session (D-31). Phones will use `expo-secure-store`.
+- **Any 401 means signed out**: an expired session, a locked account, or an Admin signing everyone
+  out (D-38). The app clears the token, stops the hub connection and shows sign-in.
+
+Turned down:
+
+- **Phones and alerts first, as planned.** Alerts and summaries need server work that doesn't
+  exist, and app-store review adds weeks. Meanwhile everything already built would stay invisible.
+- **A web framework such as Next.js for the web app.** It's better at the web alone, but the
+  screens would have to be written again for phones, which breaks D-1.
+- **The API serves the web app's files.** One container fewer, but the API takes on web hosting: a
+  Node build stage in its Dockerfile, a web-only change rebuilds the API, and an open route to
+  `index.html` becomes the first exception to "every endpoint requires sign-in" (D-31).
+- **A web container the browser calls separately from the API.** It needs CORS in production and a
+  second address for the hub. Passing `/api` and `/hubs` through nginx avoids both. The cost is one
+  more container, and nginx has to pass on the WebSocket headers.
+
+## D-41 — How the `web` container serves the app and reaches the API
+
+**DECIDED (2026-12-21).** Phase 4 item 1. Builds the container D-40 chose.
+
+**The container.** `app/Dockerfile` has two stages. A Node stage runs `npx expo export --platform web`,
+which writes the finished files to `dist/`. An nginx stage serves them. The build context is `app/`,
+so the API's Dockerfile and the root `.dockerignore` didn't change. `docker-compose.yml` runs it as
+`web` on `127.0.0.1:8000`. That's the address to open in a browser. The API keeps `127.0.0.1:8080`
+for Swagger and `curl`.
+
+**`app/nginx.conf` sends each request one of three ways.**
+
+- `/api/…` goes to `http://api:8080` unchanged. It never falls back to `index.html`, so an unknown
+  API path is still the API's own 404 in JSON.
+- `/hubs/…` goes to the API with the `Upgrade` and `Connection` headers passed on. SignalR connects
+  over WebSockets, and without those headers nginx would drop the upgrade.
+- Anything else is a file if one exists, and `index.html` if not. Screen addresses such as
+  `/explanations/12` aren't files: `index.html` loads, and the router picks the screen. So a reload
+  on any screen works.
+
+**`web` starts only once the API is healthy.** nginx looks up the name `api` when it starts, and
+won't start if the name doesn't exist yet.
+
+**CORS in Development only.** The Expo dev server, on `http://localhost:8081`, is the only other
+address allowed, and only when `ASPNETCORE_ENVIRONMENT` is Development. It's registered in
+`Program.cs`, because it's web-only (D-39). It runs before sign-in is checked, because a browser's
+preflight (the OPTIONS check sent before the real call) carries no token. Credentials are allowed
+because the SignalR browser client sends them by default. `CorsTests` checks all three cases: the
+dev server is allowed in Development, another address is refused, and Production sends no CORS
+header at all.
+
+**`app_logs` records nginx's address, not the browser's.** Every request now comes from the `web`
+container, so `HttpRequestContextAccessor` sees nginx. Only `app_logs` uses the address. I accept
+that: there's one user, and every port is open on `127.0.0.1` only, so the address tells me nothing.
+The comment in `HttpRequestContextAccessor` says so.
+
+**Not handled:**
+
+- **No compression or cache headers.** nginx sends the bundle as it is. If Phase 4's Lighthouse
+  check misses 1.5 seconds, this is the first thing to add.
+- **nginx keeps the API's address from when it started.** If the `api` container is recreated alone,
+  restart `web` as well.
+
+Turned down:
+
+- **Forwarded headers, so `app_logs` gets the browser's address.** `UseForwardedHeaders` trusting
+  only the compose network would work. It adds settings and a trust rule to get an address that's
+  always mine.
+- **CORS allowed in every environment.** Production never needs it, so allowing it there would only
+  widen what another site could ask the API for.

@@ -3,8 +3,8 @@
 > **None of this exists yet.** This guide was written for a larger, finished app. Aurum's `app/`
 > folder is a bare Expo starting point. It holds a placeholder `App.tsx` and a made-up price
 > generator in `src/fixture/`. It has no Redux, no Expo Router, no `src/hooks/`, no models folder.
-> Treat this as the target from the Phase 1 dashboard onward, not as a description of code you can
-> import today. Parts about alerts and phones describe Phase 4 features. Check a
+> Treat this as the target for the Phase 4 web app (`ops/phase-4-todo.md`), not as a description of
+> code you can import today. Parts about alerts and phones describe the later phone phase. Check a
 > path exists before relying on it. Examples marked "found in the original app" came from that other
 > app. Other examples use made-up names from this app's domain (prices, alerts).
 >
@@ -234,43 +234,41 @@ export default priceService;
 
 A Redux "slice" is one piece of the app's shared data, plus the functions that change it.
 
-```typescript
-// GOOD: keep the slice's files together
-// alerts.types.ts   - only if the types are complex; otherwise put them in the reducer file
-// alerts.reducer.ts - the slice itself
-// alerts.actions.ts - async actions (thunks), if needed
-```
+Keep a slice's files together in its feature folder, named the way `docs/best-practices-redux.md`
+§1.2 says. That guide's names are the only ones in use (settled in Phase 4, D-40).
 
-`docs/best-practices-redux.md` suggests different file names (`alertsSlice.ts` and so on). The two
-guides need reconciling before work on the Phase 1 dashboard starts.
+```typescript
+// GOOD: features/auth/
+// authSlice.ts     - the slice itself
+// authSelectors.ts - functions that read from the store
+// authThunks.ts    - async work (thunks), if needed
+// authTypes.ts     - only if the types are complex; otherwise put them in the slice file
+
+// BAD: an older style this guide used to suggest
+// auth.reducer.ts, auth.actions.ts, auth.types.ts
+```
 
 ### 8. Screen state that belongs in the web address
 
-Some screen state should survive a page reload, or be shareable as a link: the selected tab, an open
-panel and which item it shows, edit mode, filters. In the original app, all of that went through a
-set of shared hooks in `src/hooks/urlState/`. Nobody wrote their own pair of
-`useLocalSearchParams` and `router.setParams` (the Expo Router functions for reading and writing the
-web address).
+Some screen state should survive a page reload, or be shareable as a link: a filter, a time range,
+a selected tab. Put it in the web address, not in component state.
 
-The reason: the same pattern had been written separately on about a dozen screens, each with slightly
-different, sometimes buggy, handling of the edge cases, before being merged into shared hooks. Which
-hook fits which case:
-
-| Case | Hook |
-|---|---|
-| One value read from the address (a tab, a filter ID) | `useUrlParamState` |
-| Applying a value from an incoming link to the screen once | `useConsumeUrlParamOnce` |
-| Copying screen state out to one or more address values | `useUrlParamSync` |
-| A set of filters where the address is the only source of truth | `useUrlParamsBag` |
-| "Open this panel for this ID, found in a list already loaded or fetched if not, on this tab" | `useDeepLinkedDrawerParams` |
+For now, read and write it with Expo Router's own functions: `useLocalSearchParams` reads the
+address, and `router.setParams` changes it. Keep the address as the only copy: don't mirror it into
+`useState`.
 
 ```typescript
-// GOOD
-import { useUrlParamState, enumCodec } from '@hooks/urlState';
-const [activeTab, setActiveTab] = useUrlParamState('tab', enumCodec(TAB_KEYS, 'overview'));
+// GOOD: the address is the only copy
+const { status = 'all' } = useLocalSearchParams<{ status?: ExplanationStatusFilter }>();
+const changeStatus = (next: ExplanationStatusFilter) => router.setParams({ status: next });
 
-// BAD: rebuilds reading and writing the address by hand
-const params = useLocalSearchParams<{ tab?: string }>();
-const [activeTab, setActiveTab] = useState(params.tab ?? 'overview');
-useEffect(() => { router.setParams({ tab: activeTab }); }, [activeTab]);
+// BAD: two copies that can drift apart
+const params = useLocalSearchParams<{ status?: string }>();
+const [status, setStatus] = useState(params.status ?? 'all');
+useEffect(() => { router.setParams({ status }); }, [status]);
 ```
+
+**Shared hooks come later.** The original app wrapped this in shared hooks (`src/hooks/urlState/`),
+after the same code had been written by hand on about a dozen screens, each with slightly different
+bugs. Aurum has no such hooks. Write them when a third screen needs the same handling, not before
+(D-40).

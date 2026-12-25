@@ -1,0 +1,245 @@
+# Phase 4 — The web app (phones come later)
+
+This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
+figures and sign-in, with no screen at all. `app/` is an Expo shell holding a made-up price
+generator (`app/src/fixture/`) and nothing else. See `ops/decisions/decisions.md` for what's
+already decided. Items 0 to 3 are done, except item 1's check against the real API. Written 2026-12-21.
+
+**The goal:** a web app for everything the server already does. Sign in, watch the live price and
+its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
+users.
+
+**What changed in the plan (D-40).** Phase 4 used to be phone apps and alerts. It's now the user
+interface, on the web only. Phones, alerts, push notifications and daily summaries move to a later
+phone phase (Phase 4b in `plans/aurum-phased-plan.md`); none of them has a server side yet. Phase 3
+(news, server side) keeps its number, but this phase is built first. The news screen waits for
+Phase 3.
+
+**How it's built (D-40).**
+
+- **Expo with react-native-web, exported for the web only.** This keeps D-1. Screens are React
+  Native components, so the phone app reuses them later. The chart is the exception:
+  `lightweight-charts` only runs on the web (D-2), so phones will need their own chart.
+- **The built web app has its own container, `web`.** nginx, a small web server, serves the app's
+  files and passes `/api` and `/hubs` on to the API. The browser sees one address, so there's no
+  CORS (the browser rule that blocks calls to another address) outside development, and the hub's
+  token goes to that same address. The API doesn't serve web files at all.
+
+**Who writes what.** Items marked **CORE** are the hard ones: Claude writes a build brief with
+failing tests, and I write the code. Items marked **COMMODITY** Claude writes.
+
+**Order.** 0 → 1 → 2 → 3, then 4 and 5 together, then 6, 7, 8, 9, 10. Item 6 needs item 4 for the
+live end of the chart.
+
+Decisions get written into `ops/decisions/decisions.md` **as each item is finished**, not at the
+end. New numbers start at D-41.
+
+**Every endpoint requires sign-in (D-31).** No exception is needed: the web app's files come from
+the `web` container, not the API.
+
+A few terms used below:
+
+- **Expo Router**: the library that turns files in `app/app/` into screens with their own web
+  addresses, so the browser's back button and reloads work.
+- **Slice**: one piece of the app's shared data in Redux, plus the functions that change it.
+- **RTK Query**: the part of Redux Toolkit that fetches server data and keeps a copy of it.
+- **Hub**: `PriceHub`, the SignalR connection the server pushes live prices down.
+- **Listener**: Redux Toolkit's way to run code when a given action happens, such as stopping the
+  hub when the user signs out.
+
+---
+
+## Found while planning
+
+1. **nginx has to get two things right.** Screen addresses such as `/explanations/12` are not
+   files, so nginx answers them with `index.html` and Expo Router picks the screen. Requests under
+   `/api/*` and `/hubs/*` must **never** get `index.html`: they go to the API, so an unknown API path
+   stays a 404 in JSON. And `/hubs` needs the WebSocket upgrade headers passed on, or the live price
+   never arrives. SignalR uses WebSockets.
+2. **No CORS exists.** The Expo dev server (port 8081) calls the API on another port. Allow
+   `http://localhost:8081` **in Development only**, registered in `Program.cs` because it's
+   web-only (D-39).
+3. **The hub doesn't announce new moves.** `IPriceClient` (`src/Aurum.Api/Hubs/IPriceClient.cs`)
+   has `PriceUpdated` and `ExplanationReady` only. The moves list reads `/api/v1/events` again when a
+   `PriceUpdated` arrives, or every minute. No server change.
+4. **The two front-end guides disagreed on file names.** Settled in item 0: the Redux guide's names
+   (`authSlice.ts`), and `docs/best-practices.md` §7 now matches.
+5. **The web-address hooks in `docs/best-practices.md` §8 don't exist.** They described another
+   project's code. Settled in item 0: screens use Expo Router's own `useLocalSearchParams` and
+   `router.setParams` until a third screen needs the same handling.
+6. **Where the token lives on the web.** `localStorage`, so a reload keeps you signed in. 8 hours
+   with no request still ends the session (D-31). A script injected into the page (XSS, cross-site
+   scripting) could read it; accepted for a single-user app. Phones will use `expo-secure-store`.
+7. **A 401 at any point means signed out**, whether the session expired, the account was locked, or
+   an Admin signed everyone out (D-38). The app clears the token, stops the hub and shows sign-in.
+8. **Behind nginx, `app_logs` records nginx's address, not the browser's.**
+   `HttpRequestContextAccessor` stores the address the request came from, which is now always the
+   `web` container. The address is only used in `app_logs`. Fixing it means `UseForwardedHeaders`,
+   trusting the address nginx passes on, but only from the compose network. Recommended: accept it.
+   With one user and ports open only on `127.0.0.1`, the address tells me nothing. Decided in item 1.
+
+---
+
+## New packages
+
+Each with the reason the existing ones don't cover it.
+
+| Package | Why |
+|---|---|
+| `expo-router` | Screens with real web addresses and a working back button, and the same routes on phones later. React Native has no router of its own. |
+| `@reduxjs/toolkit`, `react-redux` | The documented target (`docs/best-practices-redux.md`). RTK Query does the server reads and keeps them. |
+| `@microsoft/signalr` | The official client for `PriceHub`. |
+| `jest-expo`, `@testing-library/react-native` | Nothing in `app/` runs tests today. |
+
+`lightweight-charts`, gesture-handler and reanimated are already installed.
+
+---
+
+## 0. Settle the ground rules · COMMODITY
+
+- [x] File names: `docs/best-practices.md` §7 follows `docs/best-practices-redux.md` §1.2
+      (finding 4).
+- [x] `docs/best-practices.md` §8's hook table removed; screens use Expo Router's functions for now
+      (finding 5).
+- [x] This list written.
+- [x] Phase 4 rewritten in `plans/aurum-phased-plan.md`, and the phone phase added as Phase 4b:
+      alerts, push, summaries, EAS builds, the phone chart from D-2.
+- [x] Decision D-40: web first, in its own container, alerts put off. D-1 and D-2 point to it.
+
+---
+
+## 1. The `web` container · COMMODITY
+
+- [x] `app/Dockerfile`: a Node stage runs `npx expo export --platform web`, then an nginx stage
+      serves `dist/`. Built with `app/` as its folder, so the API's image and its `.dockerignore`
+      don't change. `app/.dockerignore` leaves out `node_modules`.
+- [x] `app/nginx.conf`: the app's files, `index.html` for any other address, and `/api` and `/hubs`
+      passed on to `http://api:8080`, with the WebSocket headers for `/hubs` (finding 1).
+- [x] `docker-compose.yml`: a `web` service on `127.0.0.1:8000`, started once the API is healthy.
+      The API keeps its own port for Swagger and `curl`.
+- [x] CORS for `http://localhost:8081`, in Development only, in `Program.cs` (finding 2). A test
+      that a Production API sends no CORS header to that address.
+- [ ] By hand, against `http://localhost:8000`: `/` and `/explanations/12` return `index.html`,
+      `/api/v1/nope` returns a 404 in JSON, `/hubs/price/negotiate` without a token returns 401, and
+      the browser's network tab shows the hub connected over WebSockets.
+- [x] The caller's address in `app_logs`: accept nginx's or add forwarded headers (finding 8). If
+      accepted, the comment in `HttpRequestContextAccessor` says so.
+- [x] Decision D-41 written up.
+
+---
+
+## 2. App skeleton · COMMODITY
+
+- [x] Expo Router layout: `app/app/_layout.tsx`, and a `(signed-in)` group that sends you to
+      `/sign-in` when there's no token.
+- [x] Store and typed hooks, per `docs/best-practices-redux.md` §2.
+- [x] `services/api.ts`, the RTK Query base: `/api/v1`, adds `Authorization: Bearer`, and passes a
+      401 to sign-out (finding 7).
+- [x] Types copied by hand from the server's DTOs: `LivePriceDto`, `PriceTickDto`, `PriceEventDto`,
+      `ExplanationListItemDto`, `ExplanationDto`, `MacroFigureDto`, `UserDto`, `ApiResponse<T>`,
+      `CursorPage<T>`. Each has a comment naming the C# class it copies (`best-practices.md`,
+      habit 2).
+- [x] The financial disclaimer on every screen, in the layout (BR-12).
+- [x] `App.tsx` and `index.ts` replaced with the router entry. `src/fixture/` stays.
+
+---
+
+## 3. Sign in and out · COMMODITY
+
+- [x] Sign-in screen: `POST /api/v1/sessions`, then `GET /api/v1/users/me` for the name and role.
+- [x] Sign out: `DELETE /api/v1/sessions/current`.
+- [x] The token kept in `localStorage` (finding 6).
+- [x] No screen to register the first account: register once with curl, as today.
+
+---
+
+## 4. The live connection · CORE
+
+- [ ] One hub connection while signed in. It connects with `?access_token=`, calls
+      `Subscribe("XAUUSD")`, and puts each `PriceUpdated` into a `live` slice.
+- [ ] Reconnects, and subscribes again after a reconnect.
+- [ ] Treats a 401 or a closed connection after the session ends as signed out (finding 7).
+- [ ] Stops cleanly on sign-out.
+- [ ] No second connection when React mounts components twice in development.
+- [ ] `ExplanationReady` makes the explanation list load again.
+- [ ] Build brief, with failing slice and listener tests.
+
+---
+
+## 5. Dashboard: price and moves · COMMODITY
+
+- [ ] Live price: middle, buy, sell, source and its age. **Fallback and stale prices shown
+      clearly** (§14's "delayed data" risk).
+- [ ] The six windows, 1 minute to 1 day. **A window with no answer shows "—", never 0.00%** (D-17).
+- [ ] Recent moves from `/api/v1/events` (finding 3).
+
+---
+
+## 6. The chart · CORE
+
+- [ ] `lightweight-charts` on the web only, in a `.web.tsx` file, so phones later get their own.
+- [ ] Loads `/api/v1/price/history` page by page, by cursor.
+- [ ] Adds live prices to the end with no duplicates and never going back in time.
+- [ ] **Shows weekend gaps as gaps, not straight lines** (the fixture's whole point, `app/README.md`).
+- [ ] Time range buttons kept in the web address.
+- [ ] Build brief, with failing tests built on `generateGoldTicks()`.
+
+---
+
+## 7. Explanations · COMMODITY
+
+- [ ] List at `/explanations`, with the status filter in the web address and cursor paging.
+      **Awaiting Confirmation is shown clearly, not hidden** (BR-13). Failed and pending rows are
+      listed too (D-37).
+- [ ] Detail at `/explanations/[id]`: main cause, other causes with confidence, the text, 3 to 5
+      links, model and prompt version. Sources only when the server sends them (Admins, D-37).
+- [ ] Loads in stages (FR-6.3): price first, then explanations.
+
+---
+
+## 8. Economic figures · COMMODITY
+
+- [ ] `/macro`: `/api/v1/macro/snapshot`, each figure with its age.
+
+---
+
+## 9. Admin screens · COMMODITY
+
+- [ ] Users: change a password, lock, unlock, deactivate (`PUT /users/{id}/...`), and sign out
+      everyone else (`DELETE /sessions`). Hidden for the User role; the server already refuses them.
+- [ ] **There's no endpoint that lists users.** `UsersController` has only register, `me` and the
+      `PUT`s. Recommended: add `GET /api/v1/users` (Admin only) through MediatR, with controller,
+      handler and validator tests. Without it, the screen needs user ids typed in.
+
+---
+
+## 10. Docs · COMMODITY
+
+- [ ] `app/README.md` rewritten: how to run it in development against the API.
+- [ ] `docs/code-overview.md`: a front-end section, and how the `web` container serves the app and
+      passes `/api` and `/hubs` to the API.
+- [ ] The root README's start steps, kept short.
+- [ ] `CLAUDE.md`'s "Work in `app/`" row stays as it is.
+
+---
+
+## Done when
+
+- [ ] `dotnet test` passes, including item 1's CORS test.
+- [ ] `cd app && npx jest` passes: the slice, listener and chart-data tests from items 4 and 6.
+- [ ] `cd app && npx tsc --noEmit` passes.
+- [ ] By hand, with `docker compose up --build`, at `http://localhost:8000`: sign in; the price
+      updates without a reload; stop the main price source and see the fallback flag; an
+      explanation appears in the list when the worker saves one; a reload on `/explanations/12`
+      works; sign out everyone as Admin and the other tab drops to sign-in.
+- [ ] First content shows in under 1.5 seconds on the web (Lighthouse, production build).
+- [ ] The price on screen is never older than twice the check interval.
+- [ ] Starting from a new, empty database still reaches a working system, now with the web app.
+
+**Deliberately not in this batch:**
+
+- phones and EAS builds, and the phone chart;
+- alerts, push notifications, email and summaries;
+- the news screen (needs Phase 3);
+- registering the first account in the web app;
+- working offline.

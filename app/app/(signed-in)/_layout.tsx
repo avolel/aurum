@@ -1,0 +1,46 @@
+import { Redirect, Slot } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useGetCurrentUserQuery, useSignOutMutation } from '../../src/features/auth/authApi';
+import { signedOut } from '../../src/features/auth/authSlice';
+import { useAppDispatch } from '../../src/hooks/useAppDispatch';
+import { useAppSelector } from '../../src/hooks/useAppSelector';
+
+export default function SignedInLayout() {
+  const dispatch = useAppDispatch();
+  const token = useAppSelector((state) => state.auth.token);
+  const { data } = useGetCurrentUserQuery(undefined, { skip: !token });
+  const [signOut] = useSignOutMutation();
+
+  if (!token) return <Redirect href="/sign-in" />;
+
+  const user = data?.data;
+
+  const onSignOut = async () => {
+    await signOut();
+    dispatch(signedOut());
+  };
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.header}>
+        <Text>{user ? `${user.userName} · ${user.role}` : ''}</Text>
+        <Pressable onPress={onSignOut}>
+          <Text style={styles.signOut}>Sign out</Text>
+        </Pressable>
+      </View>
+      <Slot />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#ddd',
+  },
+  signOut: { color: '#0a58ca' },
+});

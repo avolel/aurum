@@ -14,7 +14,7 @@ Aurum tracks the price of gold, saves the big moves, and explains them with a lo
 | Add or change an endpoint | `docs/best-practices-api.md` (rules and checklist), `docs/cqrs-guide.md` (step by step) |
 | Write a test | `docs/code-overview.md`, section 14 |
 | Work in `app/` | `docs/best-practices.md`, `docs/best-practices-redux.md` (the target; most of it isn't built) |
-| Pick up the next task | `ops/phase-2-todo.md` |
+| Pick up the next task | `ops/phase-4-todo.md` |
 
 These files are long. Search for the heading or D-number and read that section. `plans/` is gitignored:
 ask for its contents.

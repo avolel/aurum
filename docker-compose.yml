@@ -110,6 +110,19 @@ services:
       retries: 6
       start_period: 20s
 
+  # The web app, and the address to open in a browser. nginx passes /api and /hubs to the API (D-41).
+  web:
+    build:
+      context: ./app
+    container_name: aurum-web
+    restart: "no"
+    ports:
+      - "127.0.0.1:8000:80"
+    depends_on:
+      api:
+        # nginx looks up "api" when it starts, and refuses to start if the name doesn't exist yet.
+        condition: service_healthy
+
 volumes:
   aurum-postgres-data:
     external: true

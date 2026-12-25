@@ -1,0 +1,7 @@
+# Installed inside the image by npm ci; a host copy would be the wrong platform and slow the build.
+node_modules/
+.expo/
+dist/
+web-build/
+.env
+.env.*
