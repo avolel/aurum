@@ -3,7 +3,7 @@
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` is an Expo shell holding a made-up price
 generator (`app/src/fixture/`) and nothing else. See `ops/decisions/decisions.md` for what's
-already decided. Items 0 to 2 are done, except item 1's check against the real API. Written 2026-12-21.
+already decided. Items 0 to 3 are done, except item 1's check against the real API. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -146,10 +146,10 @@ Each with the reason the existing ones don't cover it.
 
 ## 3. Sign in and out · COMMODITY
 
-- [ ] Sign-in screen: `POST /api/v1/sessions`, then `GET /api/v1/users/me` for the name and role.
-- [ ] Sign out: `DELETE /api/v1/sessions/current`.
-- [ ] The token kept in `localStorage` (finding 6).
-- [ ] No screen to register the first account: register once with curl, as today.
+- [x] Sign-in screen: `POST /api/v1/sessions`, then `GET /api/v1/users/me` for the name and role.
+- [x] Sign out: `DELETE /api/v1/sessions/current`.
+- [x] The token kept in `localStorage` (finding 6).
+- [x] No screen to register the first account: register once with curl, as today.
 
 ---
 

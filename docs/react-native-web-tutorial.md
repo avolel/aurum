@@ -2,11 +2,13 @@
 
 This tutorial is for someone who knows some JavaScript but has never used React Native Web, Expo,
 Expo Router or Redux. It walks through every file in the app skeleton (item 2 of
-`ops/phase-4-todo.md`), one at a time, and explains what each line is for.
+`ops/phase-4-todo.md`), one at a time, and explains what each line is for. Sections 16 to 19 then add
+signing in and out (item 3) on top of it.
 
 By the end you should be able to answer three questions:
 
-1. What happens, step by step, when someone opens the Aurum web app in a browser?
+1. What happens, step by step, when someone opens the Aurum web app in a browser, signs in, and
+   signs out?
 2. Where does each kind of code live, and why there?
 3. Where do you add the next screen, the next piece of saved state, and the next call to the server?
 
@@ -29,11 +31,15 @@ By the end you should be able to answer three questions:
 13. [`services/api.ts`: one place that talks to the server](#13-servicesapits-one-place-that-talks-to-the-server)
 14. [`.env.development`: where the server lives](#14-envdevelopment-where-the-server-lives)
 15. [The models: TypeScript copies of the server's data](#15-the-models-typescript-copies-of-the-servers-data)
-16. [The whole journey, start to finish](#16-the-whole-journey-start-to-finish)
-17. [Running it](#17-running-it)
-18. [What is not built yet](#18-what-is-not-built-yet)
-19. [How to add the next thing](#19-how-to-add-the-next-thing)
-20. [Words used in this tutorial](#20-words-used-in-this-tutorial)
+16. [`authApi.ts`: the three sign-in calls](#16-authapits-the-three-sign-in-calls)
+17. [The sign-in screen](#17-the-sign-in-screen)
+18. [Keeping the token between visits: `localStorage` and a listener](#18-keeping-the-token-between-visits-localstorage-and-a-listener)
+19. [The header: who's signed in, and signing out](#19-the-header-whos-signed-in-and-signing-out)
+20. [The whole journey, start to finish](#20-the-whole-journey-start-to-finish)
+21. [Running it](#21-running-it)
+22. [What is not built yet](#22-what-is-not-built-yet)
+23. [How to add the next thing](#23-how-to-add-the-next-thing)
+24. [Words used in this tutorial](#24-words-used-in-this-tutorial)
 
 ---
 
@@ -92,15 +98,17 @@ app/
 │
 ├── app/                             NEW   every file here is a screen or a layout
 │   ├── _layout.tsx                        the frame around every screen
-│   ├── sign-in.tsx                        the sign-in screen (a placeholder for now)
+│   ├── sign-in.tsx                        the sign-in screen (the form came in item 3)
 │   └── (signed-in)/                       screens that need a signed-in user
-│       ├── _layout.tsx                    sends you to /sign-in if you're not signed in
+│       ├── _layout.tsx                    sends you to /sign-in if you're not signed in;
+│       │                                  since item 3, also the header with Sign out
 │       └── index.tsx                      the dashboard (a placeholder for now)
 │
 └── src/
     ├── fixture/                     UNCHANGED  the made-up price generator
     ├── store/index.ts               NEW   the Redux store
     ├── features/auth/authSlice.ts   NEW   the sign-in token
+    ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
     ├── hooks/
     │   ├── useAppSelector.ts        NEW   read from the store, with types
     │   └── useAppDispatch.ts        NEW   send changes to the store, with types
@@ -110,6 +118,7 @@ app/
         ├── prices/      LivePriceDto, PriceTickDto, PriceEventDto
         ├── explanations/ ExplanationListItemDto, ExplanationDto
         ├── macro/       MacroFigureDto
+        ├── sessions/    SessionDto (item 3)
         └── users/       UserDto
 ```
 
@@ -286,8 +295,9 @@ export default function Dashboard() {
 }
 ```
 
-Both screens are placeholders on purpose. This change builds the skeleton; the real sign-in form and
-dashboard are later items in `ops/phase-4-todo.md`.
+Both screens were placeholders on purpose: item 2 built the skeleton only. Item 3 replaced
+`sign-in.tsx` with the real form (section 17). The dashboard is still a placeholder; it's item 5 in
+`ops/phase-4-todo.md`.
 
 ---
 
@@ -374,7 +384,8 @@ camelCase (`backgroundColor`, not `background-color`), with numbers meaning pixe
 ## 8. The `(signed-in)` group: keeping people out until they sign in
 
 Every Aurum screen except sign-in needs a signed-in user (decision D-31). Rather than check in every
-screen, the check lives once, in the layout of the `(signed-in)` group:
+screen, the check lives once, in the layout of the `(signed-in)` group. This is the version item 2
+wrote; item 3 added a header to it (section 19), and the check works the same way:
 
 ```tsx
 // app/app/(signed-in)/_layout.tsx
@@ -498,9 +509,31 @@ user signed out"), not an order ("clear the token"). That's the habit `docs/best
 recommends: several slices may want to react to the same event, and a past-tense name reads right
 for all of them.
 
-**Why is there no `signedIn` action yet?** Nothing can sign in until the sign-in screen is built. The
-action that stores the token arrives with it. Until then, the token is always `null`, which means
-every visit ends on the sign-in screen. That is the expected behaviour for now (see section 18).
+**The `signedIn` action came with item 3.** Item 2 had only `signedOut`, so the token was always
+`null`. Item 3 added the action that stores the token after a successful sign-in:
+
+```ts
+// app/src/features/auth/authSlice.ts (item 3)
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+
+reducers: {
+  signedIn: (state, action: PayloadAction<string>) => {
+    state.token = action.payload;      // the token the server sent back
+  },
+  signedOut: (state) => {
+    state.token = null;
+  },
+},
+
+export const { signedIn, signedOut } = authSlice.actions;
+```
+
+`PayloadAction<string>` is the type of an action that carries a value, here the token.
+`signedIn('abc')` builds `{ type: 'auth/signedIn', payload: 'abc' }`, and the reducer reads
+`action.payload`.
+
+The slice still only changes the state. Saving the token in the browser happens elsewhere (section
+18), because a reducer must not do anything but work out the new state.
 
 ---
 
@@ -524,6 +557,9 @@ export const store = configureStore({
 export type RootState = ReturnType<typeof store.getState>;  // the shape of the whole state
 export type AppDispatch = typeof store.dispatch;            // the type of dispatch
 ```
+
+This is item 2's version. Item 3 added two things to this file: reading the saved token when the app
+starts, and a listener that saves and removes it. Section 18 shows the full file.
 
 **`configureStore`** builds the store. Each key in `reducer` becomes one area of the state, handled
 by its reducer. So the state looks like this:
@@ -663,7 +699,7 @@ settings once, and it uses them for every request.
 
 So the base is either `http://localhost:8080/api/v1` (while developing) or `/api/v1` (in the built
 app). An address starting with `/` and no server name means "the same server this page came from".
-Section 16 shows why both are right.
+Section 20 shows why both are right.
 
 **`prepareHeaders`** runs just before each request is sent. It gets the request's headers and a
 `getState` function that reads the Redux store.
@@ -697,6 +733,10 @@ method and body), returns data of any shape, and returns errors in `fetchBaseQue
 
 Doing this in one place means no screen ever needs its own "what if I'm signed out" code.
 
+**A wrong password goes through here too.** The sign-in call answers 401 when it refuses, so the
+wrapper dispatches `signedOut()` then as well. That's harmless: nobody was signed in, so the token
+was already `null`.
+
 ### Step 3: `createApi`, the object endpoints hang off
 
 `createApi` builds the RTK Query object that the store connected in section 11:
@@ -705,7 +745,8 @@ Doing this in one place means no screen ever needs its own "what if I'm signed o
 - `baseQuery` is the wrapper from step 2, so every endpoint gets the base address, the token and
   the 401 handling.
 - `endpoints: () => ({})` is empty on purpose. Each later feature adds its own endpoints with
-  `apiSlice.injectEndpoints(…)`, in its own file. Section 19 shows how.
+  `apiSlice.injectEndpoints(…)`, in its own file. Section 16 shows the first real one, and section
+  23 shows how to add another.
 
 ---
 
@@ -855,13 +896,347 @@ itself: the server's comment says it's encoded so nobody depends on what's insid
 ### Why copy by hand?
 
 Tools exist that generate these types from the server automatically. I chose to copy them by hand:
-there are nine of them, they change rarely, and the comment on each one makes it easy to check
+there are ten of them, they change rarely, and the comment on each one makes it easy to check
 against the C# class. **When a C# DTO changes, its TypeScript copy must be updated by hand too.**
 Nothing checks this automatically. A field the server renamed will quietly arrive as `undefined`.
 
 ---
 
-## 16. The whole journey, start to finish
+## 16. `authApi.ts`: the three sign-in calls
+
+Item 3 added the app's first endpoints. They live in the auth feature's own file, as section 13
+said they would:
+
+```ts
+// app/src/features/auth/authApi.ts
+import { apiSlice } from '../../services/api';
+import type { ApiResponse } from '../../models/common/ApiResponse.model';
+import type { SessionDto } from '../../models/sessions/SessionDto.model';
+import type { UserDto } from '../../models/users/UserDto.model';
+
+export const authApi = apiSlice.injectEndpoints({
+  endpoints: (build) => ({
+    signIn: build.mutation<ApiResponse<SessionDto>, { userName: string; password: string }>({
+      query: (body) => ({ url: '/sessions', method: 'POST', body }),      // POST /api/v1/sessions
+    }),
+    signOut: build.mutation<ApiResponse<boolean>, void>({
+      query: () => ({ url: '/sessions/current', method: 'DELETE' }),       // DELETE /api/v1/sessions/current
+    }),
+    getCurrentUser: build.query<ApiResponse<UserDto>, void>({
+      query: () => '/users/me',                                            // GET /api/v1/users/me
+    }),
+  }),
+});
+
+export const { useSignInMutation, useSignOutMutation, useGetCurrentUserQuery } = authApi;
+```
+
+**Queries and mutations.** RTK Query has two kinds of endpoint:
+
+| Kind | Used for | When it runs | Hook it makes |
+|---|---|---|---|
+| `build.query` | Reading data | As soon as a component uses the hook, and the answer is saved for others | `useGetCurrentUserQuery()` returns `{ data, isLoading, error }` |
+| `build.mutation` | Changing something on the server | Only when you call the function the hook gives you | `useSignInMutation()` returns `[signIn, { isLoading }]` |
+
+Signing in and out change the server's list of sessions, so they're mutations. "Who am I" only reads,
+so it's a query.
+
+**The two types in angle brackets** are what the server sends back, and what you pass in. For
+`signIn`, the answer is an `ApiResponse<SessionDto>` and the input is a user name and a password.
+`void` means "no input".
+
+**`body`** is sent as JSON. RTK Query turns `{ userName: 'admin', password: '…' }` into the request
+body and sets the `Content-Type: application/json` header itself.
+
+**What the server sends back.** These come from `SessionsController` and `UsersController`:
+
+| Call | Success | Refused |
+|---|---|---|
+| `POST /sessions` | 201, `data` is `{ token, expiresAt }` | 401 for every refusal (wrong name, wrong password, locked account), so the reply never says which. 400 if a field is empty. |
+| `DELETE /sessions/current` | 200, `data` is `true` | 401 if the session has already ended |
+| `GET /users/me` | 200, `data` is the `UserDto`: id, name, role, status | 401 if the session has ended |
+
+`SessionDto` is the tenth model file:
+
+```ts
+// app/src/models/sessions/SessionDto.model.ts
+/** Matches Aurum.App.DTOs.Sessions.SessionDto */
+export interface SessionDto {
+  token: string;        // the secret that proves you're signed in
+  expiresAt: string;    // when the session ends if no request arrives; each request moves it later
+}
+```
+
+The app doesn't use `expiresAt`. The server decides when a session has ended, and says so with a 401.
+
+---
+
+## 17. The sign-in screen
+
+`app/app/sign-in.tsx` is now a real form. In full:
+
+```tsx
+// app/app/sign-in.tsx
+import { useState } from 'react';
+import { Redirect } from 'expo-router';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSignInMutation } from '../src/features/auth/authApi';
+import { signedIn } from '../src/features/auth/authSlice';
+import { useAppDispatch } from '../src/hooks/useAppDispatch';
+import { useAppSelector } from '../src/hooks/useAppSelector';
+
+export default function SignIn() {
+  const dispatch = useAppDispatch();
+  const token = useAppSelector((state) => state.auth.token);
+  const [signIn, { isLoading }] = useSignInMutation();
+  const [userName, setUserName] = useState('');                 // what's typed in each box
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);      // the message under the boxes
+
+  if (token) return <Redirect href="/" />;                      // signed in? go to the dashboard
+
+  const submit = async () => {
+    setError(null);
+    const result = await signIn({ userName, password });        // POST /api/v1/sessions
+    if (result.data?.data) {
+      dispatch(signedIn(result.data.data.token));               // store the token
+      return;
+    }
+    const status = result.error && 'status' in result.error ? result.error.status : null;
+    if (status === 401) setError('Wrong user name or password, or the account is locked.');
+    else if (status === 400) setError('Enter a user name and a password.');
+    else setError("Couldn't sign in. Check the server is running, then try again.");
+  };
+
+  return (
+    <View style={styles.root}>
+      <Text style={styles.title}>Sign in to Aurum</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="User name"
+        value={userName}
+        onChangeText={setUserName}
+        autoCapitalize="none"
+        autoComplete="username"
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="Password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="current-password"
+        onSubmitEditing={submit}
+      />
+      {error && <Text style={styles.error}>{error}</Text>}
+      <Pressable style={styles.button} onPress={submit} disabled={isLoading}>
+        <Text style={styles.buttonText}>{isLoading ? 'Signing in…' : 'Sign in'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+```
+
+(The styles at the bottom of the file are left out here.)
+
+**`useState`** is React's own way for one component to remember a value between redraws. The form's
+text and its error message are only needed on this screen, so they stay here and not in Redux
+(`docs/best-practices-redux.md`, section 3.3). Calling a setter, such as `setUserName`, stores the
+new value and redraws the screen.
+
+**The inputs.** React Native has no `<input>` tag. `TextInput` is its text box, and on the web
+React Native Web turns it into an `<input>`.
+
+- `value` and `onChangeText` together make a *controlled input*: the box always shows what's in
+  state, and every keystroke updates state.
+- `secureTextEntry` hides the password as dots. On the web it becomes `type="password"`.
+- `autoComplete` tells the browser which saved login to offer.
+- `autoCapitalize="none"` stops phones capitalising the first letter of the user name.
+- `onSubmitEditing` runs when Enter is pressed in the password box, so you don't have to click.
+
+**`Pressable`** is React Native's clickable box; `onPress` runs on a click or a tap. `disabled`
+stops a second click while the first sign-in is still being checked.
+
+**`{error && <Text>…</Text>}`** draws the message only when `error` isn't `null`. It's the usual
+React way to show something only sometimes.
+
+**What `submit` does, step by step:**
+
+1. Clears any old message.
+2. Calls `signIn(…)`, the function `useSignInMutation` gave it, and waits for the answer. The result
+   has either `data` (it worked) or `error` (it didn't). It never throws.
+3. If it worked, `result.data.data` is the `SessionDto` (the first `data` is RTK Query's, the second
+   is the one inside `ApiResponse`). It dispatches `signedIn(token)`.
+4. If not, it picks a message from the status code. `'status' in result.error` is there because
+   RTK Query has two kinds of error: an answer from the server (which has a `status`), and a crash
+   in the app's own code (which doesn't).
+
+**There's no "go to the dashboard" call.** After `signedIn`, the token is in the store. The screen
+redraws, reaches `if (token) return <Redirect href="/" />`, and the router moves to `/`. The same
+line sends someone who opens `/sign-in` while already signed in straight to the dashboard.
+
+**The `if (token)` line comes after every hook.** React needs a component to call the same hooks,
+in the same order, every time it draws. An early `return` above a `useState` would skip it on some
+draws, and React would stop with an error.
+
+**No register screen.** The first account is still made once with curl, as before (the todo list
+leaves it out on purpose):
+
+```bash
+curl -X POST http://localhost:8080/api/v1/users \
+  -H 'Content-Type: application/json' \
+  -d '{"userName":"admin","password":"<a long password>"}'
+```
+
+The password needs at least 12 characters. The first account becomes the Admin. The root README has
+the same command.
+
+---
+
+## 18. Keeping the token between visits: `localStorage` and a listener
+
+Item 2 kept the token only in the store, so a page reload signed you out. Item 3 keeps it in the
+browser's `localStorage`: a small store of text the browser keeps for each website, which survives
+reloads and closing the tab. All of that code is in `store/index.ts`:
+
+```ts
+// app/src/store/index.ts
+import { configureStore, createListenerMiddleware } from '@reduxjs/toolkit';
+import authReducer, { signedIn, signedOut } from '../features/auth/authSlice';
+import { apiSlice } from '../services/api';
+
+const TOKEN_KEY = 'aurum.token';                                  // the name it's saved under
+
+const listenerMiddleware = createListenerMiddleware();
+
+listenerMiddleware.startListening({
+  actionCreator: signedIn,                                        // after every signedIn…
+  effect: (action) => localStorage.setItem(TOKEN_KEY, action.payload),   // …save the token
+});
+
+listenerMiddleware.startListening({
+  actionCreator: signedOut,                                       // after every signedOut…
+  effect: (_action, listenerApi) => {
+    localStorage.removeItem(TOKEN_KEY);                           // …forget the token
+    listenerApi.dispatch(apiSlice.util.resetApiState());          // …and every saved server answer
+  },
+});
+
+export const store = configureStore({
+  reducer: {
+    auth: authReducer,
+    [apiSlice.reducerPath]: apiSlice.reducer,
+  },
+  preloadedState: { auth: { token: localStorage.getItem(TOKEN_KEY) } },  // start with the saved token
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware().prepend(listenerMiddleware.middleware).concat(apiSlice.middleware),
+});
+```
+
+**`localStorage`** has three calls used here: `setItem(name, text)`, `getItem(name)` (which gives
+`null` if nothing is saved) and `removeItem(name)`. It only exists in browsers. That's fine while
+the app is web-only; phones will use `expo-secure-store` instead (decision D-40).
+
+**`preloadedState`** is the state the store starts with. Reading the saved token here means the very
+first draw already knows whether someone is signed in. So a reload on the dashboard stays on the
+dashboard, and doesn't flash the sign-in screen first.
+
+**A listener** is code that runs after a given action has gone through the reducers.
+`createListenerMiddleware` makes the middleware, `startListening` adds a listener, and
+`.prepend(…)` puts it into the store. This is the place for *side effects*: things an action
+should cause beyond changing the state, like writing to `localStorage`. They don't belong in a
+reducer, because a reducer must only work out the new state (section 10).
+
+Doing it in a listener also means it happens however the action was sent. `signedOut` comes from
+three places: the Sign out button (section 19), the 401 wrapper (section 13), and in later items,
+the live connection. Each one only dispatches `signedOut()`, and the listener does the rest.
+
+**`resetApiState()`** throws away every answer RTK Query has saved. Without it, the next person to
+sign in on the same browser would briefly see the previous person's name, because RTK Query would
+hand out its saved `/users/me` answer instead of asking again.
+
+**The risk, written down in D-40.** Any script running in the page can read `localStorage`. If
+someone managed to inject a script (an attack called *cross-site scripting*, or XSS), they could
+copy the token. That's accepted for a single-user app. Eight hours with no request still ends the
+session on the server (D-31), so a stolen token doesn't last forever.
+
+---
+
+## 19. The header: who's signed in, and signing out
+
+The `(signed-in)` layout from section 8 now draws a header above every signed-in screen, with the
+user's name and role and a Sign out link:
+
+```tsx
+// app/app/(signed-in)/_layout.tsx
+import { Redirect, Slot } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useGetCurrentUserQuery, useSignOutMutation } from '../../src/features/auth/authApi';
+import { signedOut } from '../../src/features/auth/authSlice';
+import { useAppDispatch } from '../../src/hooks/useAppDispatch';
+import { useAppSelector } from '../../src/hooks/useAppSelector';
+
+export default function SignedInLayout() {
+  const dispatch = useAppDispatch();
+  const token = useAppSelector((state) => state.auth.token);
+  const { data } = useGetCurrentUserQuery(undefined, { skip: !token });   // GET /users/me
+  const [signOut] = useSignOutMutation();
+
+  if (!token) return <Redirect href="/sign-in" />;      // the same check as before
+
+  const user = data?.data;                              // undefined until the answer arrives
+
+  const onSignOut = async () => {
+    await signOut();                                    // DELETE /sessions/current
+    dispatch(signedOut());                              // then forget the token here
+  };
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.header}>
+        <Text>{user ? `${user.userName} · ${user.role}` : ''}</Text>
+        <Pressable onPress={onSignOut}>
+          <Text style={styles.signOut}>Sign out</Text>
+        </Pressable>
+      </View>
+      <Slot />
+    </View>
+  );
+}
+```
+
+**Where `/users/me` is called.** The todo list says "sign in, then get `/users/me` for the name and
+role". It's called here, not on the sign-in screen, because this layout draws after a sign-in *and*
+after a reload. A reload starts with a saved token but no name, and this way both cases fetch it the
+same way. The answer is saved by RTK Query, so a later screen that needs the role (the Admin
+screens, item 9) can call `useGetCurrentUserQuery()` and get it without a second request.
+
+**`skip: !token`** tells RTK Query not to send the request when there's no token. The hook still has
+to be called on every draw (hooks can't sit behind an `if`), so `skip` is how it's turned off.
+Without it, a signed-out draw would ask for `/users/me` with no token, get a 401, and dispatch
+`signedOut` again for nothing.
+
+**`user ? … : ''`** shows nothing while the answer is on its way, then the name and role, for example
+`admin · Admin`.
+
+**Signing out is two steps.**
+
+1. `await signOut()` asks the server to end this session. Other sessions of the same user, on other
+   devices, carry on.
+2. `dispatch(signedOut())` clears the token. The listener (section 18) removes it from
+   `localStorage` and clears the saved answers, and this layout redraws and redirects to
+   `/sign-in`.
+
+Step 2 runs even if step 1 fails, because `signOut()` never throws. If the server can't be reached,
+you're still signed out in this browser, and the session ends on the server by itself after 8 hours
+with no requests.
+
+The flexbox from section 7 lays out the header: `flexDirection: 'row'` puts the name and the link
+side by side, and `justifyContent: 'space-between'` pushes them to opposite ends.
+
+---
+
+## 20. The whole journey, start to finish
 
 Here's what happens when someone opens the app, from the first request to the first screen.
 
@@ -879,16 +1254,41 @@ RootLayout (_layout.tsx)
    │ 3. Wraps everything in <Provider store>, draws the frame and the disclaimer.
    ▼
 SignedInLayout ((signed-in)/_layout.tsx)
-   │ 4. Reads state.auth.token → null (nothing has signed in).
-   │ 5. Returns <Redirect href="/sign-in" />.
+   │ 4. Reads state.auth.token. The store started with whatever localStorage held (section 18).
+   │ 5. No token? Returns <Redirect href="/sign-in" />.
    ▼
 Address changes to /sign-in
    │ 6. The router draws sign-in.tsx inside RootLayout.
    ▼
-Screen shows "Sign in", with the disclaimer underneath.
+The sign-in form, with the disclaimer underneath.
 ```
 
-When screens start calling the server (later items), a request goes like this:
+Signing in and out from there:
+
+```text
+Sign-in form: user name, password, Enter
+   │ 1. POST /api/v1/sessions             → 201 with the token   (or 401: message under the form)
+   │ 2. dispatch(signedIn(token))
+   │      └─ listener: localStorage.setItem('aurum.token', token)
+   │ 3. The screen redraws, finds a token, <Redirect href="/" />
+   ▼
+SignedInLayout
+   │ 4. GET /api/v1/users/me              → the name and role in the header
+   │ 5. Draws the dashboard in <Slot />
+   ▼
+Click "Sign out"
+   │ 6. DELETE /api/v1/sessions/current   → this session ends on the server
+   │ 7. dispatch(signedOut())
+   │      └─ listener: localStorage.removeItem, resetApiState()
+   │ 8. The layout redraws, finds no token, <Redirect href="/sign-in" />
+   ▼
+Back on the sign-in form
+```
+
+A reload while signed in skips steps 1 to 3: the token comes from `localStorage`, and the layout
+goes straight to step 4.
+
+Every request to the server, the sign-in calls included, goes like this:
 
 ```text
 Screen asks for "/price/live"
@@ -930,7 +1330,7 @@ applies, and the API turns it off outside development.
 
 ---
 
-## 17. Running it
+## 21. Running it
 
 You need Node.js and, for the API, Docker.
 
@@ -944,11 +1344,19 @@ npm install          # first time only, or after package.json changes
 npm run web          # runs: expo start --web
 ```
 
-Expo prints an address, normally `http://localhost:8081`. Open it.
+Expo prints an address, normally `http://localhost:8081`. Open it. If there's no account yet, make
+one with the curl command in section 17.
 
-**Expected result (not run):** the address changes to `/sign-in`. The page shows the text "Sign in"
-at the top and the financial disclaimer at the bottom, above a thin grey line. Going to `/` by hand
-sends you back to `/sign-in`, because no one is signed in.
+**Expected result (not run):**
+
+1. The address changes to `/sign-in`, showing the form, with the financial disclaimer at the bottom.
+2. A wrong password shows "Wrong user name or password, or the account is locked." under the form.
+3. The right password moves to `/`, with your name and role in the header and "Dashboard" below it.
+4. A reload stays on `/`, still signed in.
+5. "Sign out" goes back to `/sign-in`, and a reload stays there.
+
+Your browser's developer tools show the saved token under Application → Local Storage →
+`http://localhost:8081` → `aurum.token`. It appears after step 3 and goes after step 5.
 
 To build the files the way the web container does:
 
@@ -959,25 +1367,20 @@ npx expo export --platform web     # writes the finished site to app/dist/
 
 ---
 
-## 18. What is not built yet
+## 22. What is not built yet
 
-This change is the skeleton only. These gaps are expected, and each is a later item in
-`ops/phase-4-todo.md`:
+These gaps are expected, and each is a later item in `ops/phase-4-todo.md`:
 
-- **Nothing can sign in yet.** There's no sign-in form and no action that stores a token, so the
-  token is always `null` and every visit ends on `/sign-in`.
-- **No endpoints are defined.** `apiSlice` has an empty `endpoints` list. No screen calls the server
-  yet, so the 401 handling has never run against the real API.
-- **The token is kept only in memory.** Reloading the page loses it. Whether to keep it between
-  visits, and where, is a later decision.
-- **The dashboard and sign-in screens are placeholders** showing one word each.
+- **The dashboard is a placeholder** showing one word.
+- **There's no register screen.** The first account is made with curl (section 17), on purpose.
+- **Only the sign-in calls exist.** No price, move or explanation endpoints yet.
 - **Signing out on a closed live connection** (SignalR, the server's live-update channel) is not
   handled; finding 7 asks for it in a later item.
 - **No tests** cover these files yet.
 
 ---
 
-## 19. How to add the next thing
+## 23. How to add the next thing
 
 ### A new screen that needs sign-in
 
@@ -1000,7 +1403,8 @@ Square brackets in a file name, like `[id].tsx`, make that part of the address a
 ### A call to the server
 
 Add the endpoint in its feature's own file, using `injectEndpoints`, and use the hook RTK Query
-generates. This is an example of the pattern; the real price endpoints are a later item.
+generates. `features/auth/authApi.ts` (section 16) is the real example to copy. Here is the same
+pattern for prices, which are a later item:
 
 ```ts
 // app/src/features/prices/pricesApi.ts  (example, not in the code yet)
@@ -1040,7 +1444,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 
 ---
 
-## 20. Words used in this tutorial
+## 24. Words used in this tutorial
 
 | Word | Meaning |
 |---|---|
@@ -1055,9 +1459,14 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 | **group** | A folder in brackets, like `(signed-in)`, that shares a layout but isn't part of the address. |
 | **hook** | A React function starting with `use`, called inside a component. |
 | **layout** | A `_layout.tsx` file: the frame drawn around every screen in its folder. |
+| **listener** | Redux Toolkit code that runs after a given action, used for side effects such as saving to `localStorage`. |
+| **`localStorage`** | Text the browser keeps for each website, which survives reloads and closing the tab. |
 | **middleware** | Code that sees every Redux action before the reducers do. |
+| **mutation** | An RTK Query endpoint that changes something on the server, sent only when you call it. |
+| **query** | An RTK Query endpoint that reads data, sent as soon as a component uses its hook. |
 | **reducer** | A function that takes the current state and an action and returns the new state. |
 | **selector** | A function that picks one value out of the Redux state. |
+| **side effect** | Anything an action causes beyond changing the state, such as writing to `localStorage`. |
 | **single-page app** | A website that loads one HTML page and then draws every screen with JavaScript. |
 | **slice** | One area of the Redux state, with its reducer and actions defined together. |
 | **`Slot`** | The spot in a layout where the current screen is drawn. |
