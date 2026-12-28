@@ -82,7 +82,8 @@ Here is what that looks like for the disclaimer at the bottom of every screen:
 ## 2. What changed, at a glance
 
 Before this change, `app/` was an empty shell. `index.ts` started the app, and `App.tsx` drew one
-placeholder screen showing a summary of the made-up price data in `src/fixture/`.
+placeholder screen showing a summary of made-up price data. (That data's generator, `src/fixture/`,
+has since been deleted.)
 
 After this change, `app/` has the skeleton every later screen will hang off: a router, a sign-in
 check, a shared store, a single way to call the server, and TypeScript types that match the
@@ -98,15 +99,18 @@ app/
 │
 ├── app/                             NEW   every file here is a screen or a layout
 │   ├── _layout.tsx                        the frame around every screen
-│   ├── sign-in.tsx                        the sign-in screen (the form came in item 3)
+│   ├── index.tsx                          sends / to /dashboard
+│   ├── sign-in.tsx                        the address /sign-in; the screen is in src/screens/
 │   └── (signed-in)/                       screens that need a signed-in user
 │       ├── _layout.tsx                    sends you to /sign-in if you're not signed in;
 │       │                                  since item 3, also the header with Sign out
-│       └── index.tsx                      the dashboard (a placeholder for now)
+│       └── dashboard.tsx                  the address /dashboard; the screen is in src/screens/
 │
 └── src/
-    ├── fixture/                     UNCHANGED  the made-up price generator
-    ├── store/index.ts               NEW   the Redux store
+    ├── screens/                     what each screen draws
+    │   ├── SignIn.tsx                     the sign-in form (item 3)
+    │   └── Dashboard.tsx                  the dashboard (a placeholder for now)
+    ├── store/aurumStore.ts          NEW   the Redux store
     ├── features/auth/authSlice.ts   NEW   the sign-in token
     ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
     ├── hooks/
@@ -126,7 +130,7 @@ One thing that trips people up: there are **two folders called `app`**. The oute
 whole front-end project. The inner `app/app/` is the folder Expo Router reads screens from. Expo
 Router insists on that name, so it can't be renamed to something clearer.
 
-The rest of the code (state, server calls, types) lives in `app/src/`, outside the router's
+The rest of the code (screens, state, server calls, types) lives in `app/src/`, outside the router's
 folder. That matters: Expo Router treats every file in `app/app/` as a screen, so a helper file put
 there by mistake would become a web address.
 
@@ -243,9 +247,8 @@ the same job as the old `index.ts`, but instead of drawing one fixed component i
 3. Looks at the address the browser is on.
 4. Draws the matching screen, inside its layouts (section 7).
 
-So `App.tsx` and `index.ts` were deleted, not moved. Their job is now done by the router. The made-up
-price generator that `App.tsx` used, `src/fixture/`, stays: later work will use it for tests and
-for drawing a chart before the real data is wired up.
+So `App.tsx` and `index.ts` were deleted, not moved. Their job is now done by the router.
+The made-up price generator that `App.tsx` used, `src/fixture/`, has been deleted too: nothing uses it.
 
 ---
 
@@ -257,9 +260,10 @@ is no separate file listing the addresses.
 | File | Address it answers to | What it is |
 |---|---|---|
 | `app/app/_layout.tsx` | (none) | The frame around every screen |
+| `app/app/index.tsx` | `/` | Sends you on to `/dashboard` |
 | `app/app/sign-in.tsx` | `/sign-in` | The sign-in screen |
 | `app/app/(signed-in)/_layout.tsx` | (none) | The frame around signed-in screens |
-| `app/app/(signed-in)/index.tsx` | `/` | The dashboard |
+| `app/app/(signed-in)/dashboard.tsx` | `/dashboard` | The dashboard |
 
 Three naming rules explain that table:
 
@@ -273,30 +277,46 @@ And one rule about folders:
 
 4. **A folder name in brackets, like `(signed-in)`, is left out of the address.** It is called a
    *group*. It exists only to give a set of screens a shared layout. That's why
-   `(signed-in)/index.tsx` answers to `/`, not `/signed-in`.
+   `(signed-in)/dashboard.tsx` answers to `/dashboard`, not `/signed-in/dashboard`.
 
-Each screen file must have a `default` export, which is the component the router draws:
+**The files in `app/app/` only set the addresses.** What a screen draws lives in `app/src/screens/`,
+under a name that says what it is. The route file passes that screen on to the router in one line:
 
 ```tsx
-// app/app/sign-in.tsx
-import { Text } from 'react-native';
-
-export default function SignIn() {      // "export default" is how the router finds it
-  return <Text>Sign in</Text>;           // a placeholder: the real form is a later item
-}
+// app/app/(signed-in)/dashboard.tsx
+export { default } from '../../src/screens/Dashboard';   // hand the router this screen
 ```
 
 ```tsx
-// app/app/(signed-in)/index.tsx
+// app/src/screens/Dashboard.tsx
 import { Text } from 'react-native';
 
-export default function Dashboard() {
+export default function Dashboard() {    // "export default" is how the router finds it
   return <Text>Dashboard</Text>;         // a placeholder: the real dashboard is a later item
 }
 ```
 
+`sign-in.tsx` does the same for `src/screens/SignIn.tsx`. Every route file must have a `default`
+export, which is the component the router draws.
+
+The dashboard's address is `/dashboard`, so something must still answer to `/`. That is all
+`index.tsx` does:
+
+```tsx
+// app/app/index.tsx
+import { Redirect } from 'expo-router';
+
+export default function Index() {
+  return <Redirect href="/dashboard" />;
+}
+```
+
+If you're signed out, `/dashboard` then sends you on to `/sign-in` (section 8).
+
+The `_layout.tsx` files stay whole in `app/app/`. They are frames around screens, not screens.
+
 Both screens were placeholders on purpose: item 2 built the skeleton only. Item 3 replaced
-`sign-in.tsx` with the real form (section 17). The dashboard is still a placeholder; it's item 5 in
+the sign-in one with the real form (section 17). The dashboard is still a placeholder; it's item 5 in
 `ops/phase-4-todo.md`.
 
 ---
@@ -312,7 +332,7 @@ disclaimer on every screen.
 import { Slot } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Provider } from 'react-redux';
-import { store } from '../src/store';
+import { store } from '../src/store/aurumStore';
 
 export default function RootLayout() {
   return (
@@ -364,7 +384,7 @@ everything except the disclaimer, and the disclaimer sits at the bottom at its n
 ```
 
 **4. `<Slot />`.** `Slot` comes from Expo Router. It marks the spot where the current screen (or the
-next layout down) is drawn. When the address changes from `/sign-in` to `/`, only what's inside the
+next layout down) is drawn. When the address changes from `/sign-in` to `/dashboard`, only what's inside the
 `Slot` changes; the disclaimer stays put.
 
 Expo Router also offers `Stack` and `Tabs` in place of `Slot`. They add a header bar with a back
@@ -540,7 +560,7 @@ The slice still only changes the state. Saving the token in the browser happens 
 ## 11. The store: putting the pieces together
 
 ```ts
-// app/src/store/index.ts
+// app/src/store/aurumStore.ts
 import { configureStore } from '@reduxjs/toolkit';
 import authReducer from '../features/auth/authSlice';
 import { apiSlice } from '../services/api';
@@ -603,7 +623,7 @@ The two hook files fix that once:
 ```ts
 // app/src/hooks/useAppSelector.ts
 import { useSelector } from 'react-redux';
-import type { RootState } from '../store';
+import type { RootState } from '../store/aurumStore';
 
 export const useAppSelector = useSelector.withTypes<RootState>();
 ```
@@ -611,7 +631,7 @@ export const useAppSelector = useSelector.withTypes<RootState>();
 ```ts
 // app/src/hooks/useAppDispatch.ts
 import { useDispatch } from 'react-redux';
-import type { AppDispatch } from '../store';
+import type { AppDispatch } from '../store/aurumStore';
 
 export const useAppDispatch = useDispatch.withTypes<AppDispatch>();
 ```
@@ -654,7 +674,7 @@ Every request from the app to the Aurum server goes through this file. It does t
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { signedOut } from '../features/auth/authSlice';
-import type { RootState } from '../store';
+import type { RootState } from '../store/aurumStore';
 
 // Step 1: the basic request sender.
 const rawBaseQuery = fetchBaseQuery({
@@ -973,17 +993,18 @@ The app doesn't use `expiresAt`. The server decides when a session has ended, an
 
 ## 17. The sign-in screen
 
-`app/app/sign-in.tsx` is now a real form. In full:
+The sign-in screen, `app/src/screens/SignIn.tsx`, is now a real form. The route file
+`app/app/sign-in.tsx` only points to it (section 6). In full:
 
 ```tsx
-// app/app/sign-in.tsx
+// app/src/screens/SignIn.tsx
 import { useState } from 'react';
 import { Redirect } from 'expo-router';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSignInMutation } from '../src/features/auth/authApi';
-import { signedIn } from '../src/features/auth/authSlice';
-import { useAppDispatch } from '../src/hooks/useAppDispatch';
-import { useAppSelector } from '../src/hooks/useAppSelector';
+import { useSignInMutation } from '../features/auth/authApi';
+import { signedIn } from '../features/auth/authSlice';
+import { useAppDispatch } from '../hooks/useAppDispatch';
+import { useAppSelector } from '../hooks/useAppSelector';
 
 export default function SignIn() {
   const dispatch = useAppDispatch();
@@ -993,7 +1014,7 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);      // the message under the boxes
 
-  if (token) return <Redirect href="/" />;                      // signed in? go to the dashboard
+  if (token) return <Redirect href="/dashboard" />;             // signed in? go to the dashboard
 
   const submit = async () => {
     setError(null);
@@ -1072,7 +1093,7 @@ React way to show something only sometimes.
    in the app's own code (which doesn't).
 
 **There's no "go to the dashboard" call.** After `signedIn`, the token is in the store. The screen
-redraws, reaches `if (token) return <Redirect href="/" />`, and the router moves to `/`. The same
+redraws, reaches `if (token) return <Redirect href="/dashboard" />`, and the router moves to `/dashboard`. The same
 line sends someone who opens `/sign-in` while already signed in straight to the dashboard.
 
 **The `if (token)` line comes after every hook.** React needs a component to call the same hooks,
@@ -1097,10 +1118,10 @@ the same command.
 
 Item 2 kept the token only in the store, so a page reload signed you out. Item 3 keeps it in the
 browser's `localStorage`: a small store of text the browser keeps for each website, which survives
-reloads and closing the tab. All of that code is in `store/index.ts`:
+reloads and closing the tab. All of that code is in `store/aurumStore.ts`:
 
 ```ts
-// app/src/store/index.ts
+// app/src/store/aurumStore.ts
 import { configureStore, createListenerMiddleware } from '@reduxjs/toolkit';
 import authReducer, { signedIn, signedOut } from '../features/auth/authSlice';
 import { apiSlice } from '../services/api';
@@ -1248,7 +1269,8 @@ Browser at http://localhost:8081/
    │ 1. Expo's development server sends index.html and the JavaScript.
    ▼
 expo-router/entry runs
-   │ 2. Reads app/app/, finds that "/" is (signed-in)/index.tsx.
+   │ 2. Reads app/app/, finds that "/" is index.tsx, which redirects to /dashboard,
+   │    and that "/dashboard" is (signed-in)/dashboard.tsx.
    ▼
 RootLayout (_layout.tsx)
    │ 3. Wraps everything in <Provider store>, draws the frame and the disclaimer.
@@ -1270,7 +1292,7 @@ Sign-in form: user name, password, Enter
    │ 1. POST /api/v1/sessions             → 201 with the token   (or 401: message under the form)
    │ 2. dispatch(signedIn(token))
    │      └─ listener: localStorage.setItem('aurum.token', token)
-   │ 3. The screen redraws, finds a token, <Redirect href="/" />
+   │ 3. The screen redraws, finds a token, <Redirect href="/dashboard" />
    ▼
 SignedInLayout
    │ 4. GET /api/v1/users/me              → the name and role in the header
@@ -1351,8 +1373,8 @@ one with the curl command in section 17.
 
 1. The address changes to `/sign-in`, showing the form, with the financial disclaimer at the bottom.
 2. A wrong password shows "Wrong user name or password, or the account is locked." under the form.
-3. The right password moves to `/`, with your name and role in the header and "Dashboard" below it.
-4. A reload stays on `/`, still signed in.
+3. The right password moves to `/dashboard`, with your name and role in the header and "Dashboard" below it.
+4. A reload stays on `/dashboard`, still signed in.
 5. "Sign out" goes back to `/sign-in`, and a reload stays there.
 
 Your browser's developer tools show the saved token under Application → Local Storage →
@@ -1384,17 +1406,23 @@ These gaps are expected, and each is a later item in `ops/phase-4-todo.md`:
 
 ### A new screen that needs sign-in
 
-Add a file inside `app/app/(signed-in)/`. It's protected automatically.
+Write the screen in `app/src/screens/`, then add a one-line route file inside `app/app/(signed-in)/`.
+The route file sets the address, and the folder protects it automatically.
 
 ```tsx
-// app/app/(signed-in)/explanations/[id].tsx  →  answers to /explanations/12, /explanations/13, …
+// app/src/screens/Explanation.tsx  (example, not in the code yet)
 import { Text } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
-export default function ExplanationScreen() {
+export default function Explanation() {
   const { id } = useLocalSearchParams<{ id: string }>();   // "12" from /explanations/12
   return <Text>Explanation {id}</Text>;
 }
+```
+
+```tsx
+// app/app/(signed-in)/explanations/[id].tsx  →  answers to /explanations/12, /explanations/13, …
+export { default } from '../../../src/screens/Explanation';
 ```
 
 Square brackets in a file name, like `[id].tsx`, make that part of the address a variable.
@@ -1436,7 +1464,7 @@ in its controller before writing it.
 ### A new piece of shared state
 
 Add a slice in `app/src/features/<area>/<area>Slice.ts` (copy the shape of `authSlice.ts`), then
-add its reducer to `reducer` in `app/src/store/index.ts`. `RootState` updates itself, and
+add its reducer to `reducer` in `app/src/store/aurumStore.ts`. `RootState` updates itself, and
 `useAppSelector` sees the new area straight away.
 
 Not everything belongs in Redux. Data only one screen uses, like the text in a form field, stays in

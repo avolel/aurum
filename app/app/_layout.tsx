@@ -1,7 +1,7 @@
 import { Slot } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Provider } from 'react-redux';
-import { store } from '../src/store';
+import { store } from '../src/store/aurumStore';
 
 export default function RootLayout() {
   return (

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Redirect } from 'expo-router';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSignInMutation } from '../src/features/auth/authApi';
-import { signedIn } from '../src/features/auth/authSlice';
-import { useAppDispatch } from '../src/hooks/useAppDispatch';
-import { useAppSelector } from '../src/hooks/useAppSelector';
+import { useSignInMutation } from '../features/auth/authApi';
+import { signedIn } from '../features/auth/authSlice';
+import { useAppDispatch } from '../hooks/useAppDispatch';
+import { useAppSelector } from '../hooks/useAppSelector';
 
 export default function SignIn() {
   const dispatch = useAppDispatch();
@@ -14,7 +14,7 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  if (token) return <Redirect href="/" />;
+  if (token) return <Redirect href="/dashboard" />;
 
   const submit = async () => {
     setError(null);

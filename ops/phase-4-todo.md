@@ -1,8 +1,7 @@
 # Phase 4 — The web app (phones come later)
 
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
-figures and sign-in, with no screen at all. `app/` is an Expo shell holding a made-up price
-generator (`app/src/fixture/`) and nothing else. See `ops/decisions/decisions.md` for what's
+figures and sign-in, with no screen at all. `app/` started as an empty Expo shell. See `ops/decisions/decisions.md` for what's
 already decided. Items 0 to 3 are done, except item 1's check against the real API. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
@@ -140,7 +139,8 @@ Each with the reason the existing ones don't cover it.
       `CursorPage<T>`. Each has a comment naming the C# class it copies (`best-practices.md`,
       habit 2).
 - [x] The financial disclaimer on every screen, in the layout (BR-12).
-- [x] `App.tsx` and `index.ts` replaced with the router entry. `src/fixture/` stays.
+- [x] `App.tsx` and `index.ts` replaced with the router entry. `src/fixture/`, the made-up price
+      generator, stayed at first and has since been deleted.
 
 ---
 
@@ -180,9 +180,10 @@ Each with the reason the existing ones don't cover it.
 - [ ] `lightweight-charts` on the web only, in a `.web.tsx` file, so phones later get their own.
 - [ ] Loads `/api/v1/price/history` page by page, by cursor.
 - [ ] Adds live prices to the end with no duplicates and never going back in time.
-- [ ] **Shows weekend gaps as gaps, not straight lines** (the fixture's whole point, `app/README.md`).
+- [ ] **Shows weekend gaps as gaps, not straight lines** (a line
+      across a market close shows price movement that never happened).
 - [ ] Time range buttons kept in the web address.
-- [ ] Build brief, with failing tests built on `generateGoldTicks()`.
+- [ ] Build brief, with failing tests built on a short list of prices with a weekend gap in it.
 
 ---
 

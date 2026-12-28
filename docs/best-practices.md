@@ -1,8 +1,7 @@
 # Aurum — TypeScript and React Native: mistakes to avoid and habits to keep
 
-> **None of this exists yet.** This guide was written for a larger, finished app. Aurum's `app/`
-> folder is a bare Expo starting point. It holds a placeholder `App.tsx` and a made-up price
-> generator in `src/fixture/`. It has no Redux, no Expo Router, no `src/hooks/`, no models folder.
+> **Most of this isn't built yet.** This guide was written for a larger, finished app. Aurum's `app/`
+> folder has the router, the Redux store, typed hooks, models and sign-in, and little else.
 > Treat this as the target for the Phase 4 web app (`ops/phase-4-todo.md`), not as a description of
 > code you can import today. Parts about alerts and phones describe the later phone phase. Check a
 > path exists before relying on it. Examples marked "found in the original app" came from that other

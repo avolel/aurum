@@ -1,7 +1,7 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { signedOut } from '../features/auth/authSlice';
-import type { RootState } from '../store';
+import type { RootState } from '../store/aurumStore';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: `${process.env.EXPO_PUBLIC_API_URL ?? ''}/api/v1`,

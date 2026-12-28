@@ -159,6 +159,9 @@ move" feature. It's the only part of the experiment that still exists. The test 
 screens and the per-library code were deleted, along with the two chart libraries that weren't
 chosen. Phase 4 starts its comparison from that test data and an empty folder.
 
+**Changed 2026-12-28:** the test data generator (`app/src/fixture/`) has been deleted too, because
+nothing used it. Whoever runs the comparison can get it back from git history.
+
 ### What this costs BO-4, not yet paid
 
 BO-4 is the business goal of "one codebase reaching web, iPhone and Android". Using
@@ -1996,7 +1999,7 @@ Turned down:
   minute to that minute, go in a straight line from this price to that one, on this service. A `#`
   note above each row says what the stretch is for. Minutes no row covers are a gap.
 - `TickReplay` turns the rows into one price per minute and adds up to $0.20 of noise. The noise comes
-  from mulberry32, the same seeded number generator as `app/src/fixture/rng.ts`, ported to C#. A
+  from mulberry32, a seeded number generator, ported to C# from `app/src/fixture/rng.ts` (since deleted). A
   fixed seed gives the same prices every run.
 - The replay test sets its own price-move thresholds instead of reading the shipped
   `appsettings.json`.

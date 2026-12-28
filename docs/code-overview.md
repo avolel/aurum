@@ -2210,12 +2210,21 @@ Things to know before writing a test:
 
 ## 15. The app (`app/`)
 
-An empty Expo shell (Expo is a toolkit for building React Native apps for phones and the web).
-`App.tsx` shows a placeholder screen with a summary of fake prices from `src/fixture/generateTicks.ts`.
+The start of the web app, built with Expo (a toolkit for building React Native apps for phones and
+the web). You can sign in and out; the dashboard is still a placeholder.
+
+- `app/app/` holds the addresses. Each route file is one line pointing to a screen. `/` sends you to
+  `/dashboard`, and the `(signed-in)` layout sends you to `/sign-in` if you aren't signed in.
+- `app/src/screens/` holds the screens themselves.
+- `app/src/store/aurumStore.ts` is the Redux store, the one place shared data is kept.
+- `app/src/services/api.ts` is the one place that calls the server.
+
+`docs/react-native-web-tutorial.md` walks through every file.
+
 The chart library is chosen (`lightweight-charts`, D-2) and listed in `app/package.json`, but no code
 uses it yet. The API endpoints the dashboard and the explanation feed need exist (sections 12 and 13);
 the screens come in a later batch of app work. The phone version of the chart is decided in Phase 4 (D-2).
-The app will have to sign in first: every price endpoint and the live connection need a token
+The app has to sign in first: every price endpoint and the live connection need a token
 (section 13).
 
 ---

@@ -1,7 +1,7 @@
 # Redux in React Native: how to organise it
 
-> **None of this exists yet.** There's no Redux in this repository. `app/` is a bare Expo starting
-> point: a placeholder `App.tsx` and a made-up price generator in `src/fixture/`. This guide describes the target for the Phase 4 web app, not code you can use today.
+> **Most of this isn't built yet.** `app/` has the store, the typed hooks, the sign-in slice and the
+> sign-in calls. The rest of this guide describes the target for the Phase 4 web app.
 > Examples use made-up names from this app's domain (prices, alerts, sign-in); alerts come in the
 > later phone phase.
 
@@ -70,7 +70,7 @@ repetitive code and makes the safe patterns the default.
 ### 2.1 Creating the store
 
 ```typescript
-// store/index.ts
+// store/aurumStore.ts
 import { configureStore } from '@reduxjs/toolkit';
 import { setupListeners } from '@reduxjs/toolkit/query';
 import rootReducer from './rootReducer';
@@ -104,12 +104,12 @@ instead of the plain ones.
 ```typescript
 // hooks/useAppDispatch.ts
 import { useDispatch } from 'react-redux';
-import type { AppDispatch } from '../store';
+import type { AppDispatch } from '../store/aurumStore';
 export const useAppDispatch = useDispatch.withTypes<AppDispatch>();
 
 // hooks/useAppSelector.ts
 import { useSelector } from 'react-redux';
-import type { RootState } from '../store';
+import type { RootState } from '../store/aurumStore';
 export const useAppSelector = useSelector.withTypes<RootState>();
 ```
 
@@ -204,7 +204,7 @@ Native: a component only redraws when the specific data it selected changes.
 ```typescript
 // features/prices/pricesSelectors.ts
 import { createSelector } from '@reduxjs/toolkit';
-import { RootState } from '../../store';
+import { RootState } from '../../store/aurumStore';
 
 // Plain selectors: they only read, so no caching needed
 export const selectAlerts = (state: RootState) => state.alerts.items;

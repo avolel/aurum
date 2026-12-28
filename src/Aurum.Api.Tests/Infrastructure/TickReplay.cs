@@ -17,7 +17,7 @@ internal sealed record ReplayStep(PriceQuote Quote, DeltaSnapshot Snapshot, IRea
 /// <remarks>
 /// Each CSV row is <c>fromMinute,toMinute,fromMid,toMid,source</c>: a straight line between the two
 /// mids, one price per minute. Minutes no row covers are a gap. <c>#</c> lines are notes. Noise comes
-/// from mulberry32, the same seeded generator as <c>app/src/fixture/rng.ts</c>, so a given seed
+/// from mulberry32, a seeded random number generator, so a given seed
 /// always gives the same prices.
 /// </remarks>
 internal static class TickReplay
@@ -75,7 +75,7 @@ internal static class TickReplay
         return steps;
     }
 
-    // A port of rng.ts's mulberry32. uint arithmetic wraps like Math.imul and >>> 0.
+    // A port of the JavaScript mulberry32. uint arithmetic wraps like Math.imul and >>> 0.
     private static Func<double> Mulberry32(uint seed)
     {
         var a = seed;
