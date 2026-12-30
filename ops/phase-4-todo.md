@@ -174,7 +174,7 @@ Each with the reason the existing ones don't cover it.
 - [x] Decision D-42 written up.
 - [x] `docs/react-native-web-tutorial.md` updated: section 20 on the live connection, and the
       sections around it.
-- [ ] By hand: one WebSocket to `/hubs/price` after sign-in and after a reload; restart `api` and it
+- [x] By hand: one WebSocket to `/hubs/price` after sign-in and after a reload; restart `api` and it
       reconnects; sign out and it closes.
 
 ---
