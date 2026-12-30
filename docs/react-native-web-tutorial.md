@@ -90,16 +90,21 @@ Here is what that looks like for the disclaimer at the bottom of every screen:
 
 ## 2. What changed, at a glance
 
-Before this change, `app/` was an empty shell. `index.ts` started the app, and `App.tsx` drew one
+This section shows `app/` before Phase 4's item 2 and as it is today. "Item" numbers refer to
+`ops/phase-4-todo.md`. In the tree, NEW, CHANGED and DELETED mean item 2 did it; a later item is
+named.
+
+Before item 2, `app/` was an empty shell. `index.ts` started the app, and `App.tsx` drew one
 placeholder screen showing a summary of made-up price data. (That data's generator, `src/fixture/`,
 has since been deleted.)
 
-After this change, `app/` has the skeleton every later screen will hang off: a router, a sign-in
+Item 2 added the skeleton every later screen hangs off: a router, a sign-in
 check, a shared store, a single way to call the server, and TypeScript types that match the
-server's data.
+server's data. Items 3 to 9 then added the screens.
 
 ```text
 app/
+├── Dockerfile, nginx.conf                 build the app and serve it in the web container (D-41)
 ├── .env.development                 NEW   the server's address while developing
 ├── app.json                         CHANGED  turns on Expo Router
 ├── package.json                     CHANGED  new packages, new starting point
@@ -176,7 +181,7 @@ there by mistake would become a web address.
 "react-native-screens": "~4.26.0",         // Expo Router needs it: native screen containers on phones
 ```
 
-Only the first three are used directly by Aurum's code. The other four are there because Expo
+Of these seven, only the first three are used directly by Aurum's code. The other four are there because Expo
 Router needs them to be installed; Aurum's code never imports them.
 
 Item 4 added the live connection's library, and the tools that run the tests:
@@ -190,6 +195,16 @@ Item 4 added the live connection's library, and the tools that run the tests:
 "jest-expo": "~57.0.6",                    // Jest settings that match Expo's build
 "@types/jest": "29.5.14",                  // tells TypeScript what test, expect and jest are
 ```
+
+Item 6 added the chart's library:
+
+```jsonc
+// app/package.json, "dependencies"
+"lightweight-charts": "^5.2.1",            // draws the price chart, web only (section 22)
+```
+
+`react-native-gesture-handler` and `react-native-reanimated` are also in the file. No code uses them
+yet. They stay for a phone chart you can drag and zoom (`app/README.md`).
 
 **What the version symbols mean:**
 
@@ -301,6 +316,11 @@ is no separate file listing the addresses.
 | `app/app/sign-in.tsx` | `/sign-in` | The sign-in screen |
 | `app/app/(signed-in)/_layout.tsx` | (none) | The frame around signed-in screens |
 | `app/app/(signed-in)/dashboard.tsx` | `/dashboard` | The dashboard |
+| `app/app/(signed-in)/explanations/index.tsx` | `/explanations` | The list of explanations |
+| `app/app/(signed-in)/explanations/[id].tsx` | `/explanations/<id>` | One explanation; `[id]` stands for its number (section 28) |
+| `app/app/(signed-in)/macro.tsx` | `/macro` | The economic figures |
+| `app/app/(signed-in)/users.tsx` | `/users` | The user list, for Admins only |
+| `app/app/(signed-in)/account.tsx` | `/account` | Changing your own password |
 
 Three naming rules explain that table:
 
@@ -702,7 +722,7 @@ loop at run time.
 
 Every request from the app to the Aurum server goes through this file. It does three things:
 
-1. Puts `/api/v1` in front of every address, so screens ask for `/price/live`, not the full address.
+1. Puts `/api/v1` in front of every address, so the code asks for `/events`, not the full address.
 2. Adds the sign-in token to every request.
 3. Signs the user out whenever the server answers "401 Unauthorized".
 
@@ -738,6 +758,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
 export const apiSlice = createApi({
   reducerPath: 'api',
   baseQuery,
+  tagTypes: ['Explanation', 'PriceEvent', 'User'],   // added by items 4, 5 and 9
   endpoints: () => ({}),
 });
 ```
@@ -801,9 +822,11 @@ was already `null`.
 - `reducerPath: 'api'` is the key its data lives under in the store (`state.api`).
 - `baseQuery` is the wrapper from step 2, so every endpoint gets the base address, the token and
   the 401 handling.
+- `tagTypes` lists the labels a saved answer can carry. Marking a label out of date makes the answers
+  that carry it load again. Section 20 shows the first use.
 - `endpoints: () => ({})` is empty on purpose. Each later feature adds its own endpoints with
   `apiSlice.injectEndpoints(…)`, in its own file. Section 16 shows the first real one, and section
-  23 shows how to add another.
+  28 shows how to add another.
 
 ---
 
@@ -859,7 +882,8 @@ export interface LivePriceDto {
 ```
 
 "DTO" stands for *data transfer object*: a class whose only job is to carry data between the server
-and its callers.
+and its callers. This one matches the answer of `/api/v1/price/live`. No screen uses it today, because
+the live price arrives through the hub instead (section 20).
 
 ### How the C# names and types turn into TypeScript
 
@@ -953,7 +977,7 @@ itself: the server's comment says it's encoded so nobody depends on what's insid
 ### Why copy by hand?
 
 Tools exist that generate these types from the server automatically. I chose to copy them by hand:
-there are ten of them, they change rarely, and the comment on each one makes it easy to check
+there are twelve files, they change rarely, and the comment on each one makes it easy to check
 against the C# class. **When a C# DTO changes, its TypeScript copy must be updated by hand too.**
 Nothing checks this automatically. A field the server renamed will quietly arrive as `undefined`.
 
@@ -1013,7 +1037,7 @@ body and sets the `Content-Type: application/json` header itself.
 | `DELETE /sessions/current` | 200, `data` is `true` | 401 if the session has already ended |
 | `GET /users/me` | 200, `data` is the `UserDto`: id, name, role, status | 401 if the session has ended |
 
-`SessionDto` is the tenth model file:
+Item 3 also added a model file for the sign-in answer, `SessionDto`:
 
 ```ts
 // app/src/models/sessions/SessionDto.model.ts
@@ -1226,12 +1250,13 @@ session on the server (D-31), so a stolen token doesn't last forever.
 
 ## 19. The header: who's signed in, and signing out
 
-The `(signed-in)` layout from section 8 now draws a header above every signed-in screen, with the
-user's name and role and a Sign out link:
+The `(signed-in)` layout from section 8 now draws a header above every signed-in screen. It has links
+to the screens, the user's name and role, and a Sign out link. Item 3 added the name and Sign out;
+items 7 to 9 added the links:
 
 ```tsx
 // app/app/(signed-in)/_layout.tsx
-import { Redirect, Slot } from 'expo-router';
+import { Link, Redirect, Slot } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useGetCurrentUserQuery, useSignOutMutation } from '../../src/features/auth/authApi';
 import { signedOut } from '../../src/features/auth/authSlice';
@@ -1256,6 +1281,15 @@ export default function SignedInLayout() {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
+        <View style={styles.nav}>
+          <Link href="/dashboard" style={styles.navLink}>Dashboard</Link>
+          <Link href="/explanations" style={styles.navLink}>Explanations</Link>
+          <Link href="/macro" style={styles.navLink}>Economic figures</Link>
+          <Link href="/account" style={styles.navLink}>Account</Link>
+          {user?.role === 'Admin' && (                  // Admins only
+            <Link href="/users" style={styles.navLink}>Users</Link>
+          )}
+        </View>
         <Text>{user ? `${user.userName} · ${user.role}` : ''}</Text>
         <Pressable onPress={onSignOut}>
           <Text style={styles.signOut}>Sign out</Text>
@@ -1270,8 +1304,12 @@ export default function SignedInLayout() {
 **Where `/users/me` is called.** The todo list says "sign in, then get `/users/me` for the name and
 role". It's called here, not on the sign-in screen, because this layout draws after a sign-in *and*
 after a reload. A reload starts with a saved token but no name, and this way both cases fetch it the
-same way. The answer is saved by RTK Query, so a later screen that needs the role (the Admin
-screens, item 9) can call `useGetCurrentUserQuery()` and get it without a second request.
+same way. The answer is saved by RTK Query, so a screen that needs the role, such as
+`Users.tsx`, calls `useGetCurrentUserQuery()` and gets it without a second request.
+
+**The "Users" link shows for Admins only.** `user?.role === 'Admin' && …` draws the link when the
+check is true and nothing when it isn't. Hiding the link protects nothing by itself: the server
+refuses these calls from a User (section 24).
 
 **`skip: !token`** tells RTK Query not to send the request when there's no token. The hook still has
 to be called on every draw (hooks can't sit behind an `if`), so `skip` is how it's turned off.
@@ -1293,8 +1331,9 @@ Step 2 runs even if step 1 fails, because `signOut()` never throws. If the serve
 you're still signed out in this browser, and the session ends on the server by itself after 8 hours
 with no requests.
 
-The flexbox from section 7 lays out the header: `flexDirection: 'row'` puts the name and the link
-side by side, and `justifyContent: 'space-between'` pushes them to opposite ends.
+The flexbox from section 7 lays out the header: `flexDirection: 'row'` puts the links, the
+name and Sign out side by side, and `justifyContent: 'space-between'` spreads them out: links at the
+left end, the name in the middle, Sign out at the right end.
 
 ---
 
@@ -1493,8 +1532,8 @@ The numbered parts:
    copy.
 4. **`invalidateTags(['Explanation'])`** tells RTK Query that every saved answer marked
    `Explanation` is out of date, so any screen showing one fetches it again. The explanation list
-   and detail (item 7, section 23) mark their answers with that tag. `tagTypes: ['Explanation']` in `services/api.ts`
-   lists the tag names RTK Query accepts.
+   and detail (item 7, section 23) mark their answers with that tag. `tagTypes` in
+   `services/api.ts` lists the tag names RTK Query accepts (section 13).
 5. **Subscribe again after a reconnect.** The server keeps its groups per connection. A reconnect is
    a new connection, so without this the price would stop arriving after the first network blip.
 6. **`onclose`** fires when SignalR stops trying, or when the app closes the connection itself on
@@ -1601,7 +1640,8 @@ Four small files make the tests run:
 
 ## 21. The dashboard: the price and its moves on screen
 
-Item 5 replaced the one-word placeholder with the real dashboard. It has three parts:
+Item 5 replaced the one-word placeholder with the real dashboard. This section covers the three parts
+it added:
 
 1. **The live price**: the middle price, the buy and sell prices, which service it came from, and
    how old it is. A warning shows when the price came from a backup service or is too old to trust.
@@ -1609,12 +1649,18 @@ Item 5 replaced the one-word placeholder with the real dashboard. It has three p
    4 hours and 1 day.
 3. **Recent moves**: the last 20 big moves the server saved.
 
+Two parts came later: the chart (item 6, section 22) and the latest explanations (item 7, section
+23). From top to bottom the screen now shows the live price, the chart, the six moves, the latest
+explanations and the recent moves.
+
 ### Where each part gets its data
 
 | Part | From | Request? |
 |---|---|---|
 | Live price and the six moves | `state.live.bySymbol.XAUUSD`, filled by the live connection (section 20) | None. The hub sends it. |
 | Recent moves | `GET /api/v1/events?symbol=XAUUSD&limit=20`, through `features/prices/pricesApi.ts` | One when the screen opens, then one after each new price |
+| Chart | `GET /api/v1/price/history`, page by page, plus the live price | See section 22 |
+| Latest explanations | `GET /api/v1/explanations`, the newest 5 | See section 23 |
 
 The dashboard never asks for `/api/v1/price/live`. Subscribing to the hub already sends the price
 the server holds, straight away (section 20), so a second request would only fetch the same thing.
@@ -1635,9 +1681,11 @@ export const pricesApi = apiSlice.injectEndpoints({
 export const { useGetEventsQuery } = pricesApi;
 ```
 
+This is item 5's version. The file now also has `getHistory`, for the chart (section 22).
+
 It follows the same pattern as `authApi.ts` (section 16). The answer is a `CursorPage`, a page of
 results plus a bookmark for the next page (`nextCursor`). The dashboard shows the first page only.
-`'PriceEvent'` is added to `tagTypes` in `services/api.ts`, next to `'Explanation'`.
+Item 5 added `'PriceEvent'` to `tagTypes` in `services/api.ts` (section 13).
 
 ### Why the moves reload on every new price
 
@@ -1734,9 +1782,9 @@ the age from `observedAt`.
 
 ### What the dashboard doesn't do
 
-- **The 30 minutes is a copy.** Changing `PricePolling__PollInterval` or setting
-  `PricePolling__StaleAfter` changes the server's limit, but not the screen's. Change
-  `STALE_AFTER_SECONDS` in `Dashboard.tsx` to match.
+- **The 30 minutes is a copy.** Changing `PricePolling__PollInterval` in `.env`, or setting
+  `PricePolling:StaleAfter` in `appsettings.json`, changes the server's limit but not the screen's.
+  Change `STALE_AFTER_SECONDS` in `Dashboard.tsx` to match.
 - **Only the first 20 moves.** No "load more" yet.
 - **No tests for the screen.** Jest runs, but there's no tool for drawing a screen in a test yet.
   The reload on every price is tested in `liveConnection.test.ts`.
@@ -1838,7 +1886,7 @@ const { range } = useLocalSearchParams<{ range?: string }>();           // ?rang
 const selected = RANGES.find((r) => r.code === range) ?? RANGES[0];     // anything else: 1 day
 const from = new Date(Math.floor((now - selected.hours * HOUR_MS) / HOUR_MS) * HOUR_MS).toISOString();
 const history = useGetHistoryInfiniteQuery({ from });
-const { hasNextPage, isFetching, isError: historyFailed, fetchNextPage } = history;
+const { hasNextPage, isFetching, isError: historyFailed, fetchNextPage, currentData } = history;
 
 useEffect(() => {
   if (hasNextPage && !isFetching && !historyFailed) fetchNextPage();   // one page after another
@@ -1929,8 +1977,9 @@ each big move. These screens show them.
 | `/explanations?status=AwaitingConfirmation` | the same | Only that status |
 | `/explanations/12` | `src/screens/Explanation.tsx` | One explanation in full |
 
-The header now has links to the dashboard and to the explanations, using Expo Router's `Link`. A
-`Link` is a web link (`<a>`) on the web, so it opens in a new tab with a middle click like any other.
+Item 7 also put the first links in the header, to the dashboard and to the explanations, using Expo
+Router's `Link` (section 19 shows the header as it is now). A `Link` is a web link (`<a>`) on the web, so
+it opens in a new tab with a middle click like any other.
 
 ### The four statuses, and why none is hidden
 
@@ -2290,12 +2339,13 @@ The connection drops
 Every request to the server, the sign-in calls included, goes like this:
 
 ```text
-Screen asks for "/price/live"
+Dashboard asks for "/events?symbol=XAUUSD&limit=20"
    │
    ▼
 baseQuery (services/api.ts)
    │ prepareHeaders adds  Authorization: Bearer <token>
-   │ fetch → http://localhost:8080/api/v1/price/live      ← a different port from the page
+   │ fetch → http://localhost:8080/api/v1/events?symbol=XAUUSD&limit=20
+   │         ↑ a different port from the page
    ▼
 Aurum API (Docker, port 8080)
    │ Development only: CORS allows http://localhost:8081  (src/Aurum.Api/Program.cs)
@@ -2313,7 +2363,7 @@ which is where Expo's development server runs.
 ### In the built app (`docker compose up`)
 
 ```text
-Browser at the web container's address
+Browser at http://localhost:8000, the web container
    │
    ├── GET /            → nginx sends index.html (and the JavaScript built by `expo export`)
    ├── GET /sign-in     → not a file, so nginx sends index.html; the router draws sign-in
@@ -2433,7 +2483,8 @@ Square brackets in a file name, like `[id].tsx`, make that part of the address a
 
 Add the endpoint in its feature's own file, using `injectEndpoints`, and use the hook RTK Query
 generates. `features/auth/authApi.ts` (section 16) and `features/prices/pricesApi.ts` (section 21)
-are the real examples to copy. Here is a second price call added to `pricesApi.ts`, as an example:
+are real examples to copy. So are `explanationsApi.ts` (section 23), and `usersApi.ts` and
+`macroApi.ts` (section 24). Here is a second price call added to `pricesApi.ts`, as an example:
 
 ```ts
 // app/src/features/prices/pricesApi.ts  (getLivePrice is an example, not in the code yet)
@@ -2442,13 +2493,15 @@ import type { LivePriceDto } from '../../models/prices/LivePriceDto.model';
 export const pricesApi = apiSlice.injectEndpoints({
   endpoints: (build) => ({
     getEvents: build.query<ApiResponse<CursorPage<PriceEventDto>>, void>({ … }),   // already there
+    getHistory: build.infiniteQuery<…>({ … }),                                     // already there
     getLivePrice: build.query<ApiResponse<LivePriceDto>, void>({
       query: () => '/price/live',          // becomes <baseUrl>/api/v1/price/live
     }),
   }),
 });
 
-export const { useGetEventsQuery, useGetLivePriceQuery } = pricesApi;   // RTK Query makes each hook from its name
+// RTK Query makes each hook from its endpoint's name
+export const { useGetEventsQuery, useGetHistoryInfiniteQuery, useGetLivePriceQuery } = pricesApi;
 ```
 
 ```tsx

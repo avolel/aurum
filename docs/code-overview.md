@@ -60,8 +60,9 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
 
 ## 1. What the app does today, in one paragraph
 
-Aurum is a back-end service (an "API", a program other programs talk to over the web) that tracks
-the price of gold. Every 15 minutes it asks an outside price service for the current gold price. If
+Aurum tracks the price of gold. It has two parts: a back-end service (an "API", a program other
+programs talk to over the web) and a web app that shows what the service knows. This section is about
+the service; the web app is described at the end of it. Every 15 minutes the service asks an outside price service for the current gold price. If
 that service fails, it tries the next one, and then a third. It saves every price it gets into a
 Postgres database, keeps the newest price in memory, and works out how much the price has moved over
 the last 1 minute, 5 minutes, 15 minutes, 1 hour, 4 hours and 1 day. When one of those moves is big
@@ -84,8 +85,8 @@ passwords in a row lock an account (section 13).
 
 **It also keeps economic figures** such as consumer prices, the jobs report and Treasury yields.
 `MacroPollingService` reads them from FRED every six hours, and from BLS a minute after each CPI or
-jobs release. The Fed's rate decision days are saved too, from a list kept by hand, so item 6 can
-tell that the Fed decided that day (D-28). `/api/v1/macro/snapshot` returns the newest figure of
+jobs release. The Fed's rate decision days are saved too, from a list kept by hand, so an
+explanation can tell that the Fed decided that day (D-28). `/api/v1/macro/snapshot` returns the newest figure of
 each series, with its age (section 12).
 
 **And it collects gold news.** `NewsPollingService` reads three RSS feeds (Investing.com
@@ -101,6 +102,10 @@ fixed shape exactly (D-30). Each new price move is queued as a `Waiting` row in 
 model for an explanation, asks it again to check that explanation, and saves the result. It then
 adds the move to the store of past moves and tells connected apps (section 8, D-36).
 `/api/v1/explanations` lists them, and `/api/v1/explanations/{id}` returns one (section 12, D-37).
+
+**The web app shows all of this in a browser** (section 15). After signing in, you see the live
+price, a chart, the big moves, the explanations and the economic figures. An Admin can also manage
+users there. `docker compose up` serves it at `http://localhost:8000`.
 
 This is one poll. **`PricePollingService` drives every step.** Each solid arrow is one call the
 poller makes, numbered in order. The label says what goes in and what comes out. An arrow with a head
@@ -162,8 +167,8 @@ flowchart TD
 ```
 aurum/
 ├── Aurum.slnx                     ← the solution file; `dotnet build` builds all of it
-├── docker-compose.yml             ← runs postgres, redis, ollama and the api together; its two volumes
-│                                    are created by hand once (README, "Running it"). Redis has none
+├── docker-compose.yml             ← runs postgres, redis, ollama, the api and the web app together; its two
+│                                    volumes are created by hand once (README, "Running it"). Redis has none
 │                                    on purpose: a restart signs everyone out
 ├── .env                           ← your secrets and connection strings (not committed)
 ├── ops/
@@ -173,9 +178,12 @@ aurum/
 │   ├── decisions/decisions.md     ← the decision log
 │   ├── phase-1-todo.md            ← Phase 1's work list, all done
 │   ├── phase-2-todo.md            ← Phase 2's work list
+│   ├── phase-3-todo.md            ← Phase 3's work list (more news sources), not started
+│   ├── phase-4-todo.md            ← Phase 4's work list (the web app)
 │   └── prompts/                   ← the instructions sent to the AI model, `{name}.v{n}.md` (D-30)
-├── docs/                          ← this file, the best-practice guides and `timescaledb_guide.md`
-├── app/                           ← the mobile/web app: an empty Expo shell for now
+├── docs/                          ← this file, the web app tutorial, the best-practice guides, `cqrs-guide.md`
+│                                    and `timescaledb_guide.md`
+├── app/                           ← the web app, built with Expo (section 15); phones come later
 └── src/
     ├── Aurum.App.SharedKernel/            ← small types every project can use
     ├── Aurum.App.Infrastructure.Data/     ← the database: tables, migrations, saving
@@ -478,7 +486,7 @@ through.
 | `Controllers/MacroController.cs` | `/api/v1/macro/snapshot` (section 12). |
 | `Controllers/ExplanationsController.cs` | `/api/v1/explanations` and `/api/v1/explanations/{id}` (section 12). |
 | `Controllers/SessionsController.cs` | `/api/v1/sessions`: sign in, sign out, and sign out everyone else (section 13). |
-| `Controllers/UsersController.cs` | `/api/v1/users`: register, the current user, passwords and status (section 13). |
+| `Controllers/UsersController.cs` | `/api/v1/users`: register, the list of users, the current user, passwords and status (section 13). |
 | `Hubs/PriceHub.cs` | The live connection apps subscribe to, at `/hubs/price` (section 9). |
 | `Hubs/IPriceClient.cs` | The two messages the server sends: `PriceUpdated` and `ExplanationReady`. |
 | `Hubs/PriceUpdate.cs` | The message records (`PriceUpdate`, `QuoteMessage`, `WindowMessage`) and the one method that builds them. |
@@ -501,7 +509,7 @@ per line in the order below (D-39). A class that names something in `Aurum.Api` 
 class that needs creating, it goes in its area's file; a new area gets a new file and a new call.
 
 1. **Logging** (`Program.cs`). Serilog writes the framework's own lines (ASP.NET, EF and each web request) to the
-   console as JSON. The app's own lines don't go there: they're saved in `app_logs` (step 6, D-25).
+   console as JSON. The app's own lines don't go there: they're saved in `app_logs` (step 8, D-25).
 2. **Controllers** (`Program.cs`). `AddControllers()` finds every controller in `Aurum.Api`, and after the app is
    built `MapControllers()` gives each one its web address. A new controller needs no other
    registration (D-20). `AddOpenApi()` registers the description of every endpoint, with
@@ -582,10 +590,17 @@ class that needs creating, it goes in its area's file; a new area gets a new fil
     open without signing in, so Docker and other monitors can call them.
 18. **Live updates** (`Program.cs`). `AddSignalR()`, then `SignalRPriceBroadcaster` as the one `IPriceBroadcaster`
     and `SignalRExplanationBroadcaster` as the one `IExplanationBroadcaster`. There is no do-nothing
-    stand-in to replace (D-19).
+    stand-in to replace (D-19). In Development only, `AddCors` comes next. CORS (Cross-Origin
+    Resource Sharing) is the browser rule that stops a page from one address reading answers from
+    another, unless that other address allows it. This setup allows `http://localhost:8081`, where
+    Expo's development server runs the web app, and nothing else. It allows credentials too, because
+    SignalR's browser client sends them and can't connect without it (D-41).
 19. **After the app is built: the order each request passes through.** Serilog's request log first,
-    so a refused request (401 or 403) is still logged. Then `UseAuthentication` (who is this?) and
-    `UseAuthorization` (may they do this?), before any endpoint. In Development the endpoint
+    so a refused request (401 or 403) is still logged. In Development, the Swagger page and
+    `UseCors` come next. `UseCors` has to run before the sign-in check: before some calls the browser
+    sends a question of its own, "may this page call you?", and that question carries no token. Then
+    `UseAuthentication` (who is this?) and `UseAuthorization` (may they do this?), before any
+    endpoint. In Development the endpoint
     description at `/openapi/v1.json` is opened to everyone, because Swagger must load it before
     anyone can sign in. Then `MapHub<PriceHub>` puts the hub at `/hubs/price`, `MapControllers()`
     adds the controllers, and the two health checks are added, open to everyone.
@@ -864,11 +879,20 @@ var mid = providerMid
 // This catches a figure read the wrong way up (ounces per dollar instead of dollars per ounce).
 if (PlausibleMid.TryGetValue(symbol, out var band) && (mid < band.Min || mid > band.Max))
     throw new PriceSourceException(sourceCode, $"Mid {mid} for {symbol} is outside the plausible band …");
+
+// A price dated more than 5 minutes (MaxClockSkew) after it arrived has a wrong time on it.
+if (observedAt > receivedAt + MaxClockSkew)
+    throw new PriceSourceException(sourceCode, $"Observed at {observedAt:O} is more than {MaxClockSkew} after …");
 ```
 
 The range is wide on purpose. It is there to catch wrong units, not to judge real market moves.
+Silver has a range too, $1 to $5,000, for the day a service carries it.
 MetalpriceAPI's answer contains both dollars-per-ounce and ounces-per-dollar; reading the wrong one
 gives about 0.0002, which this check refuses.
+
+**The time check protects the memory.** The latest-price cache and the price-move engine keep only
+prices newer than the one they hold. One price dated tomorrow would block every real price until
+tomorrow. The 5 minutes allow for a service whose clock runs a little ahead.
 
 ### The three failure types
 
@@ -990,11 +1014,11 @@ counts it too.
 
 ### Why the counter uses raw SQL
 
-`PostgresQuotaGovernor.AcquireAsync` runs one SQL statement that both checks and adds one, in a
-single step:
+`PostgresQuotaGovernor.AcquireAsync` calls `IQuotaWindowRepository.TryAcquireAsync`, which runs one
+SQL statement that both checks and adds one, in a single step:
 
 ```sql
--- src/Aurum.App.Infrastructure.Pricing/Quota/PostgresQuotaGovernor.cs — AcquireSql
+-- src/Aurum.App.Infrastructure.Data/Repositories/Quota/IQuotaWindowRepository.cs — AcquireSql, shortened
 INSERT INTO api_quota_windows (... "RequestsUsed" ...) VALUES (..., 1, ...)
 ON CONFLICT ("SourceCode", "PeriodKey") DO UPDATE
    SET "RequestsUsed" = api_quota_windows."RequestsUsed" + 1
@@ -1338,8 +1362,9 @@ One attempt, in order:
 3. **Find similar past moves.** The move is described with `MoveText.Describe`, embedded, and the
    `SimilarMoves` nearest are read from `move_embeddings`.
 4. **Build the background.** News from 8 hours before the move's start, releases and released
-   figures from 4 hours before it, both up to when the move was queued; the daily figures as they
-   stood at the start; the similar moves. Cut to `BackgroundCharBudget` characters, news first. A
+   figures from 4 hours before it, both read up to when the move was queued; the daily figures as
+   they stood at the start; the similar moves. `BackgroundBuilder` then leaves out any release or
+   released figure later than the move's first event. Cut to `BackgroundCharBudget` characters, news first. A
    cut is logged as `ExplanationBackgroundCut`.
 5. **Write.** The Write job gets `explain.v1.md` and the background, and returns an
    `ExplanationAnswer`. If `AnswerRules` finds a problem, the attempt fails like an answer that
@@ -1472,9 +1497,13 @@ Rules worth knowing:
   only passes the call on. Item 8 kept it that way (D-20).
 - **The list of services tried is not sent.** `/api/v1/price/live` serves it (section 12).
 
-Not handled yet: closing an open connection when its session ends, a CORS policy (the rule that lets
-a web page on another address connect), sending events, and more than one server. Rarely, the subscribe message and a poll's message can arrive in
-either order; an app should keep the one with the newer `observedAt`.
+Not handled yet: closing an open connection when its session ends, sending events, and more than one
+server. Rarely, the subscribe message and a poll's message can arrive in either order; an app should
+keep the one with the newer `observedAt`.
+
+A web page on another address can't connect, with one exception: in Development the API allows
+Expo's development server (section 3, step 18). The built web app reaches the hub through its own
+address, so it needs no exception (section 15, D-41).
 
 ---
 
@@ -1490,8 +1519,8 @@ is: `ASPNETCORE_ENVIRONMENT` (Production unless `.env` sets it, so Swagger stays
 `ASPNETCORE_HTTP_PORTS` (fixed at 8080), the connection string, `Redis__ConnectionString`
 (`redis:6379` unless `.env` sets another), the three price-service keys, `Macro__Fred__ApiKey`, `Macro__Bls__ApiKey`, each service's `Enabled`, GoldAPI's
 `MonthlyRequestLimit`, `PricePolling__PollInterval`, `PriceFeed__Resilience__MaxAttempts`,
-`Ollama__BaseUrl` and the three model names, `Ollama__Jobs__Write__Model`, `Ollama__Jobs__Check__Model`
-and `Ollama__Jobs__Embed__Model`. Anything else is changed in `appsettings.json`, or by adding a line to
+`Ollama__BaseUrl`, the three model names (`Ollama__Jobs__Write__Model`, `Ollama__Jobs__Check__Model`
+and `Ollama__Jobs__Embed__Model`), and `PastMoves__SeedFile`. Anything else is changed in `appsettings.json`, or by adding a line to
 `docker-compose.yml`.
 
 | Section | Key settings | Default | What it controls |
@@ -1510,6 +1539,7 @@ and `Ollama__Jobs__Embed__Model`. Anything else is changed in `appsettings.json`
 | `News:Polling` | `Interval` | 15 minutes | How often `NewsPollingService` reads the three feeds, counted from the end of the last pass. Only in `appsettings.json`: the feeds need no key, so there's no `.env` or compose line (D-29). |
 | `Ollama` | `BaseUrl`, `KeepAlive`, `RequestTimeout`, `MaxAttempts`, `Temperature`, `Seed` | `http://localhost:11434` (compose: `http://ollama:11434`), `-1`, 3 minutes, 2, 0, 42 | The local AI model (D-30). `KeepAlive` `-1` means Ollama never unloads a model. `RequestTimeout` is per attempt; the total is worked out from it, 6 minutes 2 seconds with the shipped values. Local models are for this personal build; production would use a paid cloud AI service instead (D-6). |
 | `Explanations` | `PollInterval`, `MaxAttempts`, `CheckPassScore`, `BackgroundCharBudget`, `SimilarMoves` | 1 minute, 3, 60, 40,000, 5 | The explanation worker (D-36). `PollInterval` is the wait after each pass, and so the gap between a failing row's attempts. A check score below `CheckPassScore` publishes with a warning. `BackgroundCharBudget` is about 10,000 of the model's word-pieces. Only in `appsettings.json`, so there is no compose line. |
+| `PastMoves` | `SeedFile` | `/seed/xauusd_d.csv` | The daily gold price file the store of past moves is seeded from (section 8, D-33). Compose makes `ops/data/` on your machine readable as `/seed` in the container, and passes the setting on from `.env`. |
 | `Ollama:Jobs:<Job>` | `Model`, `ContextWindow` | Write and Check: `gemma4:12b-it-qat`, 16,384. Embed: `nomic-embed-text`, 2,048 | Which model does each job, and how much text it reads at once. Compose passes on each `Model` from `.env`; `ContextWindow` is only in `appsettings.json`. |
 
 The shipped thresholds, from `appsettings.json`. Each waiting period equals its window's length.
@@ -1560,6 +1590,7 @@ fix.
 | `Ollama:BaseUrl` is missing, or `KeepAlive` is blank. | `[Required]` on `OllamaOptions` |
 | One of the three jobs is missing from `Ollama:Jobs`, a job's `Model` is blank, or its `ContextWindow` is not positive. | `OllamaOptionsValidator` |
 | `Ollama:RequestTimeout` is not positive, `MaxAttempts` is below 2 (the retry library refuses zero retries), or `Temperature` is negative. | `OllamaOptionsValidator` |
+| `PastMoves:SeedFile` is blank. A path with no file behind it is allowed: the seed is skipped with a warning (section 8). | `[Required]` on `PastMovesOptions` |
 | `Explanations:PollInterval` is not positive. | `ExplanationsRegistration.cs` |
 | `Explanations:MaxAttempts` is outside 1 to 10, `CheckPassScore` outside 0 to 100, `BackgroundCharBudget` outside 1,000 to 200,000, or `SimilarMoves` outside 1 to 20. A missing value reads as 0, so a missing section stops the app too. | `[Range]` on `ExplanationOptions` |
 
@@ -1664,6 +1695,7 @@ Every web request to a controller takes this path:
 ```
 Web request
   → Serilog request log             one console line per request, written when the reply leaves
+  → UseCors                         Development only: lets Expo's development server call the API
   → UseAuthentication               reads the token, finds its session in Redis (section 13)
   → UseAuthorization                no sign-in → 401; Admin-only and not an Admin → 403
   → Controller                      thin: builds a command or query, calls _mediator.Send()
@@ -1674,7 +1706,7 @@ Web request
   → ApiResponse<T>                  the one response shape every endpoint returns
 ```
 
-The first three steps are ASP.NET's, set up in `Program.cs` (section 3, step 19). The three
+The steps before the controller are set up in `Program.cs` (section 3, step 19). The three
 behaviors (`LoggingBehavior`, `ValidationBehavior`, `TransactionBehavior`) are in
 `src/Aurum.App.Application/Common/Behaviors/`. They run in the order `AddAurumCqrs` registers them.
 `TransactionBehavior` saves a command's changes only after its handler returns, which is why the
@@ -1724,8 +1756,7 @@ Rules worth knowing:
   in the database so the `(Symbol, ObservedAt)` index is used.
 - **A request the caller cancels is not logged as an error.** The controllers let the cancellation
   through instead of answering 500.
-- **Not handled:** CORS (letting a web page on another address call the API), caching responses, a
-  bookmark reused with a different symbol or range (it starts from that point), and a malformed
+- **Not handled:** caching responses, a bookmark reused with a different symbol or range (it starts from that point), and a malformed
   date such as `from=yesterday`, which gets the web framework's own error format instead of
   `ApiResponse`.
 
@@ -1802,9 +1833,10 @@ AppLogQueue (holds up to 10,000) ──► AppLogDrainService
 - `HttpRequestContextAccessor` fills in the user and request details. Outside a web request (for
   example, in the poller) it returns empty values instead of failing.
 - Every row has a `Level`: `Information`, `Warning` or `Error`. `LogErrorAsync` always writes
-  `Error`. Web requests write `LogType` `ActionLog`, and background jobs write `SystemLog`. Two
+  `Error`. Web requests write `LogType` `ActionLog`, and background jobs write `SystemLog`. Three
   sign-in events write `SecurityLog` at `Warning`: `InvalidSession` (a token that matched no
-  session) and `AccountAutoLocked` (section 13).
+  session), `AccountAutoLocked`, and `AllSessionsEnded` (an Admin signed everyone else out)
+  (section 13).
 - The `UserId` column is filled from the signed-in user, so a row from a signed-in request says
   who made it. Rows from sign-in itself, and from requests with no token, have none.
 - `Action` is a short fixed name, such as `GetLive` or `BudgetExhausted`, so rows can be grouped.
@@ -1833,7 +1865,7 @@ or changing a password ends their sessions at once.
 | Piece | Where | What it does |
 |---|---|---|
 | Accounts | `users` table, `User` entity, `UserRepository` | One row per account. Never deleted (section 11). |
-| Password hashing | `Infrastructure.Auth/Passwords/PasswordService.cs` | ASP.NET's `PasswordHasher<User>`: PBKDF2, a slow hash with a random salt. |
+| Password hashing | `Infrastructure.Auth/Passwords/PasswordService.cs` | ASP.NET's `PasswordHasher<object>`: PBKDF2, a slow hash with a random salt. |
 | Sessions | `Infrastructure.Auth/Sessions/RedisSessionStore.cs` | Creates, checks, extends and ends sessions in Redis. |
 | Checking each request | `Aurum.Api/Auth/SessionAuthenticationHandler.cs` | Reads the token and marks the request as its user. |
 | The rules | `Program.AddSessionAuthentication` | Sign-in needed everywhere by default; the `Admin` policy for Admin-only actions. |
@@ -2035,13 +2067,15 @@ Aurum.Api.Tests/
 ├── Modules/News/              ← RssClientTests, with one real answer from each feed saved as a file; GoldNewsTests; NewsImporterTests; NewsPollingServiceTests
 ├── Modules/AI/                ← OllamaClientTests, OllamaOptionsValidatorTests, OllamaAnswersTests, PromptTemplateTests, OllamaStartupCheckTests
 ├── Modules/Explanations/      ← the explanation repository and reads, BackgroundBuilder, AnswerRules, the pipeline, the worker and its health check
+├── Modules/PastMoves/         ← DailyPriceCsvTests, MoveTextTests, MoveEmbeddingRepositoryTests, PastMoveSeederTests
 ├── Modules/AppLogs/           ← the log service's field cutting, and the background writer
 ├── Modules/Auth/              ← PasswordServiceTests, RedisSessionStoreTests, SessionAuthenticationHandlerTests, AuthEndpointsTests, EndpointAuthorizationTests, TokenNeverLoggedTests
 ├── Modules/Users/             ← UserRepositoryTests, including the tests that a second writer waits for each lock
 ├── Controllers/               ← one file per controller; the mediator is faked
 ├── Handlers/                  ← one file per command or query handler
 ├── Validators/                ← one file per input check
-└── Common/                    ← the paging bookmark, the page-size rules and the pipeline steps
+└── Common/                    ← the paging bookmark, the page-size rules, the pipeline steps, CorsTests, and the
+                                 three boundary tests, which fail when code uses something it shouldn't
 ```
 
 | Needs Docker (real Postgres, Redis or both) | No container, runs in milliseconds |
@@ -2052,10 +2086,11 @@ Aurum.Api.Tests/
 | `LatestQuoteCacheWarmupTests`, `DeltaEngineWarmupTests` | `PriceQuoteTests`, `SignificanceClassifierTests`, the `*OptionsTests` classes |
 | `FredImporterTests`, `NewsImporterTests` | `FredImporterReleasedAtTests` (a series takes its release's time), `FredReleaseTests` (08:30 New York in winter and summer; each release series in exactly one release), `FomcCalendarTests` (14:00 New York; every date a Wednesday; not a FRED release; when the stale warning starts) |
 | `AppLogDrainServiceTests` | `AppLogServiceTests` (each field cut to its column size) |
-| `GetPriceHistory…`, `GetPriceEvents…`, `GetPriceSourcesQueryHandlerTests`, `GetMacroSnapshotQueryHandlerTests` | `PricesControllerTests`, `PriceEventsControllerTests`, `MacroControllerTests`, `GetLivePriceQueryHandlerTests`, the `Validators/` and `Common/` classes |
+| `GetPriceHistory…`, `GetPriceEvents…`, `GetPriceSourcesQueryHandlerTests`, `GetMacroSnapshotQueryHandlerTests` | `PricesControllerTests`, `PriceEventsControllerTests`, `MacroControllerTests`, `GetLivePriceQueryHandlerTests`, the `Validators/` classes, and the `Common/` classes except `CorsTests` |
 | `UserRepositoryTests`, `GetCurrentUserQueryHandlerTests`, `GetUsersQueryHandlerTests` (Postgres) | `PasswordServiceTests`, and the handler tests for every sign-in and user command (the repository and session store are faked) |
 | `RedisSessionStoreTests`, `SessionAuthenticationHandlerTests` (Redis) | `SessionsControllerTests`, `UsersControllerTests`, and the validator tests for every command |
-| `AuthEndpointsTests`, `EndpointAuthorizationTests`, `TokenNeverLoggedTests` (both) | |
+| `AuthEndpointsTests`, `EndpointAuthorizationTests`, `TokenNeverLoggedTests`, `CorsTests` (both) | `UserCredentialsBoundaryTests` (no reply can carry a password hash) |
+| `MoveEmbeddingRepositoryTests`, `PastMoveSeederTests` | `DailyPriceCsvTests`, `MoveTextTests` |
 | `ExplanationRepositoryTests`, `BackgroundReadsTests` (each time range includes both ends and leaves out a row one second outside) | `BackgroundBuilderTests` (articles numbered from 1, news cut first and reported, figures carry their age), `AnswerRulesTests` (one failing test per rule) |
 | `GetExplanationsQueryHandlerTests`, `GetExplanationQueryHandlerTests` (rows seeded with `ExplanationSeeder`) | `ExplanationsControllerTests` (an Admin asks for sources, a User doesn't), `GetExplanation…ValidatorTests` |
 | `ExplanationPipelineTests` (`FakeOllamaClient` and a fake clock: each status and reason, attempts and `Failed`, a failed save leaves the row `Waiting` with no causes, the live embedding and the ready message, and what a failure after the save leaves) | `ExplanationWorkerHealthCheckTests` |
@@ -2120,7 +2155,7 @@ The sign-in tests, from smallest to largest:
   `[AllowAnonymous]` anywhere fails it, so opening an endpoint has to be done on purpose. It also
   checks that protected endpoints answer 401 with no token.
 - `TokenNeverLoggedTests` runs a whole session and searches every column of every `app_logs` row for
-  the token and both passwords (section 13).
+  the token and the four passwords it used (section 13).
 
 `RssClientTests` reads one real answer from each news feed, saved on 2026-11-21 in
 `Modules/News/`. Investing.com's file has no extracts and writes dates in its own format.
@@ -2328,12 +2363,13 @@ address it looked up when it started.
 | Change a prompt | Add a new file, `ops/prompts/<name>.v<n+1>.md`; the highest version is loaded. Don't edit a version in place: its number would then stand for two different texts (D-30). |
 | Add a field to an AI answer | The record in `Infrastructure.AI/Ollama/Answers/`. The schema sent to Ollama is built from it. An enum field needs `[JsonConverter(typeof(NamesOnlyEnumConverter<T>))]`, or it goes out as a number. |
 | Add an endpoint | Copy the shape of `Prices/` (section 12), then the checklist in `docs/best-practices-api.md`. Every endpoint needs a controller, handler and validator test file. It needs a signed-in user unless you add `[AllowAnonymous]`; if you do, add it to the list in `EndpointAuthorizationTests` too. For an Admin-only action add `[Authorize(Policy = AuthConstants.AdminPolicy)]`. |
+| Add a screen or a server call to the web app | Section 28 of `docs/react-native-web-tutorial.md`. |
 | Add a command that changes data | Copy `Users/`: the command, its handler, a validator with fixed messages, and their tests. If it ends sessions, load the user with a `ForUpdate` read first (section 13). |
 | Create the first account | `POST /api/v1/users` with a name and a password of 12 or more characters, before anyone else registers. It becomes the Admin. |
 | Try the endpoints in Swagger | Run in Development, sign in with `POST /api/v1/sessions`, copy the `token`, and paste it into the Authorize button. |
-| Unlock an account | As an Admin, `PUT /api/v1/users/{id}/status` with `{"status":"Active"}`. An Admin's automatic lock also lifts itself after 15 minutes. |
-| See failed and locked sign-ins | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "LogType" = 'SecurityLog' ORDER BY "CreatedAt" DESC;` (`AccountAutoLocked`, `InvalidSession`), and `SELECT "UserName", "Status", "FailedLoginCount", "LockedUntil" FROM users;`. |
-| Sign everyone else out | As an Admin, `DELETE /api/v1/sessions`. Every session ends but the one that sent it, your own other devices included (D-38). |
+| Unlock an account | As an Admin, press "Unlock" on the `/users` screen, or call `PUT /api/v1/users/{id}/status` with `{"status":"Active"}`. An Admin's automatic lock also lifts itself after 15 minutes. |
+| See failed and locked sign-ins | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "LogType" = 'SecurityLog' ORDER BY "CreatedAt" DESC;` (`AccountAutoLocked`, `InvalidSession`, `AllSessionsEnded`), and `SELECT "UserName", "Status", "FailedLoginCount", "LockedUntil" FROM users;`. |
+| Sign everyone else out | As an Admin, use the button on the `/users` screen, or call `DELETE /api/v1/sessions`. Every session ends but the one that sent it, your own other devices included (D-38). |
 | Sign everyone out, yourself included | `docker compose exec redis redis-cli eval "for _, key in ipairs(redis.call('keys', 'aurum:session:*')) do redis.call('unlink', key) end" 0`. It deletes only the sessions and leaves anything else in Redis alone. |
 | Start again from an empty database | `docker compose down`, then `docker volume rm aurum_aurum-postgres-data && docker volume create aurum_aurum-postgres-data`. `docker compose down -v` doesn't do it: both volumes are `external`, so Compose never deletes them. An empty database has no accounts, so create the first Admin straight away. |
 
@@ -2350,7 +2386,7 @@ come from another project, and their names do not exist here. The main gaps:
 |---|---|
 | Controllers | Six: four serving seven read endpoints (section 12), and two for sign-in and users (section 13). |
 | Commands, feature repositories, the generic repository | Six feature folders in Application. `Sessions` and `Users` have seven commands between them, each with a validator. Eleven repositories, one per group of tables (section 2). There is no generic repository. |
-| Redux, Expo Router, `components/` | None installed. The app is an empty shell, and these are the target from the Phase 1 dashboard onward. |
+| A store split into `index.ts`, `rootReducer.ts` and `middleware.ts`; a `components/` folder; selector and thunk files; tests in `__tests__/` folders | Redux Toolkit, RTK Query and Expo Router are in use (section 15), in a smaller layout. The store is one file, `store/aurumStore.ts`. There is no `components/` folder and there are no selector or thunk files. Tests sit beside the code they test. |
 | Mapping between database rows and DTOs (the plain classes the API sends) | Done by hand in each repository, in the Data project (D-35). AutoMapper is not used, because every version has an unfixed security advisory. |
 
 ---
