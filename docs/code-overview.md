@@ -2211,7 +2211,8 @@ Things to know before writing a test:
 ## 15. The app (`app/`)
 
 The start of the web app, built with Expo (a toolkit for building React Native apps for phones and
-the web). You can sign in and out; the dashboard is still a placeholder.
+the web). You can sign in and out, and the dashboard shows the live price, its six moves and the
+recent big moves. There's no chart yet.
 
 - `app/app/` holds the addresses. Each route file is one line pointing to a screen. `/` sends you to
   `/dashboard`, and the `(signed-in)` layout sends you to `/sign-in` if you aren't signed in.
@@ -2219,14 +2220,16 @@ the web). You can sign in and out; the dashboard is still a placeholder.
 - `app/src/store/aurumStore.ts` is the Redux store, the one place shared data is kept.
 - `app/src/services/api.ts` is the one place that calls the server.
 - `app/src/features/live/` holds the live connection to `PriceHub`. The store opens it on sign-in,
-  closes it on sign-out, and puts each new price in `state.live` (D-42).
+  closes it on sign-out, and puts each new price in `state.live` (D-42). Each new price also makes
+  the dashboard reload its moves list, because the hub doesn't announce new moves.
+- `app/src/features/prices/pricesApi.ts` reads the recent moves from `/api/v1/events`.
 
 `docs/react-native-web-tutorial.md` walks through every file. `cd app && npm test` runs the app's
 tests, and `npx tsc --noEmit` checks its types.
 
 The chart library is chosen (`lightweight-charts`, D-2) and listed in `app/package.json`, but no code
-uses it yet. The API endpoints the dashboard and the explanation feed need exist (sections 12 and 13);
-the screens come in a later batch of app work. The phone version of the chart is decided in Phase 4 (D-2).
+uses it yet. The API endpoints the explanation feed needs exist (sections 12 and 13); its screens
+come in a later item. The phone version of the chart is decided in Phase 4 (D-2).
 The app has to sign in first: every price endpoint and the live connection need a token
 (section 13).
 

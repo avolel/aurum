@@ -38,7 +38,10 @@ export async function runLiveConnection(
     }
   };
 
-  hub.on('PriceUpdated', (update: PriceUpdate) => api.dispatch(priceReceived(update)));
+  hub.on('PriceUpdated', (update: PriceUpdate) => {
+    api.dispatch(priceReceived(update));
+    api.dispatch(apiSlice.util.invalidateTags(['PriceEvent']));
+  });
   hub.on('ExplanationReady', () => api.dispatch(apiSlice.util.invalidateTags(['Explanation'])));
   hub.onreconnecting(() => api.dispatch(hubStatusChanged('reconnecting')));
   hub.onreconnected(() => {

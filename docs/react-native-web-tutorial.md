@@ -4,7 +4,8 @@ This tutorial is for someone who knows some JavaScript but has never used React 
 Expo Router or Redux. It walks through every file in the app skeleton (item 2 of
 `ops/phase-4-todo.md`), one at a time, and explains what each line is for. Sections 16 to 19 then add
 signing in and out (item 3) on top of it. Section 20 adds the live connection (item 4), which brings
-each new gold price from the server as soon as the server has it.
+each new gold price from the server as soon as the server has it. Section 21 draws the dashboard
+(item 5): the live price, its six moves, and the recent big moves.
 
 By the end you should be able to answer three questions:
 
@@ -37,11 +38,12 @@ By the end you should be able to answer three questions:
 18. [Keeping the token between visits: `localStorage` and a listener](#18-keeping-the-token-between-visits-localstorage-and-a-listener)
 19. [The header: who's signed in, and signing out](#19-the-header-whos-signed-in-and-signing-out)
 20. [The live connection: prices sent by the server](#20-the-live-connection-prices-sent-by-the-server)
-21. [The whole journey, start to finish](#21-the-whole-journey-start-to-finish)
-22. [Running it](#22-running-it)
-23. [What is not built yet](#23-what-is-not-built-yet)
-24. [How to add the next thing](#24-how-to-add-the-next-thing)
-25. [Words used in this tutorial](#25-words-used-in-this-tutorial)
+21. [The dashboard: the price and its moves on screen](#21-the-dashboard-the-price-and-its-moves-on-screen)
+22. [The whole journey, start to finish](#22-the-whole-journey-start-to-finish)
+23. [Running it](#23-running-it)
+24. [What is not built yet](#24-what-is-not-built-yet)
+25. [How to add the next thing](#25-how-to-add-the-next-thing)
+26. [Words used in this tutorial](#26-words-used-in-this-tutorial)
 
 ---
 
@@ -113,11 +115,12 @@ app/
 └── src/
     ├── screens/                     what each screen draws
     │   ├── SignIn.tsx                     the sign-in form (item 3)
-    │   └── Dashboard.tsx                  the dashboard (a placeholder for now)
+    │   └── Dashboard.tsx                  the dashboard: price, moves, recent moves (item 5)
     ├── store/aurumStore.ts          NEW   the Redux store
     ├── features/auth/authSlice.ts   NEW   the sign-in token
     ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
     ├── features/live/               ITEM 4   the live connection and the latest price (section 20)
+    ├── features/prices/pricesApi.ts ITEM 5   the recent moves call (section 21)
     ├── hooks/
     │   ├── useAppSelector.ts        NEW   read from the store, with types
     │   └── useAppDispatch.ts        NEW   send changes to the store, with types
@@ -309,7 +312,7 @@ export { default } from '../../src/screens/Dashboard';   // hand the router this
 import { Text } from 'react-native';
 
 export default function Dashboard() {    // "export default" is how the router finds it
-  return <Text>Dashboard</Text>;         // a placeholder: the real dashboard is a later item
+  return <Text>Dashboard</Text>;         // item 2's placeholder; item 5 replaced it (section 21)
 }
 ```
 
@@ -333,8 +336,7 @@ If you're signed out, `/dashboard` then sends you on to `/sign-in` (section 8).
 The `_layout.tsx` files stay whole in `app/app/`. They are frames around screens, not screens.
 
 Both screens were placeholders on purpose: item 2 built the skeleton only. Item 3 replaced
-the sign-in one with the real form (section 17). The dashboard is still a placeholder; it's item 5 in
-`ops/phase-4-todo.md`.
+the sign-in one with the real form (section 17). Item 5 replaced the dashboard (section 21).
 
 ---
 
@@ -737,7 +739,7 @@ settings once, and it uses them for every request.
 
 So the base is either `http://localhost:8080/api/v1` (while developing) or `/api/v1` (in the built
 app). An address starting with `/` and no server name means "the same server this page came from".
-Section 21 shows why both are right.
+Section 22 shows why both are right.
 
 **`prepareHeaders`** runs just before each request is sent. It gets the request's headers and a
 `getState` function that reads the Redux store.
@@ -1432,7 +1434,10 @@ export async function runLiveConnection(
     }
   };
 
-  hub.on('PriceUpdated', (update: PriceUpdate) => api.dispatch(priceReceived(update)));
+  hub.on('PriceUpdated', (update: PriceUpdate) => {
+    api.dispatch(priceReceived(update));
+    api.dispatch(apiSlice.util.invalidateTags(['PriceEvent']));   // item 5 (section 21)
+  });
   hub.on('ExplanationReady', () => api.dispatch(apiSlice.util.invalidateTags(['Explanation'])));  // (4)
   hub.onreconnecting(() => api.dispatch(hubStatusChanged('reconnecting')));
   hub.onreconnected(() => {                          // (5) a new connection has joined no group yet
@@ -1483,8 +1488,8 @@ The numbered parts:
 
 **What it can't notice.** The server checks the token only when a connection starts. Ending a session
 (sign-out on another device, a lock, or an Admin signing everyone out, D-38) doesn't close an open
-connection, so prices keep arriving until it next drops. The dashboard (item 5) will catch it
-sooner: it reloads the moves list on every new price, and that request gets the 401. This is
+connection, so prices keep arriving until it next drops. The dashboard (item 5) catches it
+sooner: it reloads the moves list on every new price, and that request gets the 401 (section 21). This is
 finding 9 in `ops/phase-4-todo.md`.
 
 ### The store, as it is now
@@ -1577,7 +1582,151 @@ Four small files make the tests run:
 
 ---
 
-## 21. The whole journey, start to finish
+## 21. The dashboard: the price and its moves on screen
+
+Item 5 replaced the one-word placeholder with the real dashboard. It has three parts:
+
+1. **The live price**: the middle price, the buy and sell prices, which service it came from, and
+   how old it is. A warning shows when the price came from a backup service or is too old to trust.
+2. **The six moves**: how much the price moved over 1 minute, 5 minutes, 15 minutes, 1 hour,
+   4 hours and 1 day.
+3. **Recent moves**: the last 20 big moves the server saved.
+
+### Where each part gets its data
+
+| Part | From | Request? |
+|---|---|---|
+| Live price and the six moves | `state.live.bySymbol.XAUUSD`, filled by the live connection (section 20) | None. The hub sends it. |
+| Recent moves | `GET /api/v1/events?symbol=XAUUSD&limit=20`, through `features/prices/pricesApi.ts` | One when the screen opens, then one after each new price |
+
+The dashboard never asks for `/api/v1/price/live`. Subscribing to the hub already sends the price
+the server holds, straight away (section 20), so a second request would only fetch the same thing.
+
+### `pricesApi.ts`: the moves call
+
+```ts
+// app/src/features/prices/pricesApi.ts
+export const pricesApi = apiSlice.injectEndpoints({
+  endpoints: (build) => ({
+    getEvents: build.query<ApiResponse<CursorPage<PriceEventDto>>, void>({
+      query: () => '/events?symbol=XAUUSD&limit=20',   // newest first (PriceEventsController)
+      providesTags: ['PriceEvent'],                     // marks the answer, so it can be reloaded
+    }),
+  }),
+});
+
+export const { useGetEventsQuery } = pricesApi;
+```
+
+It follows the same pattern as `authApi.ts` (section 16). The answer is a `CursorPage`, a page of
+results plus a bookmark for the next page (`nextCursor`). The dashboard shows the first page only.
+`'PriceEvent'` is added to `tagTypes` in `services/api.ts`, next to `'Explanation'`.
+
+### Why the moves reload on every new price
+
+The hub has no "new move saved" message (finding 3 in `ops/phase-4-todo.md`). But the server saves a
+move only while handling a new price, and it sends `PriceUpdated` for that same price. So a new price
+is the moment a new move can appear. The live connection marks the moves out of date each time:
+
+```ts
+// app/src/features/live/liveConnection.ts
+// BEFORE (item 4)
+hub.on('PriceUpdated', (update: PriceUpdate) => api.dispatch(priceReceived(update)));
+// AFTER (item 5)
+hub.on('PriceUpdated', (update: PriceUpdate) => {
+  api.dispatch(priceReceived(update));
+  api.dispatch(apiSlice.util.invalidateTags(['PriceEvent']));   // the moves list fetches again
+});
+```
+
+This works the same way as `ExplanationReady` (section 20, part 4). Marking a tag out of date only
+reloads answers that a screen is showing. When the dashboard isn't open, nothing is fetched.
+
+The reload also covers finding 9. When a session ends elsewhere, the open connection keeps sending
+prices. The next moves request gets a 401, and the 401 wrapper (section 13) signs you out.
+
+### The screen, part by part
+
+```tsx
+// app/src/screens/Dashboard.tsx (parts)
+const status = useAppSelector((state) => state.live.status);           // connecting, connected, …
+const update = useAppSelector((state) => state.live.bySymbol.XAUUSD);  // undefined until the first message
+const { data, isLoading, isError } = useGetEventsQuery();
+const [now, setNow] = useState(Date.now());
+
+useEffect(() => {
+  const timer = setInterval(() => setNow(Date.now()), 1000);   // redraw every second
+  return () => clearInterval(timer);                            // stop when the screen closes
+}, []);
+
+const quote = update?.quote ?? null;
+const ageSeconds = quote ? Math.max(0, Math.floor((now - Date.parse(quote.observedAt)) / 1000)) : 0;
+```
+
+**The age counts up from `observedAt`, not from the message's `age`.** `age` is how old the price was
+when the server sent it. With a 15-minute poll, the next message can be 15 minutes away. Showing the
+sent `age` would show "4 s old" for all of those 15 minutes. Counting from `observedAt`, the time the
+price service gave the price, shows the real age every second. `useEffect` with an empty list runs
+once, when the screen first appears, and the function it returns runs when the screen goes away.
+
+**What the price card shows, case by case:**
+
+| State | Shown |
+|---|---|
+| No message yet | "Waiting for the first price…" |
+| A message with `quote: null` | "The server has no price yet." |
+| `quote.isStale`, or older than 30 minutes | A red "Stale: this price is too old to trust" banner, and the price in grey |
+| `quote.isFallback` | A yellow "From a backup source" line |
+| `status === 'reconnecting'` | A yellow "Connection lost, reconnecting" line above the card |
+| `bid` or `ask` is null | "—" in its place |
+
+Buy is the `ask` price and sell is the `bid` price. You buy at the price a seller asks, and sell at
+the price a buyer bids.
+
+**The six moves show "—" when there's no answer, never 0.00%.**
+
+```tsx
+const window = update?.windows[code] ?? null;   // null: the server has no answer for this window
+…
+{window === null
+  ? '—'
+  : `${window.deltaPercent > 0 ? '+' : ''}${window.deltaPercent.toFixed(2)}%`}
+```
+
+A window has no answer when the server doesn't hold two real prices far enough apart (D-17). With a
+15-minute poll, the 1-minute and 5-minute windows almost always show "—", and that is correct. 0.00%
+would claim the price stood still. `deltaPercent` is already a percentage (0.42 means 0.42%), so it
+isn't multiplied by 100.
+
+**Recent moves** shows each move's time in your browser's time zone, its window, its size and the
+start and end prices. While loading, on an error, and when there are none, it says so in words.
+
+**The screen also decides "stale" itself.** The server sets `isStale` when it sends the message. If
+no new message comes, it would stay `false` while the price gets older. So the screen also counts a
+price as stale once it's more than 30 minutes old:
+
+```tsx
+const STALE_AFTER_SECONDS = 30 * 60;   // the server's limit with the shipped settings
+…
+const isStale = quote !== null && (quote.isStale || ageSeconds > STALE_AFTER_SECONDS);
+```
+
+30 minutes is the server's own limit as shipped: `PricePolling:StaleAfter` isn't set, so the server
+uses twice `PricePolling:PollInterval`, which is 15 minutes (`LatestQuoteCache.cs`). Both measure
+the age from `observedAt`.
+
+### What the dashboard doesn't do
+
+- **The 30 minutes is a copy.** Changing `PricePolling__PollInterval` or setting
+  `PricePolling__StaleAfter` changes the server's limit, but not the screen's. Change
+  `STALE_AFTER_SECONDS` in `Dashboard.tsx` to match.
+- **Only the first 20 moves.** No "load more" yet.
+- **No tests for the screen.** Jest runs, but there's no tool for drawing a screen in a test yet.
+  The reload on every price is tested in `liveConnection.test.ts`.
+
+---
+
+## 22. The whole journey, start to finish
 
 Here's what happens when someone opens the app, from the first request to the first screen.
 
@@ -1617,7 +1766,8 @@ Sign-in form: user name, password, Enter
    ▼
 SignedInLayout
    │ 4. GET /api/v1/users/me              → the name and role in the header
-   │ 5. Draws the dashboard in <Slot />
+   │ 5. Draws the dashboard in <Slot />: the price from state.live,
+   │    and GET /api/v1/events for the recent moves
    ▼
 Click "Sign out"
    │ 6. DELETE /api/v1/sessions/current   → this session ends on the server
@@ -1643,6 +1793,7 @@ runLiveConnection (features/live/liveConnection.ts)
    │ 2. hub.invoke('Subscribe', 'XAUUSD')     → the server sends the price it holds straight away
    │      └─ PriceUpdated → priceReceived → state.live.bySymbol.XAUUSD
    │ 3. Every new price on the server: PriceUpdated again
+   │      └─ invalidateTags(['PriceEvent']) → the dashboard fetches /api/v1/events again
    │ 4. An explanation saved: ExplanationReady → explanation screens fetch again
    ▼
 The connection drops
@@ -1695,7 +1846,7 @@ applies, and the API turns it off outside development.
 
 ---
 
-## 22. Running it
+## 23. Running it
 
 You need Node.js and, for the API, Docker.
 
@@ -1716,7 +1867,9 @@ one with the curl command in section 17.
 
 1. The address changes to `/sign-in`, showing the form, with the financial disclaimer at the bottom.
 2. A wrong password shows "Wrong user name or password, or the account is locked." under the form.
-3. The right password moves to `/dashboard`, with your name and role in the header and "Dashboard" below it.
+3. The right password moves to `/dashboard`, with your name and role in the header. Below it: the
+   gold price with its source and an age that counts up, six boxes for the moves (most show "—" with
+   a 15-minute poll), and the recent moves, or "No big moves saved yet."
 4. A reload stays on `/dashboard`, still signed in.
 5. "Sign out" goes back to `/sign-in`, and a reload stays there.
 
@@ -1726,7 +1879,7 @@ Your browser's developer tools show the saved token under Application → Local 
 The live connection shows in the Network tab, filtered to "WS" (WebSocket). After step 3 there's one
 connection to `localhost:8080/hubs/price`, and its Messages list gets a `PriceUpdated` each time
 the server has a new price. After step 4 there's still one, not two. After step 5 it's closed.
-Nothing on screen shows the price yet; the dashboard (item 5) will.
+Each one also brings a `GET /api/v1/events` in the Fetch/XHR filter, the moves list reloading.
 
 To build the files the way the web container does:
 
@@ -1745,20 +1898,20 @@ npx tsc --noEmit     # checks every TypeScript file, writes nothing
 
 ---
 
-## 23. What is not built yet
+## 24. What is not built yet
 
 These gaps are expected, and each is a later item in `ops/phase-4-todo.md`:
 
-- **The dashboard is a placeholder** showing one word.
 - **There's no register screen.** The first account is made with curl (section 17), on purpose.
-- **Only the sign-in calls exist.** No price, move or explanation endpoints yet.
-- **The live price arrives, but nothing shows it.** It's in `state.live`; the dashboard (item 5)
-  will draw it.
-- **Tests cover only the live connection.** The screens and the sign-in calls have none.
+- **Only the sign-in calls and the recent moves exist.** No price history or explanation endpoints
+  yet.
+- **There's no chart.** It's item 6.
+- **Tests cover only the live connection.** The screens, the dashboard included, and the sign-in
+  calls have none.
 
 ---
 
-## 24. How to add the next thing
+## 25. How to add the next thing
 
 ### A new screen that needs sign-in
 
@@ -1787,24 +1940,23 @@ Square brackets in a file name, like `[id].tsx`, make that part of the address a
 ### A call to the server
 
 Add the endpoint in its feature's own file, using `injectEndpoints`, and use the hook RTK Query
-generates. `features/auth/authApi.ts` (section 16) is the real example to copy. Here is the same
-pattern for prices, which are a later item:
+generates. `features/auth/authApi.ts` (section 16) and `features/prices/pricesApi.ts` (section 21)
+are the real examples to copy. Here is a second price call added to `pricesApi.ts`, as an example:
 
 ```ts
-// app/src/features/prices/pricesApi.ts  (example, not in the code yet)
-import { apiSlice } from '../../services/api';
-import type { ApiResponse } from '../../models/common/ApiResponse.model';
+// app/src/features/prices/pricesApi.ts  (getLivePrice is an example, not in the code yet)
 import type { LivePriceDto } from '../../models/prices/LivePriceDto.model';
 
 export const pricesApi = apiSlice.injectEndpoints({
   endpoints: (build) => ({
+    getEvents: build.query<ApiResponse<CursorPage<PriceEventDto>>, void>({ … }),   // already there
     getLivePrice: build.query<ApiResponse<LivePriceDto>, void>({
       query: () => '/price/live',          // becomes <baseUrl>/api/v1/price/live
     }),
   }),
 });
 
-export const { useGetLivePriceQuery } = pricesApi;   // RTK Query makes this hook from the name
+export const { useGetEventsQuery, useGetLivePriceQuery } = pricesApi;   // RTK Query makes each hook from its name
 ```
 
 ```tsx
@@ -1829,7 +1981,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 
 ---
 
-## 25. Words used in this tutorial
+## 26. Words used in this tutorial
 
 | Word | Meaning |
 |---|---|
@@ -1840,6 +1992,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 | **cursor** | A bookmark the server gives you to fetch the next page of results. |
 | **dispatch** | Send an action to the Redux store. |
 | **DTO** | Data transfer object: a class that only carries data between the server and its callers. |
+| **fallback source** | A backup price service, used when the main one isn't answering. Its prices can be older or less exact. |
 | **flexbox** | A layout mode that lines boxes up in a row or column and shares out the spare space. |
 | **group** | A folder in brackets, like `(signed-in)`, that shares a layout but isn't part of the address. |
 | **hook** | A React function starting with `use`, called inside a component. |
@@ -1859,7 +2012,9 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 | **single-page app** | A website that loads one HTML page and then draws every screen with JavaScript. |
 | **slice** | One area of the Redux state, with its reducer and actions defined together. |
 | **`Slot`** | The spot in a layout where the current screen is drawn. |
+| **stale price** | A price older than the server's limit, shown with a warning because it may no longer be true. |
 | **store** | The one object holding the app's shared data. |
 | **tag** | A label on RTK Query's saved answers. Marking a tag out of date makes every answer with it fetch again. |
 | **union type** | A TypeScript type that accepts one of a fixed list, like `'Up' \| 'Down'`. |
 | **WebSocket** | A connection between the browser and a server that stays open, so either side can send at any time. |
+| **window** | A length of time, such as 1 hour, over which the app measures how much the price moved. |

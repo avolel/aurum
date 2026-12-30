@@ -1,5 +1,118 @@
-import { Text } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useGetEventsQuery } from '../features/prices/pricesApi';
+import { useAppSelector } from '../hooks/useAppSelector';
+import type { WindowCode } from '../models/prices/PriceUpdate.model';
+
+const WINDOWS: WindowCode[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
+const STALE_AFTER_SECONDS = 30 * 60;
 
 export default function Dashboard() {
-  return <Text>Dashboard</Text>;
+  const status = useAppSelector((state) => state.live.status);
+  const update = useAppSelector((state) => state.live.bySymbol.XAUUSD);
+  const { data, isLoading, isError } = useGetEventsQuery();
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const quote = update?.quote ?? null;
+  const ageSeconds = quote ? Math.max(0, Math.floor((now - Date.parse(quote.observedAt)) / 1000)) : 0;
+  const isStale = quote !== null && (quote.isStale || ageSeconds > STALE_AFTER_SECONDS);
+  const age =
+    ageSeconds < 60
+      ? `${ageSeconds} s`
+      : ageSeconds < 3600
+        ? `${Math.floor(ageSeconds / 60)} min`
+        : `${Math.floor(ageSeconds / 3600)} h ${Math.floor((ageSeconds % 3600) / 60)} min`;
+  const events = data?.data?.items ?? [];
+
+  return (
+    <ScrollView contentContainerStyle={styles.root}>
+      {status === 'connecting' && <Text style={styles.muted}>Connecting to the server…</Text>}
+      {status === 'reconnecting' && (
+        <Text style={styles.warning}>Connection lost, reconnecting. The price below may be out of date.</Text>
+      )}
+
+      <View style={styles.card}>
+        <Text style={styles.heading}>Gold (XAU/USD)</Text>
+        {!update && <Text style={styles.muted}>Waiting for the first price…</Text>}
+        {update && !quote && <Text style={styles.muted}>The server has no price yet.</Text>}
+        {quote && (
+          <>
+            {isStale && (
+              <Text style={styles.stale}>Stale: this price is too old to trust. The sources may be down.</Text>
+            )}
+            <Text style={[styles.mid, isStale && styles.midStale]}>{quote.mid.toFixed(2)}</Text>
+            <Text>
+              Buy {quote.ask === null ? '—' : quote.ask.toFixed(2)} · Sell {quote.bid === null ? '—' : quote.bid.toFixed(2)}
+            </Text>
+            <Text style={styles.muted}>
+              From {quote.sourceCode} · {age} old
+            </Text>
+            {quote.isFallback && (
+              <Text style={styles.warning}>From a backup source: the main source isn't answering.</Text>
+            )}
+          </>
+        )}
+      </View>
+
+      <View style={styles.windows}>
+        {WINDOWS.map((code) => {
+          const window = update?.windows[code] ?? null;
+          return (
+            <View key={code} style={styles.window}>
+              <Text style={styles.muted}>{code}</Text>
+              <Text
+                style={
+                  window === null ? styles.muted : window.deltaPercent >= 0 ? styles.up : styles.down
+                }
+              >
+                {window === null
+                  ? '—'
+                  : `${window.deltaPercent > 0 ? '+' : ''}${window.deltaPercent.toFixed(2)}%`}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.heading}>Recent moves</Text>
+        {isLoading && <Text style={styles.muted}>Loading moves…</Text>}
+        {isError && <Text style={styles.warning}>Couldn't load the moves. They'll load again with the next price.</Text>}
+        {!isLoading && !isError && events.length === 0 && <Text style={styles.muted}>No big moves saved yet.</Text>}
+        {events.map((event) => (
+          <View key={`${event.detectedAt}-${event.windowCode}`} style={styles.event}>
+            <Text style={styles.muted}>{new Date(event.detectedAt).toLocaleString()}</Text>
+            <Text>{event.windowCode}</Text>
+            <Text style={event.direction === 'Up' ? styles.up : styles.down}>
+              {`${event.deltaPercent > 0 ? '+' : ''}${event.deltaPercent.toFixed(2)}%`}
+            </Text>
+            <Text style={styles.muted}>
+              {event.startMid.toFixed(2)} → {event.endMid.toFixed(2)}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
 }
+
+const styles = StyleSheet.create({
+  root: { padding: 16, gap: 16, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  card: { borderWidth: 1, borderColor: '#ddd', borderRadius: 4, padding: 16, gap: 6 },
+  heading: { fontSize: 16, fontWeight: '600' },
+  mid: { fontSize: 36, fontWeight: '700' },
+  midStale: { color: '#888' },
+  muted: { color: '#666' },
+  warning: { color: '#8a5a00', backgroundColor: '#fff4d6', padding: 8, borderRadius: 4 },
+  stale: { color: '#fff', backgroundColor: '#b00020', padding: 8, borderRadius: 4, fontWeight: '600' },
+  windows: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  window: { flexGrow: 1, minWidth: 90, borderWidth: 1, borderColor: '#ddd', borderRadius: 4, padding: 10, alignItems: 'center' },
+  up: { color: '#0a7d32', fontWeight: '600' },
+  down: { color: '#b00020', fontWeight: '600' },
+  event: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingVertical: 4, borderTopWidth: 1, borderTopColor: '#eee' },
+});

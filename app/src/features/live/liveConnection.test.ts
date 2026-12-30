@@ -2,6 +2,7 @@
 import { HubConnectionState } from '@microsoft/signalr';
 import { signedIn, signedOut } from '../auth/authSlice';
 import { apiSlice } from '../../services/api';
+import { pricesApi } from '../prices/pricesApi';
 import { makeStore } from '../../store/aurumStore';
 import type { PriceUpdate } from '../../models/prices/PriceUpdate.model';
 import type { PriceHub } from './priceHub';
@@ -175,6 +176,19 @@ test('ExplanationReady makes explanation queries load again', async () => {
   await flush();
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   hubs[0].send('ExplanationReady', { symbol: 'XAUUSD', explanationId: 12, status: 'Published' });
+  await flush();
+  await flush();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+});
+
+test('PriceUpdated makes the moves list load again', async () => {
+  usersMeAnswers(200);
+  const { store, hubs } = setUp();
+  store.dispatch(signedIn('token-1'));
+  store.dispatch(pricesApi.endpoints.getEvents.initiate());
+  await flush();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  hubs[0].send('PriceUpdated', update);
   await flush();
   await flush();
   expect(globalThis.fetch).toHaveBeenCalledTimes(2);

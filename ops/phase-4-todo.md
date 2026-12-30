@@ -2,7 +2,7 @@
 
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` started as an empty Expo shell. See `ops/decisions/decisions.md` for what's
-already decided. Items 0 to 4 are done, except the checks by hand in items 1 and 4. Written 2026-12-21.
+already decided. Items 0 to 5 are done, except the checks by hand in items 1 and 5. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -181,10 +181,18 @@ Each with the reason the existing ones don't cover it.
 
 ## 5. Dashboard: price and moves · COMMODITY
 
-- [ ] Live price: middle, buy, sell, source and its age. **Fallback and stale prices shown
-      clearly** (§14's "delayed data" risk).
-- [ ] The six windows, 1 minute to 1 day. **A window with no answer shows "—", never 0.00%** (D-17).
-- [ ] Recent moves from `/api/v1/events` (finding 3).
+- [x] Live price: middle, buy, sell, source and its age. **Fallback and stale prices shown
+      clearly** (§14's "delayed data" risk). The price comes from the hub, not `/price/live`. The age
+      counts up every second from `observedAt`, because the message's own `age` is frozen until the
+      next price. `isStale` is frozen the same way, so the screen also marks a price stale past 30
+      minutes, a copy of the server's limit with the shipped settings (twice `PollInterval`).
+- [x] The six windows, 1 minute to 1 day. **A window with no answer shows "—", never 0.00%** (D-17).
+- [x] Recent moves from `/api/v1/events` (finding 3). The last 20. The live connection marks them out
+      of date on every `PriceUpdated` (a `PriceEvent` tag), which also covers finding 9.
+- [x] `docs/react-native-web-tutorial.md` updated: section 21 on the dashboard, and the sections
+      around it.
+- [ ] By hand: the price, its source and a counting age show after sign-in; most windows show "—";
+      each new price brings a `GET /api/v1/events`.
 
 ---
 
