@@ -74,17 +74,25 @@ You need Node.js. I tested the code with Node 24 and Expo 57 on Linux, in Chrome
 ```bash
 npx create-expo-app@latest shelf --template blank-typescript@sdk-57
 cd shelf
-npx expo install react-dom react-native-web expo-router expo-constants expo-linking \
-  react-native-safe-area-context react-native-screens react-native-gesture-handler \
-  react-native-reanimated react-native-worklets
+npx expo install react-dom react-native-web
+npx expo install react-native-gesture-handler react-native-reanimated react-native-worklets
+npx expo install react-native-safe-area-context react-native-screens
+npx expo install expo-router expo-constants expo-linking
 npm install @reduxjs/toolkit react-redux
 ```
 
 - **`@sdk-57`** picks the Expo version this tutorial was tested with.
 - **`npx expo install`** is like `npm install`, but it picks package versions that match your Expo
   version. Use it for anything named `expo-…` or `react-native-…`.
-- **You won't use most of those packages directly.** Expo Router needs them. If you leave out the last
-  three, npm can pick a version that's too new, and the next install stops with an `ERESOLVE` error.
+- **Run the commands in this order.** You won't use most of these packages directly, but Expo Router
+  needs them. If the `react-native-gesture-handler` line is skipped, npm can pick a version of
+  `react-native-reanimated` that's too new, and installing stops with an `ERESOLVE` error.
+- **If you do get an `ERESOLVE` error,** run this line first, then every install line above again. Don't
+  use `--force` or `--legacy-peer-deps`: they install versions that don't match.
+
+```bash
+npx expo install react-native-gesture-handler react-native-reanimated react-native-worklets
+```
 
 `npm` may report some known security problems in these packages. **Don't run `npm audit fix --force`**
 here: it can install versions that don't match your Expo version.
