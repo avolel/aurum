@@ -6,7 +6,8 @@ Expo Router or Redux. It walks through every file in the app skeleton (item 2 of
 signing in and out (item 3) on top of it. Section 20 adds the live connection (item 4), which brings
 each new gold price from the server as soon as the server has it. Section 21 draws the dashboard
 (item 5): the live price, its six moves, and the recent big moves. Section 22 adds the chart
-(item 6), and section 23 the explanations (item 7).
+(item 6), section 23 the explanations (item 7), and section 24 the economic figures, the Admin's
+user screen and changing your own password (items 8 and 9).
 
 By the end you should be able to answer three questions:
 
@@ -42,11 +43,12 @@ By the end you should be able to answer three questions:
 21. [The dashboard: the price and its moves on screen](#21-the-dashboard-the-price-and-its-moves-on-screen)
 22. [The chart: the price over time](#22-the-chart-the-price-over-time)
 23. [Explanations: why the price moved](#23-explanations-why-the-price-moved)
-24. [The whole journey, start to finish](#24-the-whole-journey-start-to-finish)
-25. [Running it](#25-running-it)
-26. [What is not built yet](#26-what-is-not-built-yet)
-27. [How to add the next thing](#27-how-to-add-the-next-thing)
-28. [Words used in this tutorial](#28-words-used-in-this-tutorial)
+24. [Economic figures, users and your account](#24-economic-figures-users-and-your-account)
+25. [The whole journey, start to finish](#25-the-whole-journey-start-to-finish)
+26. [Running it](#26-running-it)
+27. [What is not built yet](#27-what-is-not-built-yet)
+28. [How to add the next thing](#28-how-to-add-the-next-thing)
+29. [Words used in this tutorial](#29-words-used-in-this-tutorial)
 
 ---
 
@@ -114,20 +116,28 @@ app/
 │       ├── _layout.tsx                    sends you to /sign-in if you're not signed in;
 │       │                                  since item 3, also the header with Sign out
 │       ├── dashboard.tsx                  the address /dashboard; the screen is in src/screens/
-│       └── explanations/                  /explanations and /explanations/<id> (item 7)
+│       ├── explanations/                  /explanations and /explanations/<id> (item 7)
+│       ├── macro.tsx                      /macro, the economic figures (item 8)
+│       ├── users.tsx                      /users, Admins only (item 9)
+│       └── account.tsx                    /account, your own password (item 9)
 │
 └── src/
     ├── screens/                     what each screen draws
     │   ├── SignIn.tsx                     the sign-in form (item 3)
     │   ├── Dashboard.tsx                  the dashboard: price, chart, moves (items 5 to 7)
     │   ├── Explanations.tsx               the explanation list (item 7)
-    │   └── Explanation.tsx                one explanation (item 7)
+    │   ├── Explanation.tsx                one explanation (item 7)
+    │   ├── Macro.tsx                      the economic figures (item 8)
+    │   ├── Users.tsx                      the Admin's user screen (item 9)
+    │   └── Account.tsx                    change your own password (item 9)
     ├── store/aurumStore.ts          NEW   the Redux store
     ├── features/auth/authSlice.ts   NEW   the sign-in token
     ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
     ├── features/live/               ITEM 4   the live connection and the latest price (section 20)
     ├── features/prices/             ITEM 5-6 the moves and history calls, and the chart (sections 21, 22)
     ├── features/explanations/       ITEM 7   the explanation calls (section 23)
+    ├── features/macro/              ITEM 8   the economic-figures call (section 24)
+    ├── features/users/              ITEM 9   the user list and the Admin's changes (section 24)
     ├── hooks/
     │   ├── useAppSelector.ts        NEW   read from the store, with types
     │   └── useAppDispatch.ts        NEW   send changes to the store, with types
@@ -746,7 +756,7 @@ settings once, and it uses them for every request.
 
 So the base is either `http://localhost:8080/api/v1` (while developing) or `/api/v1` (in the built
 app). An address starting with `/` and no server name means "the same server this page came from".
-Section 24 shows why both are right.
+Section 25 shows why both are right.
 
 **`prepareHeaders`** runs just before each request is sent. It gets the request's headers and a
 `getState` function that reads the Redux store.
@@ -1127,8 +1137,8 @@ line sends someone who opens `/sign-in` while already signed in straight to the 
 in the same order, every time it draws. An early `return` above a `useState` would skip it on some
 draws, and React would stop with an error.
 
-**No register screen.** The first account is still made once with curl, as before (the todo list
-leaves it out on purpose):
+**The first account is made with curl.** No screen can make it, because creating accounts on
+`/users` (section 24) needs a signed-in Admin. So the first one is made once with curl, as before:
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/users \
@@ -2000,7 +2010,7 @@ A source's address comes from a news feed, which the app doesn't control. It's a
 starts with `http://` or `https://`. Otherwise the title is plain text, so a `javascript:` address
 can never run when clicked.
 
-`[id].tsx` gets the id as text (section 27). The screen turns it into a number and doesn't call the
+`[id].tsx` gets the id as text (section 28). The screen turns it into a number and doesn't call the
 server at all when it isn't a whole number above 0 (`skip`). That case and the server's 404 both say
 "There's no explanation with this number."
 
@@ -2031,7 +2041,174 @@ different cache entry from the list screen's `limit: 20`, so the two don't share
 
 ---
 
-## 24. The whole journey, start to finish
+## 24. Economic figures, users and your account
+
+Items 8 and 9 added three screens.
+
+| Address | Screen | Shows | Who sees it |
+|---|---|---|---|
+| `/macro` | `src/screens/Macro.tsx` | The newest value of each economic figure, such as inflation, and how old it is | Everyone signed in |
+| `/users` | `src/screens/Users.tsx` | Every account, with buttons to lock, unlock, deactivate or change a password, a "New user" form, and "Sign out everyone else" | Admins only |
+| `/account` | `src/screens/Account.tsx` | A form to change your own password | Everyone signed in |
+
+The header links to all three. The "Users" link only shows for an Admin:
+
+```tsx
+// app/app/(signed-in)/_layout.tsx (part)
+{user?.role === 'Admin' && (
+  <Link href="/users" style={styles.navLink}>
+    Users
+  </Link>
+)}
+```
+
+Hiding the link doesn't protect anything. The server refuses every one of these calls from a User
+with a 403 ("forbidden"). The link is hidden so a User doesn't see buttons that can only fail. A User
+who types `/users` into the address bar gets "Only an Admin can manage users", and the screen never
+asks the server for the list (`skip`, section 23).
+
+### `/macro`: one call, no paging
+
+```ts
+// app/src/features/macro/macroApi.ts (part)
+getMacroSnapshot: build.query<ApiResponse<MacroFigureDto[]>, void>({
+  query: () => '/macro/snapshot',
+}),
+```
+
+The server sends every figure in one answer, so this is a plain query, not an infinite one. It has no
+tag: the figures change at most every six hours, when the server fetches them, and the hub doesn't
+announce them. RTK Query drops a saved answer 60 seconds after the last screen using it closes, so
+opening `/macro` again after that fetches the figures again.
+
+Each row shows the figure's name, its value and units, the period it describes (`observedOn`, such as
+2026-10-01 for October's inflation), when it was released, and its age. **The age comes from the
+server** (`ageDays`). It counts from the release date, or, for market figures that have none, from
+the day the value describes (D-27). The screen doesn't work it out again, so it always matches what
+the AI model is told when it writes an explanation.
+
+### `/users`: the server change it needed
+
+There was no way to list users, only to change one by its id. Item 9 added `GET /api/v1/users`,
+Admin only. It sends every user, oldest first, with no paging, because the app has a handful of
+accounts. It goes through MediatR like every endpoint: `GetUsersQuery`, its handler, and a new
+`ListAsync` on `IUserRepository`. It has no input, so it has no validator, like `GetPriceSourcesQuery`.
+
+```ts
+// app/src/features/users/usersApi.ts (parts)
+getUsers: build.query<ApiResponse<UserDto[]>, void>({
+  query: () => '/users',
+  providesTags: ['User'],
+}),
+setUserStatus: build.mutation<ApiResponse<boolean>, { id: number; status: UserStatus }>({
+  query: ({ id, status }) => ({ url: `/users/${id}/status`, method: 'PUT', body: { status } }),
+  invalidatesTags: ['User'],                         // the list fetches again, with the new status
+}),
+setUserPassword: build.mutation<ApiResponse<boolean>, { id: number; newPassword: string }>({
+  query: ({ id, newPassword }) => ({ url: `/users/${id}/password`, method: 'PUT', body: { newPassword } }),
+}),
+signOutEveryoneElse: build.mutation<ApiResponse<boolean>, void>({
+  query: () => ({ url: '/sessions', method: 'DELETE' }),
+}),
+```
+
+This is the first time the app uses `invalidatesTags`. Until now, only the live connection marked a
+tag out of date (section 20). Here a mutation does it: after a lock, unlock or deactivate, every query
+tagged `User` fetches again, so the row shows its new status without the screen keeping its own copy.
+A password change and signing everyone out don't change anything the list shows, so they mark
+nothing out of date. `'User'` was added to `tagTypes` in `services/api.ts`.
+
+### What each button does
+
+| Button | Shown when | Sends | What happens on the server |
+|---|---|---|---|
+| Lock | The user is `Active` | `PUT /users/{id}/status` with `Locked` | The user can't sign in, and every session of theirs ends |
+| Unlock | The user is `Locked` | `PUT /users/{id}/status` with `Active` | The user can sign in again. This also clears a lock from too many wrong passwords. |
+| Change password | The user isn't deactivated | `PUT /users/{id}/password` | The password changes, and every session of theirs ends |
+| Deactivate | The user isn't deactivated | `PUT /users/{id}/status` with `Deactivated` | Final: the account can never sign in again. The screen asks first, saying it can't be undone. |
+| Sign out everyone else | Always | `DELETE /sessions` | Every session of every user ends, except this one (D-38) |
+
+**Your own row has no buttons.** Locking, deactivating or changing your own password here would end
+your own session, and the next request would sign you out. Your own password is changed with
+`PUT /users/me/password`, which keeps the session you're using, on `/account` (below).
+
+**The server's refusals are shown as they come.** A short password gets a 400 with a message for the
+field. The server also refuses to lock or deactivate the only active Admin, with a 409 ("conflict").
+The screen can't ask for that on its own, because the signed-in Admin is active and has no buttons
+on their row. It only happens if two Admins lock each other at the same moment. The screen shows the first field message, or else the general message, under the
+"Sign out everyone else" button. A success shows a green line saying what happened.
+
+```tsx
+// app/src/screens/Users.tsx (part)
+const show = (result: { error?: unknown }, doneText: string) => {
+  if (!result.error) {
+    setNotice({ text: doneText, failed: false });
+    return;
+  }
+  const body = (result.error as { data?: ApiResponse<unknown> }).data;   // the server's ApiResponse
+  const fieldError = body?.errors ? Object.values(body.errors)[0]?.[0] : undefined;
+  setNotice({ text: fieldError ?? body?.message ?? 'That didn’t work. Try again.', failed: true });
+};
+```
+
+A mutation's result has either `data` or `error`. When the server answers with an error, the answer's
+body is kept in `error.data`. Here that's the same `ApiResponse` a success would have.
+
+### Creating a user
+
+The top of `/users` has a "New user" form: a name, a password, and `User` or `Admin` (`User` is
+picked to start with). "Create" sends `POST /api/v1/users`:
+
+```ts
+// app/src/features/users/usersApi.ts (part)
+createUser: build.mutation<ApiResponse<UserDto>, { userName: string; password: string; role: UserRole }>({
+  query: (body) => ({ url: '/users', method: 'POST', body }),
+  invalidatesTags: ['User'],                         // the new user appears in the list
+}),
+```
+
+The server checks the same rules as for any password (12 to 128 characters) and a name of up to 64
+characters. A name already in use, ignoring case, gets a 409 with "That user name is already in use."
+Each refusal is shown by the same `show` function as the other buttons. On success the form empties.
+
+The very first account still can't be made here, because the screen needs a signed-in Admin. It's
+made once with curl (section 17).
+
+### `/account`: changing your own password
+
+Every signed-in user, Admin or User, has an "Account" link in the header. It opens
+`src/screens/Account.tsx`: the current password, the new one, and the new one again.
+
+```ts
+// app/src/features/users/usersApi.ts (part)
+changeOwnPassword: build.mutation<ApiResponse<boolean>, { currentPassword: string; newPassword: string }>({
+  query: (body) => ({ url: '/users/me/password', method: 'PUT', body }),
+}),
+```
+
+This is a different endpoint from the Admin's `PUT /users/{id}/password`. It needs the current
+password, and it ends every session of yours **except the one you're using**, so you stay signed in.
+A wrong current password gets a 400 with "The current password is wrong." The two new passwords are
+compared on the screen before anything is sent, because a typing mistake here would leave you
+unable to sign in until an Admin sets a new password for you. It marks no tag out of date: nothing on screen shows a password.
+
+### What these screens don't do
+
+- **No screen for the very first account.** It's made once with curl (section 17).
+- **No role change, and no delete.** The server has no endpoint to change a role, and it never
+  deletes a user: deactivation is final.
+- **A lock's end time isn't shown.** Too many wrong passwords lock an account. A User stays locked
+  until an Admin unlocks them, but an Admin's own lock ends by itself after a set time. `UserDto`
+  doesn't carry that end time, so the screen shows both as `Locked`.
+- **Signing everyone else out doesn't close their live connections.** They find out at their next
+  request (finding 9 in `ops/phase-4-todo.md`).
+- **No tests for the screens.** `usersApi.test.ts` checks that a status change and a new user each
+  fetch the list again, and where the password, own-password and sign-out requests go. The macro call has no test: it's one address with
+  no options.
+
+---
+
+## 25. The whole journey, start to finish
 
 Here's what happens when someone opens the app, from the first request to the first screen.
 
@@ -2153,7 +2330,7 @@ applies, and the API turns it off outside development.
 
 ---
 
-## 25. Running it
+## 26. Running it
 
 You need Node.js and, for the API, Docker.
 
@@ -2182,15 +2359,19 @@ one with the curl command in section 17.
 4. "Explanations" in the header opens `/explanations`. "Needs confirmation" changes the address to
    `/explanations?status=AwaitingConfirmation`. A row opens `/explanations/<id>`; as a User, its
    sources say only Admins can see them.
-5. A reload stays on `/dashboard`, still signed in.
-6. "Sign out" goes back to `/sign-in`, and a reload stays there.
+5. "Economic figures" opens `/macro`: one row per figure, with its value, its date and its age.
+6. As an Admin, "Users" opens `/users` with every account. "Lock" on another user turns their status
+   red and shows a green line. Your own row says "This is you." "Create" with a new name adds a row.
+   As a User there's no "Users" link. "Account" changes your own password and keeps you signed in.
+7. A reload stays on the same screen, still signed in.
+8. "Sign out" goes back to `/sign-in`, and a reload stays there.
 
 Your browser's developer tools show the saved token under Application → Local Storage →
-`http://localhost:8081` → `aurum.token`. It appears after step 3 and goes after step 6.
+`http://localhost:8081` → `aurum.token`. It appears after step 3 and goes after step 8.
 
 The live connection shows in the Network tab, filtered to "WS" (WebSocket). After step 3 there's one
 connection to `localhost:8080/hubs/price`, and its Messages list gets a `PriceUpdated` each time
-the server has a new price. After step 5 there's still one, not two. After step 6 it's closed.
+the server has a new price. After step 7 there's still one, not two. After step 8 it's closed.
 Each one also brings a `GET /api/v1/events` in the Fetch/XHR filter, the moves list reloading.
 
 To build the files the way the web container does:
@@ -2210,17 +2391,19 @@ npx tsc --noEmit     # checks every TypeScript file, writes nothing
 
 ---
 
-## 26. What is not built yet
+## 27. What is not built yet
 
-These gaps are expected, and each is a later item in `ops/phase-4-todo.md`:
+These gaps are known, and no item in `ops/phase-4-todo.md` covers them yet:
 
-- **There's no register screen.** The first account is made with curl (section 17), on purpose.
-- **No screen has tests.** The live connection, the chart's rules and the price and explanation
-  calls do. The sign-in calls don't.
+- **The first account is made with curl** (section 17): every screen that makes accounts needs an
+  Admin.
+- **No role change on the user screen**, and no lock end time (section 24).
+- **No screen has tests.** The live connection, the chart's rules and the price, explanation and user
+  calls do. The sign-in and macro calls don't.
 
 ---
 
-## 27. How to add the next thing
+## 28. How to add the next thing
 
 ### A new screen that needs sign-in
 
@@ -2290,7 +2473,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 
 ---
 
-## 28. Words used in this tutorial
+## 29. Words used in this tutorial
 
 | Word | Meaning |
 |---|---|

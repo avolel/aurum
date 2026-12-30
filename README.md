@@ -10,8 +10,8 @@ that runs on my own machine. It's a personal project, used by me alone.
 - Sends each new price to connected apps as it arrives.
 - Collects gold news and economic figures, such as inflation and jobs reports.
 - Explains each big move from that news and those figures, and checks the explanation.
-
-The server side works today, explanations included. The app screens come next.
+- Shows it all in a web app: the live price and its chart, the moves, their explanations and the
+  economic figures.
 
 ## Running it
 
@@ -51,23 +51,18 @@ curl -X POST localhost:8080/api/v1/users -H 'Content-Type: application/json' \
      -d '{"userName":"admin","password":"choose-a-long-password"}'
 ```
 
-**5. Sign in and get the gold price.** This uses `jq`, a small tool that reads JSON.
+**5. Open the app** at <http://localhost:8000> and sign in.
 
-```bash
-TOKEN=$(curl -s -X POST localhost:8080/api/v1/sessions -H 'Content-Type: application/json' \
-     -d '{"userName":"admin","password":"choose-a-long-password"}' | jq -r .data.token)
-curl localhost:8080/api/v1/price/live -H "Authorization: Bearer $TOKEN"
-```
-
-You can also try every endpoint in the browser at <http://localhost:8080/swagger>. Press
-**Authorize** and paste the token.
+You can also try every endpoint at <http://localhost:8080/swagger>. Sign in with
+`POST /api/v1/sessions`, press **Authorize** and paste the token.
 
 ## Running the tests
 
 Docker must be running.
 
 ```bash
-dotnet test
+dotnet test                 # the API
+cd app && npm test          # the web app
 ```
 
 ## More documentation
@@ -76,4 +71,6 @@ dotnet test
 |---|---|
 | How the code works, and how to do common tasks | [docs/code-overview.md](docs/code-overview.md) |
 | Why it was built this way | [ops/decisions/decisions.md](ops/decisions/decisions.md) |
-| What's being built now | [ops/phase-2-todo.md](ops/phase-2-todo.md) |
+| How the web app works, file by file | [docs/react-native-web-tutorial.md](docs/react-native-web-tutorial.md) |
+| Running the web app while developing it | [app/README.md](app/README.md) |
+| What's being built now | [ops/phase-4-todo.md](ops/phase-4-todo.md) |

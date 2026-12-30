@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Aurum.Api.Controllers;
 
-/// <summary>Accounts: register, the current user, passwords and status.</summary>
+/// <summary>Accounts: register, the user list, the current user, passwords and status.</summary>
 /// <remarks>
 /// Ids, the session hash and the caller's role come from claims, never the body. Log rows never carry
 /// a password. Lock, unlock, deactivate and password changes log a success row like any action.
@@ -66,6 +66,33 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
             return StatusCode(
                 StatusCodes.Status500InternalServerError,
                 ApiResponse<UserDto>.CreateError(ErrorMessages.UnexpectedErrorMessage));
+        }
+    }
+
+    /// <summary>An Admin lists every user, oldest first.</summary>
+    [HttpGet]
+    [Authorize(Policy = AuthConstants.AdminPolicy)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<UserDto>>>> GetAll(CancellationToken ct = default)
+    {
+        const string action = nameof(GetAll);
+
+        try
+        {
+            var users = await mediator.Send(new GetUsersQuery(), ct);
+
+            await appLogService.LogAsync(LogType.ActionLog, action, $"users={users.Count}", StatusCodes.Status200OK, ct: ct);
+            return Ok(ApiResponse<IReadOnlyList<UserDto>>.CreateSuccess(users));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            await appLogService.LogErrorAsync(action, ex, ct: CancellationToken.None);
+            return StatusCode(
+                StatusCodes.Status500InternalServerError,
+                ApiResponse<IReadOnlyList<UserDto>>.CreateError(ErrorMessages.UnexpectedErrorMessage));
         }
     }
 

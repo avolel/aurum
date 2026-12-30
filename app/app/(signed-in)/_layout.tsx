@@ -30,6 +30,17 @@ export default function SignedInLayout() {
           <Link href="/explanations" style={styles.navLink}>
             Explanations
           </Link>
+          <Link href="/macro" style={styles.navLink}>
+            Economic figures
+          </Link>
+          <Link href="/account" style={styles.navLink}>
+            Account
+          </Link>
+          {user?.role === 'Admin' && (
+            <Link href="/users" style={styles.navLink}>
+              Users
+            </Link>
+          )}
         </View>
         <Text>{user ? `${user.userName} · ${user.role}` : ''}</Text>
         <Pressable onPress={onSignOut}>

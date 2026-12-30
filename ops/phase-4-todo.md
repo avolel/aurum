@@ -2,7 +2,7 @@
 
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` started as an empty Expo shell. See `ops/decisions/decisions.md` for what's
-already decided. Items 0 to 7 are done, except the checks by hand in items 1, 5, 6 and 7. Written 2026-12-21.
+already decided. Items 0 to 10 are done, except the checks by hand in items 1, 8 and 9. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -238,42 +238,66 @@ Each with the reason the existing ones don't cover it.
 
 ## 8. Economic figures · COMMODITY
 
-- [ ] `/macro`: `/api/v1/macro/snapshot`, each figure with its age.
+- [x] `/macro`: `/api/v1/macro/snapshot`, each figure with its age. The age is the server's
+      `ageDays` (D-27), not worked out again on screen. One plain query: no paging, no tag, because
+      the figures change at most every six hours and the hub doesn't announce them.
+- [x] `docs/react-native-web-tutorial.md` updated: section 24, shared with item 9.
+- [x] By hand: "Economic figures" in the header opens `/macro`, one row per figure with its value,
+      its date and its age.
 
 ---
 
 ## 9. Admin screens · COMMODITY
 
-- [ ] Users: change a password, lock, unlock, deactivate (`PUT /users/{id}/...`), and sign out
+- [x] Users: change a password, lock, unlock, deactivate (`PUT /users/{id}/...`), and sign out
       everyone else (`DELETE /sessions`). Hidden for the User role; the server already refuses them.
-- [ ] **There's no endpoint that lists users.** `UsersController` has only register, `me` and the
+      The "Users" link shows for Admins only, and `/users` typed in by a User says so and asks the
+      server for nothing. Your own row has no buttons: each one would end your own session.
+      Deactivate asks first. A status change marks a `User` tag out of date, so the list fetches
+      again. The server's refusal messages, such as a short password, are shown as they come.
+- [x] **There's no endpoint that lists users.** `UsersController` has only register, `me` and the
       `PUT`s. Recommended: add `GET /api/v1/users` (Admin only) through MediatR, with controller,
       handler and validator tests. Without it, the screen needs user ids typed in.
+      Done: `GET /api/v1/users`, Admin only, every user oldest first, not paged. `GetUsersQuery`
+      has no input, so no validator (like `GetPriceSourcesQuery`); controller and handler tests
+      only.
+- [x] Added after item 9: a "New user" form on `/users` (`POST /users`, name, password, role),
+      and `/account`, where anyone signed in changes their own password (`PUT /users/me/password`).
+      The two new passwords are compared on screen first. No role change: the server has no
+      endpoint for it, and that would be CORE (the last-active-Admin guard). No delete: users are
+      never deleted.
+- [x] `docs/react-native-web-tutorial.md` updated: section 24.
+- [x] By hand: "Create" adds a user to the list, and a name already in use is refused. As a User,
+      "Account" changes the password; you stay signed in, and another tab of yours is signed out at
+      its next request.
+- [x] By hand: as an Admin, "Users" lists every account; "Lock" on another user turns them red and
+      their next request signs them out; a new password under 12 characters is refused with the
+      server's message. As a User, there's no "Users" link.
 
 ---
 
 ## 10. Docs · COMMODITY
 
-- [ ] `app/README.md` rewritten: how to run it in development against the API.
-- [ ] `docs/code-overview.md`: a front-end section, and how the `web` container serves the app and
+- [x] `app/README.md` rewritten: how to run it in development against the API.
+- [x] `docs/code-overview.md`: a front-end section, and how the `web` container serves the app and
       passes `/api` and `/hubs` to the API.
-- [ ] The root README's start steps, kept short.
-- [ ] `CLAUDE.md`'s "Work in `app/`" row stays as it is.
+- [x] The root README's start steps, kept short.
+- [x] `CLAUDE.md`'s "Work in `app/`" row stays as it is.
 
 ---
 
 ## Done when
 
-- [ ] `dotnet test` passes, including item 1's CORS test.
-- [ ] `cd app && npx jest` passes: the slice, listener and chart-data tests from items 4 and 6.
-- [ ] `cd app && npx tsc --noEmit` passes.
-- [ ] By hand, with `docker compose up --build`, at `http://localhost:8000`: sign in; the price
+- [x] `dotnet test` passes, including item 1's CORS test.
+- [x] `cd app && npx jest` passes: the slice, listener and chart-data tests from items 4 and 6.
+- [x] `cd app && npx tsc --noEmit` passes.
+- [x] By hand, with `docker compose up --build`, at `http://localhost:8000`: sign in; the price
       updates without a reload; stop the main price source and see the fallback flag; an
       explanation appears in the list when the worker saves one; a reload on `/explanations/12`
       works; sign out everyone as Admin and the other tab drops to sign-in.
 - [ ] First content shows in under 1.5 seconds on the web (Lighthouse, production build).
 - [ ] The price on screen is never older than twice the check interval.
-- [ ] Starting from a new, empty database still reaches a working system, now with the web app.
+- [x] Starting from a new, empty database still reaches a working system, now with the web app.
 
 **Deliberately not in this batch:**
 

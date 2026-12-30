@@ -160,6 +160,43 @@ public class UsersControllerTests
         Assert.Equal(ErrorMessages.UnexpectedErrorMessage, body.Message);
     }
 
+    // ── GetAll ──────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetAll_Returns200WithEveryUser()
+    {
+        IReadOnlyList<UserDto> users = [Alice];
+        Returns<GetUsersQuery, IReadOnlyList<UserDto>>(users);
+
+        var (status, body) = Unwrap(await CreateController(SignedIn(UserRoles.Admin)).GetAll());
+
+        Assert.Equal(200, status);
+        Assert.Same(users, body.Data);
+        VerifyLogged(nameof(UsersController.GetAll), 200);
+    }
+
+    [Fact]
+    public async Task GetAll_NoUsers_Returns200WithAnEmptyList()
+    {
+        Returns<GetUsersQuery, IReadOnlyList<UserDto>>([]);
+
+        var (status, body) = Unwrap(await CreateController(SignedIn(UserRoles.Admin)).GetAll());
+
+        Assert.Equal(200, status);
+        Assert.Empty(body.Data!);
+    }
+
+    [Fact]
+    public async Task GetAll_WhenSendThrows_Returns500()
+    {
+        Throws<GetUsersQuery, IReadOnlyList<UserDto>>(new InvalidOperationException("db down"));
+
+        var (status, body) = Unwrap(await CreateController(SignedIn(UserRoles.Admin)).GetAll());
+
+        Assert.Equal(500, status);
+        Assert.Equal(ErrorMessages.UnexpectedErrorMessage, body.Message);
+    }
+
     // ── GetMe ───────────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -336,13 +373,14 @@ public class UsersControllerTests
     // ── Authorization attributes ────────────────────────────────────────────────────────────
 
     [Fact]
-    public void Authorization_RegisterIsOpenAndPasswordAndStatusNeedAnAdmin()
+    public void Authorization_RegisterIsOpenAndListPasswordAndStatusNeedAnAdmin()
     {
         // These tests call actions directly, past the middleware, so the attributes are pinned here.
         static MethodInfo Action(string name) => typeof(UsersController).GetMethod(name)!;
 
         Assert.NotNull(typeof(UsersController).GetCustomAttribute<AuthorizeAttribute>());
         Assert.NotNull(Action(nameof(UsersController.Register)).GetCustomAttribute<AllowAnonymousAttribute>());
+        Assert.Equal(AuthConstants.AdminPolicy, Action(nameof(UsersController.GetAll)).GetCustomAttribute<AuthorizeAttribute>()?.Policy);
         Assert.Equal(AuthConstants.AdminPolicy, Action(nameof(UsersController.SetPassword)).GetCustomAttribute<AuthorizeAttribute>()?.Policy);
         Assert.Equal(AuthConstants.AdminPolicy, Action(nameof(UsersController.SetStatus)).GetCustomAttribute<AuthorizeAttribute>()?.Policy);
         Assert.Null(Action(nameof(UsersController.GetMe)).GetCustomAttribute<AllowAnonymousAttribute>());

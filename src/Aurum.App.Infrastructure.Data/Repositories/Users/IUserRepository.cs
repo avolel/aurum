@@ -41,6 +41,9 @@ public interface IUserRepository
     /// <summary>Not locked. Null if no such id.</summary>
     Task<UserDto?> FindByIdAsync(long id, CancellationToken ct = default);
 
+    /// <summary>Not locked. Every user, oldest first, for the Admin's user list.</summary>
+    Task<List<UserDto>> ListAsync(CancellationToken ct = default);
+
     /// <summary>False only before the first account, the one that may register without signing in.</summary>
     Task<bool> AnyAsync(CancellationToken ct = default);
 
@@ -105,6 +108,12 @@ public sealed class UserRepository(AurumDbContext db, TimeProvider clock) : IUse
             .Where(u => u.Id == id)
             .Select(u => new UserDto(u.Id, u.UserName, u.Role, u.Status, u.CreatedAt))
             .FirstOrDefaultAsync(ct);
+
+    public Task<List<UserDto>> ListAsync(CancellationToken ct = default) =>
+        db.Users.AsNoTracking()
+            .OrderBy(u => u.Id)
+            .Select(u => new UserDto(u.Id, u.UserName, u.Role, u.Status, u.CreatedAt))
+            .ToListAsync(ct);
 
     public Task<bool> AnyAsync(CancellationToken ct = default) =>
         db.Users.AsNoTracking().AnyAsync(ct);

@@ -439,7 +439,7 @@ through.
 | `Prices/` | Four queries, their handlers and input checks (validators) (section 12). The records they return are in `Aurum.App.DTOs`. |
 | `Macro/` | One query, the economic-figures snapshot, with its handler and input check (section 12, D-27). |
 | `Sessions/` | Three commands, `SignInCommand`, `SignOutCommand` and `SignOutEveryoneCommand`, with their handlers and validators. The `SessionDto` reply is in `Aurum.App.DTOs` (section 13). |
-| `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), one query (`GetCurrentUserQuery`), their handlers and validators, and the request bodies, which stay here because they carry a raw password (D-35). The `UserCommandOutcome` list of results is in `Aurum.App.DTOs` (section 13). |
+| `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), two queries (`GetCurrentUserQuery`, and `GetUsersQuery` for the Admin's list, which has no input and so no validator), their handlers and validators, and the request bodies, which stay here because they carry a raw password (D-35). The `UserCommandOutcome` list of results is in `Aurum.App.DTOs` (section 13). |
 | `PastMoves/` | The store of past moves: the text a move is described with, and the one-off seed from a daily price file (section 8, D-33). The SQL for `move_embeddings` is in `IMoveEmbeddingRepository`, in Data. |
 | `Explanations/` | The explanation pipeline: the worker, one attempt at one move, the background given to the model, and the rules its answer must follow (section 8, D-36). |
 | `Validation/ValidationErrors.cs` | Turns a failed input check into the `Errors` list of an `ApiResponse`. |
@@ -1599,7 +1599,7 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 | `macro_series`, `macro_observations` | Economic data series and their values. A release figure's `ReleasedAt` is its release's New York time (08:30 for all three today) on its publish date; a daily market figure's is empty. On release morning BLS writes the month's row and FRED's value replaces it later (D-23). | `FredImporter`, called by `MacroPollingService` | `FredImporter`, to compare before it writes; `MacroPollingService`, for each series' newest date; `/api/v1/macro/snapshot` |
 | `macro_releases` | One CPI, jobs or PCE release at its publish time, or one Fed rate decision (`fomc`, 14:00 New York), in UTC. Unique on `(ReleaseCode, ScheduledAt)`. Never deleted, so a date FRED or the Fed later moves stays behind. | `FredImporter.SaveReleaseDatesAsync` and `SaveReleaseTimesAsync`, called by `MacroPollingService` | `MacroPollingService`, to decide when to wake; it skips `fomc` rows (D-26, D-28) |
 | `news_articles` | One gold-related article: `Source` (the feed's code), headline, link, extract (at most 300 characters; null when the feed has none), `PublishedAt` in UTC. **Unique on `Url`, the only duplicate check**, across all feeds. `PublishedAt` is indexed for item 6's time-range search. Rows are never updated or deleted yet. | `NewsImporter`, called by `NewsPollingService` | `NewsImporter`, to find links already saved; `ExplanationPipeline`, for the news around a move (D-29); `/api/v1/explanations/{id}`, for Admins only (D-37) |
-| `users` | One account: `UserName` as typed, `NormalizedUserName` (trimmed, in capitals; **unique**, so "Admin" and "admin" are one account), `PasswordHash`, `Role` (`Admin` or `User`), `Status` (`Active`, `Locked` or `Deactivated`), `FailedLoginCount` (wrong passwords in a row), `LockedUntil` (set only for an Admin's automatic lock) and `DeactivatedAt`. **Never deleted**: deactivation is the end state and can't be undone. | `RegisterCommandHandler`, and the sign-in, password and status handlers through `UserRepository` | `UserRepository`, `GetCurrentUserQueryHandler` (section 13) |
+| `users` | One account: `UserName` as typed, `NormalizedUserName` (trimmed, in capitals; **unique**, so "Admin" and "admin" are one account), `PasswordHash`, `Role` (`Admin` or `User`), `Status` (`Active`, `Locked` or `Deactivated`), `FailedLoginCount` (wrong passwords in a row), `LockedUntil` (set only for an Admin's automatic lock) and `DeactivatedAt`. **Never deleted**: deactivation is the end state and can't be undone. | `RegisterCommandHandler`, and the sign-in, password and status handlers through `UserRepository` | `UserRepository`, `GetCurrentUserQueryHandler`, `GetUsersQueryHandler` (section 13) |
 
 Sign-in sessions are not in Postgres. They are in Redis, which keeps them in memory only, so
 restarting the Redis container signs everyone out (section 13).
@@ -1866,6 +1866,7 @@ from the request body, so a caller can't act as someone else by sending another 
 | `DELETE /api/v1/sessions/current` | Signed in | Ends this session only; the user's others stay. **200**. |
 | `DELETE /api/v1/sessions` | Admin | Ends every session of every user, other Admins and the caller's other devices included, but keeps the one that sent the request (D-38). **200**. Writes an `AllSessionsEnded` warning row. |
 | `POST /api/v1/users` | Anyone while there are no users; an Admin after that | Body `userName`, `password`, `role` (optional; `User` if left out). **201** with the new user. The first account becomes Admin whatever role it asks for, so someone can manage the rest. After that: **401** with no sign-in, **403** signed in but not an Admin, **409** name already in use (ignoring case). |
+| `GET /api/v1/users` | Admin | **200** with every user (id, name, role, status, creation time), oldest first. Not paged: there are a handful of accounts. |
 | `GET /api/v1/users/me` | Signed in | **200** with id, name, role, status and creation time. |
 | `PUT /api/v1/users/me/password` | Signed in | Body `currentPassword`, `newPassword`. **200**, and every other session of the user ends. **400** when the current password is wrong. |
 | `PUT /api/v1/users/{id}/password` | Admin | Body `newPassword`. **200**, and every session of that user ends. **404** for no such user. |
@@ -2052,7 +2053,7 @@ Aurum.Api.Tests/
 | `FredImporterTests`, `NewsImporterTests` | `FredImporterReleasedAtTests` (a series takes its release's time), `FredReleaseTests` (08:30 New York in winter and summer; each release series in exactly one release), `FomcCalendarTests` (14:00 New York; every date a Wednesday; not a FRED release; when the stale warning starts) |
 | `AppLogDrainServiceTests` | `AppLogServiceTests` (each field cut to its column size) |
 | `GetPriceHistory…`, `GetPriceEvents…`, `GetPriceSourcesQueryHandlerTests`, `GetMacroSnapshotQueryHandlerTests` | `PricesControllerTests`, `PriceEventsControllerTests`, `MacroControllerTests`, `GetLivePriceQueryHandlerTests`, the `Validators/` and `Common/` classes |
-| `UserRepositoryTests`, `GetCurrentUserQueryHandlerTests` (Postgres) | `PasswordServiceTests`, and the handler tests for every sign-in and user command (the repository and session store are faked) |
+| `UserRepositoryTests`, `GetCurrentUserQueryHandlerTests`, `GetUsersQueryHandlerTests` (Postgres) | `PasswordServiceTests`, and the handler tests for every sign-in and user command (the repository and session store are faked) |
 | `RedisSessionStoreTests`, `SessionAuthenticationHandlerTests` (Redis) | `SessionsControllerTests`, `UsersControllerTests`, and the validator tests for every command |
 | `AuthEndpointsTests`, `EndpointAuthorizationTests`, `TokenNeverLoggedTests` (both) | |
 | `ExplanationRepositoryTests`, `BackgroundReadsTests` (each time range includes both ends and leaves out a row one second outside) | `BackgroundBuilderTests` (articles numbered from 1, news cut first and reported, figures carry their age), `AnswerRulesTests` (one failing test per rule) |
@@ -2210,32 +2211,85 @@ Things to know before writing a test:
 
 ## 15. The app (`app/`)
 
-The start of the web app, built with Expo (a toolkit for building React Native apps for phones and
-the web). You can sign in and out, and the dashboard shows the live price, its six moves and the
-recent big moves, the latest explanations, and a price chart (web only). `/explanations` lists the
-explanations with a status filter, and `/explanations/<id>` shows one in full.
+The web app, built with Expo (a toolkit for building React Native apps for phones and the web). It
+runs in a browser today. Every screen but sign-in needs a signed-in user.
+
+| Address | Screen (`app/src/screens/`) | Shows |
+|---|---|---|
+| `/sign-in` | `SignIn.tsx` | The sign-in form |
+| `/dashboard` | `Dashboard.tsx` | The live price, its six moves, a price chart (web only), the recent big moves and the latest explanations |
+| `/explanations` | `Explanations.tsx` | Every explanation, with a status filter in the address (`?status=`) |
+| `/explanations/<id>` | `Explanation.tsx` | One explanation in full. Sources for Admins only (D-29). |
+| `/macro` | `Macro.tsx` | The economic-figures snapshot, each figure with its age in days |
+| `/users` | `Users.tsx` | Admins only: every account, with lock, unlock, deactivate, change password, a form to create a user, and sign out everyone else |
+| `/account` | `Account.tsx` | Changing your own password, for everyone. Your other sessions end; this one stays. |
+
+### Where the code lives
 
 - `app/app/` holds the addresses. Each route file is one line pointing to a screen. `/` sends you to
-  `/dashboard`, and the `(signed-in)` layout sends you to `/sign-in` if you aren't signed in.
-- `app/src/screens/` holds the screens themselves.
+  `/dashboard`, and the `(signed-in)` layout sends you to `/sign-in` if you aren't signed in. That
+  layout also draws the header: the links, the signed-in name and role, and "Sign out". The "Users"
+  link shows for Admins only; "Account" shows for everyone. The server refuses those calls from a User anyway (section 13).
 - `app/src/store/aurumStore.ts` is the Redux store, the one place shared data is kept.
-- `app/src/services/api.ts` is the one place that calls the server.
+- `app/src/services/api.ts` is the one place that calls the server. Every call sends the token, and
+  any 401 signs you out. Calls carry tags (`Explanation`, `PriceEvent`, `User`), labels that say which
+  saved answers to fetch again when something changes.
+- `app/src/features/auth/` holds the token and the sign-in, sign-out and "who am I" calls. The token
+  is kept in `localStorage`, so a reload stays signed in.
 - `app/src/features/live/` holds the live connection to `PriceHub`. The store opens it on sign-in,
   closes it on sign-out, and puts each new price in `state.live` (D-42). Each new price also makes
   the dashboard reload its moves list, because the hub doesn't announce new moves.
 - `app/src/features/prices/pricesApi.ts` reads the recent moves from `/api/v1/events`, and the price
   history from `/api/v1/price/history` page by page.
 - `app/src/features/prices/chartPoints.ts` turns prices into chart points: times only go forward,
-  and a gap of more than 30 minutes breaks the line (D-43). `PriceChart.web.tsx` draws them.
+  and a gap of more than 30 minutes breaks the line (D-43). `PriceChart.web.tsx` draws them with
+  `lightweight-charts` (D-2). Phones get a line of text instead; the phone chart isn't decided yet.
 - `app/src/features/explanations/explanationsApi.ts` reads `/api/v1/explanations`. Both calls are
-  tagged `Explanation`, so the hub's `ExplanationReady` reloads them (D-42).
+  tagged `Explanation`, so the hub's `ExplanationReady` reloads them (D-42). A reload fetches only
+  the list's first page.
+- `app/src/features/macro/macroApi.ts` reads `/api/v1/macro/snapshot` (section 12).
+- `app/src/features/users/usersApi.ts` reads `GET /api/v1/users`, sends the Admin's changes and new
+  users, and your own password change (section 13). A status change or a new user marks the `User`
+  tag out of date, so the list fetches again.
+- `app/src/models/` holds TypeScript copies of the server's DTOs. Each names its C# class.
 
 `docs/react-native-web-tutorial.md` walks through every file. `cd app && npm test` runs the app's
-tests, and `npx tsc --noEmit` checks its types.
+tests (Jest), and `npx tsc --noEmit` checks its types. The tests cover the live connection, the
+chart's rules, and the price, explanation and user calls. The sign-in and macro calls and the
+screens have none.
 
-The chart uses `lightweight-charts` (D-2) on the web only. The phone version of the chart is decided in Phase 4 (D-2).
-The app has to sign in first: every price endpoint and the live connection need a token
-(section 13).
+### Two ways to run it
+
+| | While developing | Built (`docker compose up`) |
+|---|---|---|
+| Open | `http://localhost:8081` | `http://localhost:8000` |
+| Who serves the app | The Expo dev server (`npm run web`), which rebuilds on every save | nginx in the `web` container, serving files built once |
+| Where calls go | Straight to the API at `http://localhost:8080`, from `EXPO_PUBLIC_API_URL` in `app/.env.development` | To the page's own address, `/api/v1/…`; nginx passes them on |
+| Needs CORS | Yes. The API allows `http://localhost:8081` only in Development (D-41). | No: the browser sees one address |
+
+`EXPO_PUBLIC_API_URL` is read when the app is built, not when it runs. The `web` image is built
+without it (`app/.dockerignore` leaves out every `.env` file), so the built app calls its own
+address.
+
+### How the `web` container serves the app (D-41)
+
+`app/Dockerfile` has two stages. The first, on Node, runs `npm ci` and then
+`npx expo export --platform web`, which writes the finished site (one `index.html`, the JavaScript
+bundle and the assets) to `dist/`. The second copies `dist/` and `app/nginx.conf` into an nginx
+image. `docker-compose.yml` runs it as `web` on `127.0.0.1:8000`, and starts it only once the API is
+healthy, because nginx looks up the name `api` when it starts and won't start without it.
+
+`app/nginx.conf` sends each request one of three ways:
+
+| Request | Goes to | Why |
+|---|---|---|
+| `/api/…` | `http://api:8080`, unchanged | Never falls back to `index.html`, so an unknown API path is still the API's own 404 in JSON |
+| `/hubs/…` | `http://api:8080`, with the `Upgrade` and `Connection` headers passed on | SignalR's live connection is a WebSocket. Without those headers nginx would drop the switch from HTTP to WebSocket. |
+| Anything else | The file, if one exists, or else `index.html` | Screen addresses such as `/explanations/12` aren't files. `index.html` loads, and the router reads the address and draws the screen, so a reload works on any screen. |
+
+Because every request reaches the API through nginx, `app_logs` records nginx's address, not the
+browser's (D-41). If the `api` container is recreated on its own, restart `web` too: nginx keeps the
+address it looked up when it started.
 
 ---
 

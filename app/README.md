@@ -1,22 +1,69 @@
 # app: the Aurum web app
 
-This is the start of the Aurum web app, built with Expo (a toolkit for building one app that runs on
-the web, iPhone and Android). You can sign in and out. The dashboard is still a placeholder.
+The Aurum web app, built with Expo (a toolkit for building one app that runs on the web, iPhone and
+Android). It runs in a browser today. You sign in, then see the live gold price and its chart, the
+big moves and their explanations, and the economic figures. Anyone can change their own password,
+and an Admin also gets a screen to create and manage users.
 
 - `app/`: the web addresses. Each route file is one line pointing to a screen.
 - `src/screens/`: the screens themselves.
+- `src/features/`: the calls to the server and the live connection, one folder per area.
 - `src/store/aurumStore.ts`: the shared data store.
 - `src/services/api.ts`: the one place that calls the server.
 
 `docs/react-native-web-tutorial.md` explains every file.
 
-## Running it
+## Running it in development
 
-Start the API first (see the root README), then:
+While developing, the Expo dev server serves the app on `http://localhost:8081` and rebuilds it on
+every save. The app calls the API directly on `http://localhost:8080`.
+
+**1. Start the API**, from the repository root. Follow the root README's first steps, then:
 
 ```bash
-npm install
+docker compose up --build
+```
+
+The repository's `.env` must say `ASPNETCORE_ENVIRONMENT=Development`. `.env.example` does. In any
+other mode the API refuses calls from `localhost:8081`, and signing in fails with "Couldn't sign in".
+This rule is called CORS (Cross-Origin Resource Sharing): a browser only lets a page read answers
+from another address if that address allows it.
+
+**2. Create an account** if there isn't one yet. The root README's step 4 shows the `curl` command.
+The first account is the Admin.
+
+**3. Start the app**, in a second terminal:
+
+```bash
+cd app
+npm install     # the first time, and after package.json changes
 npm run web
+```
+
+Open `http://localhost:8081` and sign in.
+
+The API's address comes from `EXPO_PUBLIC_API_URL` in `app/.env.development`. If the API runs
+somewhere else, change it there and restart `npm run web`: the value is fixed when the app is built.
+
+## Tests and type checks
+
+```bash
+cd app
+npm test            # Jest: the live connection, the chart's rules, the price, explanation and user calls
+npx tsc --noEmit    # checks every TypeScript file, writes nothing
+```
+
+## The built app
+
+`docker compose up --build` also builds the app into the `web` container, at
+`http://localhost:8000`. There, nginx serves the finished files and passes `/api` and `/hubs` on to
+the API, so the browser sees one address and no CORS is needed. `docs/code-overview.md` section 15
+explains how.
+
+To build the same files by hand:
+
+```bash
+npx expo export --platform web    # writes the finished site to dist/
 ```
 
 ## What happened to the chart experiment (D-2)
