@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Link, router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useGetExplanationsInfiniteQuery } from '../features/explanations/explanationsApi';
 import PriceChart from '../features/prices/PriceChart';
 import { useGetEventsQuery, useGetHistoryInfiniteQuery } from '../features/prices/pricesApi';
 import { useAppSelector } from '../hooks/useAppSelector';
@@ -19,6 +20,8 @@ export default function Dashboard() {
   const status = useAppSelector((state) => state.live.status);
   const update = useAppSelector((state) => state.live.bySymbol.XAUUSD);
   const { data, isLoading, isError } = useGetEventsQuery();
+  const explanations = useGetExplanationsInfiniteQuery({ status: null, limit: 5 }, { skip: !update });
+  const latestExplanations = explanations.data?.pages[0]?.data?.items ?? [];
   const [now, setNow] = useState(Date.now());
   const { range } = useLocalSearchParams<{ range?: string }>();
   const selected = RANGES.find((r) => r.code === range) ?? RANGES[0];
@@ -120,6 +123,31 @@ export default function Dashboard() {
       </View>
 
       <View style={styles.card}>
+        <Text style={styles.heading}>Latest explanations</Text>
+        {!update && <Text style={styles.muted}>These load once the price is in.</Text>}
+        {explanations.isLoading && <Text style={styles.muted}>Loading explanations…</Text>}
+        {explanations.isError && <Text style={styles.warning}>Couldn't load the explanations.</Text>}
+        {update && !explanations.isLoading && !explanations.isError && latestExplanations.length === 0 && (
+          <Text style={styles.muted}>No explanations yet.</Text>
+        )}
+        {latestExplanations.map((item) => (
+          <Link key={item.id} href={`/explanations/${item.id}`} style={styles.event}>
+            <Text style={item.direction === 'Up' ? styles.up : styles.down}>{item.direction === 'Up' ? 'Rise' : 'Fall'}</Text>
+            <Text style={styles.muted}>{new Date(item.moveStartedAt).toLocaleString()}</Text>
+            {item.status === 'AwaitingConfirmation' && <Text style={styles.awaiting}>Needs confirmation</Text>}
+            {item.status === 'Waiting' && <Text style={styles.muted}>Being written…</Text>}
+            {item.status === 'Failed' && <Text style={styles.down}>Failed</Text>}
+            {item.mainCause && (
+              <Text>{item.mainCause.replace(/([a-z])([A-Z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`)}</Text>
+            )}
+          </Link>
+        ))}
+        <Link href="/explanations" style={styles.link}>
+          All explanations →
+        </Link>
+      </View>
+
+      <View style={styles.card}>
         <Text style={styles.heading}>Recent moves</Text>
         {isLoading && <Text style={styles.muted}>Loading moves…</Text>}
         {isError && <Text style={styles.warning}>Couldn't load the moves. They'll load again with the next price.</Text>}
@@ -157,6 +185,8 @@ const styles = StyleSheet.create({
   windows: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   window: { flexGrow: 1, minWidth: 90, borderWidth: 1, borderColor: '#ddd', borderRadius: 4, padding: 10, alignItems: 'center' },
   up: { color: '#0a7d32', fontWeight: '600' },
+  awaiting: { color: '#8a5a00', backgroundColor: '#fff4d6', paddingHorizontal: 6, borderRadius: 4, fontWeight: '600' },
+  link: { color: '#0a58ca' },
   down: { color: '#b00020', fontWeight: '600' },
   event: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingVertical: 4, borderTopWidth: 1, borderTopColor: '#eee' },
 });

@@ -6,7 +6,7 @@ Expo Router or Redux. It walks through every file in the app skeleton (item 2 of
 signing in and out (item 3) on top of it. Section 20 adds the live connection (item 4), which brings
 each new gold price from the server as soon as the server has it. Section 21 draws the dashboard
 (item 5): the live price, its six moves, and the recent big moves. Section 22 adds the chart
-(item 6).
+(item 6), and section 23 the explanations (item 7).
 
 By the end you should be able to answer three questions:
 
@@ -41,11 +41,12 @@ By the end you should be able to answer three questions:
 20. [The live connection: prices sent by the server](#20-the-live-connection-prices-sent-by-the-server)
 21. [The dashboard: the price and its moves on screen](#21-the-dashboard-the-price-and-its-moves-on-screen)
 22. [The chart: the price over time](#22-the-chart-the-price-over-time)
-23. [The whole journey, start to finish](#23-the-whole-journey-start-to-finish)
-24. [Running it](#24-running-it)
-25. [What is not built yet](#25-what-is-not-built-yet)
-26. [How to add the next thing](#26-how-to-add-the-next-thing)
-27. [Words used in this tutorial](#27-words-used-in-this-tutorial)
+23. [Explanations: why the price moved](#23-explanations-why-the-price-moved)
+24. [The whole journey, start to finish](#24-the-whole-journey-start-to-finish)
+25. [Running it](#25-running-it)
+26. [What is not built yet](#26-what-is-not-built-yet)
+27. [How to add the next thing](#27-how-to-add-the-next-thing)
+28. [Words used in this tutorial](#28-words-used-in-this-tutorial)
 
 ---
 
@@ -112,17 +113,21 @@ app/
 │   └── (signed-in)/                       screens that need a signed-in user
 │       ├── _layout.tsx                    sends you to /sign-in if you're not signed in;
 │       │                                  since item 3, also the header with Sign out
-│       └── dashboard.tsx                  the address /dashboard; the screen is in src/screens/
+│       ├── dashboard.tsx                  the address /dashboard; the screen is in src/screens/
+│       └── explanations/                  /explanations and /explanations/<id> (item 7)
 │
 └── src/
     ├── screens/                     what each screen draws
     │   ├── SignIn.tsx                     the sign-in form (item 3)
-    │   └── Dashboard.tsx                  the dashboard: price, moves, recent moves (item 5)
+    │   ├── Dashboard.tsx                  the dashboard: price, chart, moves (items 5 to 7)
+    │   ├── Explanations.tsx               the explanation list (item 7)
+    │   └── Explanation.tsx                one explanation (item 7)
     ├── store/aurumStore.ts          NEW   the Redux store
     ├── features/auth/authSlice.ts   NEW   the sign-in token
     ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
     ├── features/live/               ITEM 4   the live connection and the latest price (section 20)
     ├── features/prices/             ITEM 5-6 the moves and history calls, and the chart (sections 21, 22)
+    ├── features/explanations/       ITEM 7   the explanation calls (section 23)
     ├── hooks/
     │   ├── useAppSelector.ts        NEW   read from the store, with types
     │   └── useAppDispatch.ts        NEW   send changes to the store, with types
@@ -741,7 +746,7 @@ settings once, and it uses them for every request.
 
 So the base is either `http://localhost:8080/api/v1` (while developing) or `/api/v1` (in the built
 app). An address starting with `/` and no server name means "the same server this page came from".
-Section 23 shows why both are right.
+Section 24 shows why both are right.
 
 **`prepareHeaders`** runs just before each request is sent. It gets the request's headers and a
 `getState` function that reads the Redux store.
@@ -1478,7 +1483,7 @@ The numbered parts:
    copy.
 4. **`invalidateTags(['Explanation'])`** tells RTK Query that every saved answer marked
    `Explanation` is out of date, so any screen showing one fetches it again. The explanation list
-   (item 7) will mark its answers with that tag. `tagTypes: ['Explanation']` in `services/api.ts`
+   and detail (item 7, section 23) mark their answers with that tag. `tagTypes: ['Explanation']` in `services/api.ts`
    lists the tag names RTK Query accepts.
 5. **Subscribe again after a reconnect.** The server keeps its groups per connection. A reconnect is
    a new connection, so without this the price would stop arriving after the first network blip.
@@ -1903,7 +1908,130 @@ return <div ref={container} style={{ width: '100%', height: 320 }} />;
 
 ---
 
-## 23. The whole journey, start to finish
+## 23. Explanations: why the price moved
+
+Item 7 added two screens and a short list on the dashboard. The AI model writes an explanation for
+each big move. These screens show them.
+
+| Address | Screen | Shows |
+|---|---|---|
+| `/explanations` | `src/screens/Explanations.tsx` | Every explanation, newest first, 20 at a time, with a status filter |
+| `/explanations?status=AwaitingConfirmation` | the same | Only that status |
+| `/explanations/12` | `src/screens/Explanation.tsx` | One explanation in full |
+
+The header now has links to the dashboard and to the explanations, using Expo Router's `Link`. A
+`Link` is a web link (`<a>`) on the web, so it opens in a new tab with a middle click like any other.
+
+### The four statuses, and why none is hidden
+
+| Status | Shown as | Why |
+|---|---|---|
+| `Published` | The cause and the text | The normal case |
+| `AwaitingConfirmation` | A yellow "Needs confirmation" box with the reason, and a yellow edge on its row | A second check of the explanation didn't pass. It's still shown, with a warning, never hidden (BR-13). |
+| `Waiting` | "Being written by the AI model…" | The move is queued. Writing one can take minutes. |
+| `Failed` | "Failed:" and the reason, in red | The model couldn't write one. Listed so a missing explanation isn't a mystery (D-37). |
+
+### `explanationsApi.ts`: the two calls
+
+```ts
+// app/src/features/explanations/explanationsApi.ts (parts)
+getExplanations: build.infiniteQuery<
+  ApiResponse<CursorPage<ExplanationListItemDto>>,
+  { status: ExplanationStatus | null; limit: number },   // null: every status
+  string | null                                          // the cursor
+>({
+  infiniteQueryOptions: {
+    initialPageParam: null,
+    getNextPageParam: (lastPage) => lastPage.data?.nextCursor ?? undefined,
+    refetchCachedPages: false,                           // a reload fetches the first page only
+  },
+  query: ({ queryArg, pageParam }) => ({
+    url: '/explanations',
+    params: { symbol: 'XAUUSD', status: queryArg.status ?? undefined, limit: queryArg.limit, cursor: pageParam ?? undefined },
+  }),
+  providesTags: ['Explanation'],
+}),
+getExplanation: build.query<ApiResponse<ExplanationDto>, number>({
+  query: (id) => `/explanations/${id}`,
+  providesTags: ['Explanation'],
+}),
+```
+
+The list is an infinite query, like the chart's history (section 22). The difference: the chart loads
+every page by itself, while the list loads the next one only when you press "Load more".
+
+**`providesTags: ['Explanation']` is the other half of section 20's part 4.** When the server
+finishes an explanation, the hub sends `ExplanationReady`, and the live connection marks the
+`Explanation` tag out of date. Every list page and detail on screen with that tag then fetches
+again, so a new explanation, or a `Waiting` row turning `Published`, appears without a reload.
+
+**A reload fetches only the first page.** By default, RTK Query fetches every page already loaded
+again, one after another, so three pages loaded with "Load more" would mean three requests for each
+new explanation. `refetchCachedPages: false` makes it fetch the first page only, where a new
+explanation appears, and drop the rest. The list goes back to 20 rows, and "Load more" brings the
+rest back.
+
+### The list: the filter lives in the address
+
+```tsx
+// app/src/screens/Explanations.tsx (parts)
+const { status } = useLocalSearchParams<{ status?: string }>();
+const selected = FILTERS.find((f) => f.code === status) ?? FILTERS[0];   // unknown or missing: All
+…
+onPress={() => router.setParams({ status: f.code === 'all' ? undefined : f.code })}   // All: no ?status=
+```
+
+This is the same pattern as the chart's range (section 22). Each filter is its own cache entry, so
+going back to one you've already opened shows it straight away.
+
+### The detail: what it shows
+
+1. **The move**: rise or fall, its size, and when it started and last moved.
+2. **The status box**, for anything but `Published`.
+3. **Causes**: every factor with its confidence, the main one first and marked "(main cause)".
+   Cause names arrive as code names, like `FedAndRates`, and are shown as "Fed and rates".
+4. **The text** the model wrote (`summary`).
+5. **Sources**: 3 to 5 news articles, each a link that opens in a new tab. **Only an Admin gets
+   them.** The news feeds' terms forbid showing their articles to anyone else (D-29), so the server
+   sends a User an empty list and only the count. The screen then says why the list is empty.
+6. **The run**: the model, both prompt versions, and the check's score.
+
+A source's address comes from a news feed, which the app doesn't control. It's a link only if it
+starts with `http://` or `https://`. Otherwise the title is plain text, so a `javascript:` address
+can never run when clicked.
+
+`[id].tsx` gets the id as text (section 27). The screen turns it into a number and doesn't call the
+server at all when it isn't a whole number above 0 (`skip`). That case and the server's 404 both say
+"There's no explanation with this number."
+
+### Loading in stages: price first, then explanations
+
+The dashboard's "Latest explanations" card shows the newest 5. It waits for the price:
+
+```tsx
+// app/src/screens/Dashboard.tsx (part)
+const explanations = useGetExplanationsInfiniteQuery({ status: null, limit: 5 }, { skip: !update });
+```
+
+`skip` holds a query back until its condition turns false. `update` is the first `PriceUpdated`
+from the hub (section 20). So the price, which matters most, isn't held up by a second request, and
+the card says "These load once the price is in" until then. `{ status: null, limit: 5 }` is a
+different cache entry from the list screen's `limit: 20`, so the two don't share pages.
+
+### What the explanations don't do
+
+- **No filter by date or cause.** The server doesn't offer one (D-37).
+- **If the hub never connects, the dashboard's card never loads.** The `/explanations` screen
+  doesn't wait for the price, so it still works.
+- **A change on a later page doesn't show after a reload.** Only the first page is fetched again, so
+  a `Waiting` row further down keeps its old status until you load that page again.
+- **No tests for the screens.** The calls are tested in `explanationsApi.test.ts`: the filter, the
+  cursor, both queries loading again when the tag is marked out of date, and that reload fetching
+  only the first page.
+
+---
+
+## 24. The whole journey, start to finish
 
 Here's what happens when someone opens the app, from the first request to the first screen.
 
@@ -1945,7 +2073,8 @@ SignedInLayout
    │ 4. GET /api/v1/users/me              → the name and role in the header
    │ 5. Draws the dashboard in <Slot />: the price from state.live,
    │    GET /api/v1/events for the recent moves, and
-   │    GET /api/v1/price/history page after page for the chart
+   │    GET /api/v1/price/history page after page for the chart, and,
+   │    once the first price is in, GET /api/v1/explanations?limit=5
    ▼
 Click "Sign out"
    │ 6. DELETE /api/v1/sessions/current   → this session ends on the server
@@ -2024,7 +2153,7 @@ applies, and the API turns it off outside development.
 
 ---
 
-## 24. Running it
+## 25. Running it
 
 You need Node.js and, for the API, Docker.
 
@@ -2049,15 +2178,19 @@ one with the curl command in section 17.
    gold price with its source and an age that counts up, a chart of the last day, six boxes for the
    moves (most show "—" with a 15-minute poll), and the recent moves, or "No big moves saved yet."
    "1 week" changes the address to `/dashboard?range=1w` and redraws the chart; a reload keeps it.
-4. A reload stays on `/dashboard`, still signed in.
-5. "Sign out" goes back to `/sign-in`, and a reload stays there.
+   The "Latest explanations" card fills in after the price.
+4. "Explanations" in the header opens `/explanations`. "Needs confirmation" changes the address to
+   `/explanations?status=AwaitingConfirmation`. A row opens `/explanations/<id>`; as a User, its
+   sources say only Admins can see them.
+5. A reload stays on `/dashboard`, still signed in.
+6. "Sign out" goes back to `/sign-in`, and a reload stays there.
 
 Your browser's developer tools show the saved token under Application → Local Storage →
-`http://localhost:8081` → `aurum.token`. It appears after step 3 and goes after step 5.
+`http://localhost:8081` → `aurum.token`. It appears after step 3 and goes after step 6.
 
 The live connection shows in the Network tab, filtered to "WS" (WebSocket). After step 3 there's one
 connection to `localhost:8080/hubs/price`, and its Messages list gets a `PriceUpdated` each time
-the server has a new price. After step 4 there's still one, not two. After step 5 it's closed.
+the server has a new price. After step 5 there's still one, not two. After step 6 it's closed.
 Each one also brings a `GET /api/v1/events` in the Fetch/XHR filter, the moves list reloading.
 
 To build the files the way the web container does:
@@ -2077,19 +2210,17 @@ npx tsc --noEmit     # checks every TypeScript file, writes nothing
 
 ---
 
-## 25. What is not built yet
+## 26. What is not built yet
 
 These gaps are expected, and each is a later item in `ops/phase-4-todo.md`:
 
 - **There's no register screen.** The first account is made with curl (section 17), on purpose.
-- **Only the sign-in calls and the recent moves exist.** No price history or explanation endpoints
-  yet.
-- **Tests cover only the live connection.** The screens, the dashboard included, and the sign-in
-  calls have none.
+- **No screen has tests.** The live connection, the chart's rules and the price and explanation
+  calls do. The sign-in calls don't.
 
 ---
 
-## 26. How to add the next thing
+## 27. How to add the next thing
 
 ### A new screen that needs sign-in
 
@@ -2097,7 +2228,7 @@ Write the screen in `app/src/screens/`, then add a one-line route file inside `a
 The route file sets the address, and the folder protects it automatically.
 
 ```tsx
-// app/src/screens/Explanation.tsx  (example, not in the code yet)
+// app/src/screens/Explanation.tsx  (a cut-down copy; the real one is in section 23)
 import { Text } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
@@ -2159,7 +2290,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 
 ---
 
-## 27. Words used in this tutorial
+## 28. Words used in this tutorial
 
 | Word | Meaning |
 |---|---|

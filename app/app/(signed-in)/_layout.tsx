@@ -1,4 +1,4 @@
-import { Redirect, Slot } from 'expo-router';
+import { Link, Redirect, Slot } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useGetCurrentUserQuery, useSignOutMutation } from '../../src/features/auth/authApi';
 import { signedOut } from '../../src/features/auth/authSlice';
@@ -23,6 +23,14 @@ export default function SignedInLayout() {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
+        <View style={styles.nav}>
+          <Link href="/dashboard" style={styles.navLink}>
+            Dashboard
+          </Link>
+          <Link href="/explanations" style={styles.navLink}>
+            Explanations
+          </Link>
+        </View>
         <Text>{user ? `${user.userName} · ${user.role}` : ''}</Text>
         <Pressable onPress={onSignOut}>
           <Text style={styles.signOut}>Sign out</Text>
@@ -43,4 +51,6 @@ const styles = StyleSheet.create({
     borderBottomColor: '#ddd',
   },
   signOut: { color: '#0a58ca' },
+  nav: { flexDirection: 'row', gap: 16 },
+  navLink: { color: '#0a58ca', fontWeight: '600' },
 });

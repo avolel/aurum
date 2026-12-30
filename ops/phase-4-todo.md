@@ -2,7 +2,7 @@
 
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` started as an empty Expo shell. See `ops/decisions/decisions.md` for what's
-already decided. Items 0 to 6 are done, except the checks by hand in items 1, 5 and 6. Written 2026-12-21.
+already decided. Items 0 to 7 are done, except the checks by hand in items 1, 5, 6 and 7. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -210,22 +210,30 @@ Each with the reason the existing ones don't cover it.
       the weekend between them, in `chartPoints.test.ts`.
 - [x] D-43 written up.
 - [x] `docs/react-native-web-tutorial.md` updated: section 22 on the chart.
-- [ ] By hand: the chart draws after sign-in; switching ranges changes the address and the line; a
+- [x] By hand: the chart draws after sign-in; switching ranges changes the address and the line; a
       reload keeps the range; the line breaks over the last weekend.
 
 ---
 
 ## 7. Explanations · COMMODITY
 
-- [ ] List at `/explanations`, with the status filter in the web address and cursor paging.
+- [x] List at `/explanations`, with the status filter in the web address and cursor paging.
       **Awaiting Confirmation is shown clearly, not hidden** (BR-13). Failed and pending rows are
-      listed too (D-37).
-- [ ] The list and detail queries use `providesTags: ['Explanation']`, so a new explanation reloads
-      them (item 4, D-42).
-- [ ] Detail at `/explanations/[id]`: main cause, other causes with confidence, the text, 3 to 5
-      links, model and prompt version. Sources only when the server sends them (Admins, D-37).
-- [ ] Loads in stages (FR-6.3): price first, then explanations.
-
+      listed too (D-37). `?status=`, 20 a page with "Load more"; Awaiting Confirmation gets a yellow
+      box with its reason and a yellow edge on its row.
+- [x] The list and detail queries use `providesTags: ['Explanation']`, so a new explanation reloads
+      them (item 4, D-42). The list reloads its first page only (`refetchCachedPages: false`); the
+      pages after it are dropped and come back with "Load more".
+- [x] Detail at `/explanations/[id]`: main cause, other causes with confidence, the text, 3 to 5
+      links, model and prompt version. Sources only when the server sends them (Admins, D-37). A
+      User sees the count and why the list is empty. A source is a link only if its address starts
+      with `http://` or `https://`.
+- [x] Loads in stages (FR-6.3): price first, then explanations. The dashboard's "Latest
+      explanations" card waits for the first `PriceUpdated` (`skip`). FR-6.3's own text isn't in the
+      repo; this is my reading of the line above.
+- [x] `docs/react-native-web-tutorial.md` updated: section 23 on the explanations.
+- [x] By hand: the filter changes the address and survives a reload; "Load more" adds rows; a User
+      sees no source links and an Admin does; a new explanation appears without a reload.
 ---
 
 ## 8. Economic figures · COMMODITY
