@@ -2,7 +2,7 @@
 
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` started as an empty Expo shell. See `ops/decisions/decisions.md` for what's
-already decided. Items 0 to 3 are done, except item 1's check against the real API. Written 2026-12-21.
+already decided. Items 0 to 4 are done, except the checks by hand in items 1 and 4. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -76,6 +76,11 @@ A few terms used below:
    `web` container. The address is only used in `app_logs`. Fixing it means `UseForwardedHeaders`,
    trusting the address nginx passes on, but only from the compose network. Recommended: accept it.
    With one user and ports open only on `127.0.0.1`, the address tells me nothing. Decided in item 1.
+9. **Ending a session doesn't close an open hub connection.** The server checks the token only when
+   a connection starts (`SessionAuthenticationHandler`). After a sign-out elsewhere, a lock or a
+   sign-out-everyone (D-38), an open connection keeps sending prices until it drops. Item 5's reload
+   of `/api/v1/events` on each `PriceUpdated` (finding 3) gets the 401 and signs out, so the "Done
+   when" check still passes. No server change. Accepted in D-42.
 
 ---
 
@@ -88,7 +93,7 @@ Each with the reason the existing ones don't cover it.
 | `expo-router` | Screens with real web addresses and a working back button, and the same routes on phones later. React Native has no router of its own. |
 | `@reduxjs/toolkit`, `react-redux` | The documented target (`docs/best-practices-redux.md`). RTK Query does the server reads and keeps them. |
 | `@microsoft/signalr` | The official client for `PriceHub`. |
-| `jest-expo`, `@testing-library/react-native` | Nothing in `app/` runs tests today. |
+| `jest`, `jest-expo`, `@types/jest` | Nothing in `app/` ran tests. Added in item 4. `@testing-library/react-native` waits until a test draws a screen; item 4's tests don't. |
 
 `lightweight-charts`, gesture-handler and reanimated are already installed.
 
@@ -155,14 +160,22 @@ Each with the reason the existing ones don't cover it.
 
 ## 4. The live connection · CORE
 
-- [ ] One hub connection while signed in. It connects with `?access_token=`, calls
+- [x] One hub connection while signed in. It connects with `?access_token=`, calls
       `Subscribe("XAUUSD")`, and puts each `PriceUpdated` into a `live` slice.
-- [ ] Reconnects, and subscribes again after a reconnect.
-- [ ] Treats a 401 or a closed connection after the session ends as signed out (finding 7).
-- [ ] Stops cleanly on sign-out.
-- [ ] No second connection when React mounts components twice in development.
-- [ ] `ExplanationReady` makes the explanation list load again.
-- [ ] Build brief, with failing slice and listener tests.
+- [x] Reconnects, and subscribes again after a reconnect.
+- [x] Treats a 401 or a closed connection after the session ends as signed out (finding 7). A
+      connection that stays open doesn't notice (finding 9).
+- [x] Stops cleanly on sign-out.
+- [x] No second connection when React mounts components twice in development.
+- [x] `ExplanationReady` makes the explanation list load again: it marks the `Explanation` tag out of
+      date, and item 7's list must use `providesTags: ['Explanation']`.
+- [x] ~~Build brief~~: I asked Claude to write the code instead. Slice and listener tests in
+      `app/src/features/live/`.
+- [x] Decision D-42 written up.
+- [x] `docs/react-native-web-tutorial.md` updated: section 20 on the live connection, and the
+      sections around it.
+- [ ] By hand: one WebSocket to `/hubs/price` after sign-in and after a reload; restart `api` and it
+      reconnects; sign out and it closes.
 
 ---
 
@@ -192,6 +205,8 @@ Each with the reason the existing ones don't cover it.
 - [ ] List at `/explanations`, with the status filter in the web address and cursor paging.
       **Awaiting Confirmation is shown clearly, not hidden** (BR-13). Failed and pending rows are
       listed too (D-37).
+- [ ] The list and detail queries use `providesTags: ['Explanation']`, so a new explanation reloads
+      them (item 4, D-42).
 - [ ] Detail at `/explanations/[id]`: main cause, other causes with confidence, the text, 3 to 5
       links, model and prompt version. Sources only when the server sends them (Admins, D-37).
 - [ ] Loads in stages (FR-6.3): price first, then explanations.

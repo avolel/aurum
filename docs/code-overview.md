@@ -2218,8 +2218,11 @@ the web). You can sign in and out; the dashboard is still a placeholder.
 - `app/src/screens/` holds the screens themselves.
 - `app/src/store/aurumStore.ts` is the Redux store, the one place shared data is kept.
 - `app/src/services/api.ts` is the one place that calls the server.
+- `app/src/features/live/` holds the live connection to `PriceHub`. The store opens it on sign-in,
+  closes it on sign-out, and puts each new price in `state.live` (D-42).
 
-`docs/react-native-web-tutorial.md` walks through every file.
+`docs/react-native-web-tutorial.md` walks through every file. `cd app && npm test` runs the app's
+tests, and `npx tsc --noEmit` checks its types.
 
 The chart library is chosen (`lightweight-charts`, D-2) and listed in `app/package.json`, but no code
 uses it yet. The API endpoints the dashboard and the explanation feed need exist (sections 12 and 13);

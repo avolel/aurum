@@ -25,5 +25,6 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
 export const apiSlice = createApi({
   reducerPath: 'api',
   baseQuery,
+  tagTypes: ['Explanation'],
   endpoints: () => ({}),
 });

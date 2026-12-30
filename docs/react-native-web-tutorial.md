@@ -3,12 +3,13 @@
 This tutorial is for someone who knows some JavaScript but has never used React Native Web, Expo,
 Expo Router or Redux. It walks through every file in the app skeleton (item 2 of
 `ops/phase-4-todo.md`), one at a time, and explains what each line is for. Sections 16 to 19 then add
-signing in and out (item 3) on top of it.
+signing in and out (item 3) on top of it. Section 20 adds the live connection (item 4), which brings
+each new gold price from the server as soon as the server has it.
 
 By the end you should be able to answer three questions:
 
-1. What happens, step by step, when someone opens the Aurum web app in a browser, signs in, and
-   signs out?
+1. What happens, step by step, when someone opens the Aurum web app in a browser, signs in, gets
+   live prices, and signs out?
 2. Where does each kind of code live, and why there?
 3. Where do you add the next screen, the next piece of saved state, and the next call to the server?
 
@@ -35,11 +36,12 @@ By the end you should be able to answer three questions:
 17. [The sign-in screen](#17-the-sign-in-screen)
 18. [Keeping the token between visits: `localStorage` and a listener](#18-keeping-the-token-between-visits-localstorage-and-a-listener)
 19. [The header: who's signed in, and signing out](#19-the-header-whos-signed-in-and-signing-out)
-20. [The whole journey, start to finish](#20-the-whole-journey-start-to-finish)
-21. [Running it](#21-running-it)
-22. [What is not built yet](#22-what-is-not-built-yet)
-23. [How to add the next thing](#23-how-to-add-the-next-thing)
-24. [Words used in this tutorial](#24-words-used-in-this-tutorial)
+20. [The live connection: prices sent by the server](#20-the-live-connection-prices-sent-by-the-server)
+21. [The whole journey, start to finish](#21-the-whole-journey-start-to-finish)
+22. [Running it](#22-running-it)
+23. [What is not built yet](#23-what-is-not-built-yet)
+24. [How to add the next thing](#24-how-to-add-the-next-thing)
+25. [Words used in this tutorial](#25-words-used-in-this-tutorial)
 
 ---
 
@@ -94,6 +96,8 @@ app/
 ├── .env.development                 NEW   the server's address while developing
 ├── app.json                         CHANGED  turns on Expo Router
 ├── package.json                     CHANGED  new packages, new starting point
+├── babel.config.js                  ITEM 4   lets the tests read TypeScript
+├── jest.setup.js                    ITEM 4   runs before every test file
 ├── App.tsx                          DELETED  replaced by the router
 ├── index.ts                         DELETED  replaced by the router
 │
@@ -113,14 +117,15 @@ app/
     ├── store/aurumStore.ts          NEW   the Redux store
     ├── features/auth/authSlice.ts   NEW   the sign-in token
     ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
+    ├── features/live/               ITEM 4   the live connection and the latest price (section 20)
     ├── hooks/
     │   ├── useAppSelector.ts        NEW   read from the store, with types
     │   └── useAppDispatch.ts        NEW   send changes to the store, with types
     ├── services/api.ts              NEW   the one place that calls the server
     └── models/                      NEW   TypeScript copies of the server's data
         ├── common/      ApiResponse, CursorPage
-        ├── prices/      LivePriceDto, PriceTickDto, PriceEventDto
-        ├── explanations/ ExplanationListItemDto, ExplanationDto
+        ├── prices/      LivePriceDto, PriceTickDto, PriceEventDto, PriceUpdate (item 4)
+        ├── explanations/ ExplanationListItemDto, ExplanationDto, ExplanationReady (item 4)
         ├── macro/       MacroFigureDto
         ├── sessions/    SessionDto (item 3)
         └── users/       UserDto
@@ -153,6 +158,18 @@ there by mistake would become a web address.
 
 Only the first three are used directly by Aurum's code. The other four are there because Expo
 Router needs them to be installed; Aurum's code never imports them.
+
+Item 4 added the live connection's library, and the tools that run the tests:
+
+```jsonc
+// app/package.json, "dependencies"
+"@microsoft/signalr": "^11.0.0",           // the official browser side of the server's SignalR hub
+
+// app/package.json, "devDependencies" (needed to develop, not shipped in the built app)
+"jest": "~29.7.0",                         // runs the tests
+"jest-expo": "~57.0.6",                    // Jest settings that match Expo's build
+"@types/jest": "29.5.14",                  // tells TypeScript what test, expect and jest are
+```
 
 **What the version symbols mean:**
 
@@ -579,7 +596,8 @@ export type AppDispatch = typeof store.dispatch;            // the type of dispa
 ```
 
 This is item 2's version. Item 3 added two things to this file: reading the saved token when the app
-starts, and a listener that saves and removes it. Section 18 shows the full file.
+starts, and a listener that saves and removes it (section 18). Item 4 wrapped it all in a
+`makeStore` function and added the live connection. Section 20 shows the file as it is now.
 
 **`configureStore`** builds the store. Each key in `reducer` becomes one area of the state, handled
 by its reducer. So the state looks like this:
@@ -719,7 +737,7 @@ settings once, and it uses them for every request.
 
 So the base is either `http://localhost:8080/api/v1` (while developing) or `/api/v1` (in the built
 app). An address starting with `/` and no server name means "the same server this page came from".
-Section 20 shows why both are right.
+Section 21 shows why both are right.
 
 **`prepareHeaders`** runs just before each request is sent. It gets the request's headers and a
 `getState` function that reads the Redux store.
@@ -1118,7 +1136,8 @@ the same command.
 
 Item 2 kept the token only in the store, so a page reload signed you out. Item 3 keeps it in the
 browser's `localStorage`: a small store of text the browser keeps for each website, which survives
-reloads and closing the tab. All of that code is in `store/aurumStore.ts`:
+reloads and closing the tab. All of that code is in `store/aurumStore.ts`. This is item 3's version;
+section 20 shows how item 4 changed it.
 
 ```ts
 // app/src/store/aurumStore.ts
@@ -1160,7 +1179,8 @@ the app is web-only; phones will use `expo-secure-store` instead (decision D-40)
 
 **`preloadedState`** is the state the store starts with. Reading the saved token here means the very
 first draw already knows whether someone is signed in. So a reload on the dashboard stays on the
-dashboard, and doesn't flash the sign-in screen first.
+dashboard, and doesn't flash the sign-in screen first. Item 4 replaced it with a `signedIn` sent as
+the store is made, which does the same and also opens the live connection (section 20).
 
 **A listener** is code that runs after a given action has gone through the reducers.
 `createListenerMiddleware` makes the middleware, `startListening` adds a listener, and
@@ -1169,8 +1189,10 @@ should cause beyond changing the state, like writing to `localStorage`. They don
 reducer, because a reducer must only work out the new state (section 10).
 
 Doing it in a listener also means it happens however the action was sent. `signedOut` comes from
-three places: the Sign out button (section 19), the 401 wrapper (section 13), and in later items,
-the live connection. Each one only dispatches `signedOut()`, and the listener does the rest.
+two places: the Sign out button (section 19) and the 401 wrapper (section 13). Each one only
+dispatches `signedOut()`, and the listener does the rest. The live connection (section 20) never
+dispatches it itself: when it loses the server, it asks `/users/me`, and a 401 there goes through
+the same wrapper.
 
 **`resetApiState()`** throws away every answer RTK Query has saved. Without it, the next person to
 sign in on the same browser would briefly see the previous person's name, because RTK Query would
@@ -1257,7 +1279,305 @@ side by side, and `justifyContent: 'space-between'` pushes them to opposite ends
 
 ---
 
-## 20. The whole journey, start to finish
+## 20. The live connection: prices sent by the server
+
+Everything so far *asks* the server for data. The live price works the other way round: the server
+sends each new price the moment it has one. That uses **SignalR**, a library that keeps a connection
+open between the browser and the server. It normally runs over a **WebSocket**, a connection that
+stays open so either side can send at any time. On the server, the place apps connect to is
+`PriceHub`, at `/hubs/price` (decision D-19). It's called a *hub*. Item 4 adds the browser's side, in
+`app/src/features/live/` (decision D-42):
+
+```text
+app/src/features/live/
+├── liveSlice.ts            the latest price for each symbol, and how the connection is doing
+├── priceHub.ts             builds the SignalR connection
+├── liveConnection.ts       opens it on sign-in, keeps it going, closes it on sign-out
+├── liveSlice.test.ts       tests for the slice
+└── liveConnection.test.ts  tests for the connection, with a pretend hub
+```
+
+### What the server sends
+
+The hub sends two messages. Their TypeScript copies sit with the other models (section 15):
+
+| Message | When | What's in it | Copy |
+|---|---|---|---|
+| `PriceUpdated` | Straight after you subscribe, then on every new price | The price, its source, and the six moves from 1 minute to 1 day | `models/prices/PriceUpdate.model.ts` |
+| `ExplanationReady` | When the AI model has saved an explanation for a move | Only the explanation's id and status; the text is fetched over HTTP | `models/explanations/ExplanationReady.model.ts` |
+
+Two details in `PriceUpdate` catch people out:
+
+```ts
+// app/src/models/prices/PriceUpdate.model.ts (parts)
+export interface QuoteMessage {
+  …
+  age: string;                       // a C# TimeSpan, sent as text: "00:00:04.1234567", not seconds
+  …
+}
+
+export interface PriceUpdate {
+  symbol: string;
+  quote: QuoteMessage | null;        // null: connected, but the server holds no price yet
+  windows: Record<WindowCode, WindowMessage | null>;   // null: no answer for that window, never 0 (D-17)
+}
+```
+
+### The live slice
+
+```ts
+// app/src/features/live/liveSlice.ts
+export type HubStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
+
+interface LiveState {
+  status: HubStatus;                             // so a screen can say "reconnecting…"
+  bySymbol: Record<string, PriceUpdate>;         // state.live.bySymbol.XAUUSD is the gold price
+}
+
+const initialState: LiveState = { status: 'idle', bySymbol: {} };
+
+const liveSlice = createSlice({
+  name: 'live',
+  initialState,
+  reducers: {
+    priceReceived: (state, action: PayloadAction<PriceUpdate>) => {
+      state.bySymbol[action.payload.symbol] = action.payload;   // the newest one replaces the last
+    },
+    hubStatusChanged: (state, action: PayloadAction<HubStatus>) => {
+      state.status = action.payload;
+    },
+  },
+  extraReducers: (builder) => {
+    builder.addCase(signedOut, () => initialState);   // signing out forgets the price too
+  },
+});
+```
+
+It has the same shape as the auth slice (section 10), plus one new part. **`extraReducers`** lets a
+slice react to an action that belongs to *another* slice. Here, `signedOut` from the auth slice puts
+the live slice back to how it started, so the next person to sign in doesn't see an old price.
+
+The prices are kept by symbol, not as one value. The server only supports gold (`XAUUSD`) today, but
+the hub's messages always say which symbol they're for, and this way the slice stores what it's told.
+
+### Building the connection: `priceHub.ts`
+
+```ts
+// app/src/features/live/priceHub.ts
+import { HubConnectionBuilder, type HubConnection } from '@microsoft/signalr';
+
+export type PriceHub = Pick<
+  HubConnection,
+  'state' | 'start' | 'stop' | 'invoke' | 'on' | 'onreconnecting' | 'onreconnected' | 'onclose'
+>;
+
+export type CreatePriceHub = (getToken: () => string) => PriceHub;
+
+export const createPriceHub: CreatePriceHub = (getToken) =>
+  new HubConnectionBuilder()
+    .withUrl(`${process.env.EXPO_PUBLIC_API_URL ?? ''}/hubs/price`, { accessTokenFactory: getToken })
+    .withAutomaticReconnect()
+    .build();
+```
+
+**The address** is built the same way as the API's (section 13). While developing it's
+`http://localhost:8080/hubs/price`. In the built app it's `/hubs/price` on the page's own address,
+and nginx passes it to the API with the headers a WebSocket needs (D-41).
+
+**`accessTokenFactory`** is how the token gets there. A browser can't add an `Authorization` header
+to a WebSocket. So SignalR puts the token in the address as `?access_token=…`, and the server
+accepts it there, on `/hubs/*` addresses only (D-31). It's a function rather than the token itself,
+so every new connection reads the token the store holds at that moment.
+
+**`withAutomaticReconnect()`** makes SignalR try again by itself when the connection drops. It waits
+0, 2, 10 and 30 seconds between tries, then gives up and reports the connection closed.
+`liveConnection.ts` takes over from there.
+
+**`PriceHub`** uses TypeScript's `Pick` to name only the parts of SignalR's connection the app uses.
+The tests hand in a pretend connection with just those parts, instead of a real one.
+
+### Keeping it going: `liveConnection.ts`
+
+This is the function the store runs on every `signedIn`. It lives for as long as you're signed in.
+
+```ts
+// app/src/features/live/liveConnection.ts
+const SYMBOL = 'XAUUSD';
+const RETRY_MS = 10_000;
+
+export async function runLiveConnection(
+  createPriceHub: CreatePriceHub,
+  api: ListenerEffectAPI<RootState, AppDispatch>,
+) {
+  api.cancelActiveListeners();                       // (1) only the newest sign-in keeps a connection
+
+  let stopping = false;
+  const hub = createPriceHub(() => api.getState().auth.token ?? '');
+
+  const connect = async () => {                      // (2) keep trying until connected or signed out
+    while (!stopping) {
+      try {
+        api.dispatch(hubStatusChanged('connecting'));
+        await hub.start();
+        await hub.invoke('Subscribe', SYMBOL);       // join gold's group; the server sends its price
+        api.dispatch(hubStatusChanged('connected'));
+        return;
+      } catch {
+        if (stopping || hub.state !== HubConnectionState.Disconnected) return;
+        await api.dispatch(                          // (3) signed out, or only offline?
+          authApi.endpoints.getCurrentUser.initiate(undefined, { subscribe: false, forceRefetch: true }),
+        );
+        await api.delay(RETRY_MS).catch(() => undefined);
+      }
+    }
+  };
+
+  hub.on('PriceUpdated', (update: PriceUpdate) => api.dispatch(priceReceived(update)));
+  hub.on('ExplanationReady', () => api.dispatch(apiSlice.util.invalidateTags(['Explanation'])));  // (4)
+  hub.onreconnecting(() => api.dispatch(hubStatusChanged('reconnecting')));
+  hub.onreconnected(() => {                          // (5) a new connection has joined no group yet
+    hub.invoke('Subscribe', SYMBOL).then(
+      () => api.dispatch(hubStatusChanged('connected')),
+      () => undefined,
+    );
+  });
+  hub.onclose(() => {                                // (6) SignalR gave up; start trying again
+    if (!stopping) void connect();
+  });
+
+  void connect();
+  try {
+    await api.take(signedOut.match);                 // (7) wait here until sign-out
+  } finally {
+    stopping = true;
+    await hub.stop();
+  }
+}
+```
+
+The numbered parts:
+
+1. **`cancelActiveListeners()`** stops any earlier run of this same function. If `signedIn`
+   arrives twice, for example someone signs in again in the same tab, the first run is cancelled. Its
+   `take` in step 7 throws, its `finally` closes its connection, and only the new one stays open.
+2. **`connect`** starts the connection and subscribes to gold. If that fails, it works out why, waits
+   10 seconds, and tries again. `stopping` ends the loop once you sign out. A failure while SignalR is
+   still reconnecting by itself (the `hub.state` check) is left to SignalR.
+3. **Signed out, or only offline?** A failed start doesn't clearly say why, so the app asks
+   `GET /users/me`. If the session has ended, that's a 401, and the 401 wrapper (section 13) signs
+   you out, as it does for every other request (finding 7). If the network is down or the session is
+   fine, nothing changes and the loop tries again. `subscribe: false` asks once without keeping the
+   answer around, and `forceRefetch: true` makes sure it really asks the server, not RTK Query's saved
+   copy.
+4. **`invalidateTags(['Explanation'])`** tells RTK Query that every saved answer marked
+   `Explanation` is out of date, so any screen showing one fetches it again. The explanation list
+   (item 7) will mark its answers with that tag. `tagTypes: ['Explanation']` in `services/api.ts`
+   lists the tag names RTK Query accepts.
+5. **Subscribe again after a reconnect.** The server keeps its groups per connection. A reconnect is
+   a new connection, so without this the price would stop arriving after the first network blip.
+6. **`onclose`** fires when SignalR stops trying, or when the app closes the connection itself on
+   sign-out. `stopping` tells the two apart, so signing out doesn't start the loop again.
+7. **`take(signedOut.match)`** pauses the function until a `signedOut` action goes past. `.match` is
+   a small check every Redux Toolkit action creator has: "is this action a `signedOut`?" Then the
+   `finally` closes the connection, and the live slice is already back to `idle`.
+
+**What it can't notice.** The server checks the token only when a connection starts. Ending a session
+(sign-out on another device, a lock, or an Admin signing everyone out, D-38) doesn't close an open
+connection, so prices keep arriving until it next drops. The dashboard (item 5) will catch it
+sooner: it reloads the moves list on every new price, and that request gets the 401. This is
+finding 9 in `ops/phase-4-todo.md`.
+
+### The store, as it is now
+
+```ts
+// app/src/store/aurumStore.ts
+const TOKEN_KEY = 'aurum.token';
+
+const rootReducer = combineReducers({
+  auth: authReducer,
+  live: liveReducer,                                 // state.live  → the latest price
+  [apiSlice.reducerPath]: apiSlice.reducer,
+});
+
+export function makeStore(createHub: CreatePriceHub) {
+  const listenerMiddleware = createListenerMiddleware();
+  const startAppListening = listenerMiddleware.startListening.withTypes<RootState, AppDispatch>();
+
+  startAppListening({ actionCreator: signedIn, effect: … });    // save the token (section 18)
+  startAppListening({ actionCreator: signedOut, effect: … });   // forget it (section 18)
+
+  startAppListening({
+    actionCreator: signedIn,
+    effect: (_action, listenerApi) => runLiveConnection(createHub, listenerApi),   // new
+  });
+
+  const store = configureStore({
+    reducer: rootReducer,
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware().prepend(listenerMiddleware.middleware).concat(apiSlice.middleware),
+  });
+
+  const savedToken = localStorage.getItem(TOKEN_KEY);
+  if (savedToken) store.dispatch(signedIn(savedToken));   // replaces preloadedState
+
+  return store;
+}
+
+export const store = makeStore(createPriceHub);
+
+export type RootState = ReturnType<typeof rootReducer>;
+export type AppDispatch = ReturnType<typeof makeStore>['dispatch'];
+```
+
+Four changes since section 18:
+
+- **`makeStore`** takes the function that builds the connection. The app passes the real one; the
+  tests pass a pretend one. Each test gets a fresh store too.
+- **`combineReducers`** joins the slices' reducers into one, before the store exists. That lets
+  `RootState` come from the reducer instead of the store. The listener types (`withTypes`) need
+  `RootState` *inside* `makeStore`, and TypeScript can't work out a type from a function while it's
+  still checking that same function.
+- **A saved token is sent as `signedIn`** when the store is made. A reload then goes down the same
+  path as signing in, so the live connection opens. It still happens before React draws anything, so
+  the first draw already has the token, as `preloadedState` did. The save listener writes the same
+  token back to `localStorage`, which does no harm.
+- **The third listener** runs `runLiveConnection` on every `signedIn`.
+
+### Why React mounting twice can't open two connections
+
+While developing, React can draw each component, remove it, and draw it again straight away (its
+*Strict Mode*), to catch code that doesn't clean up after itself. A connection opened inside a
+component, in a `useEffect`, would open twice. Here no component opens it: the store does, once per
+`signedIn`. And step 1 means even a repeated `signedIn` leaves one connection.
+
+### The tests
+
+```bash
+cd app
+npm test             # runs: jest
+```
+
+`liveSlice.test.ts` sends actions to the slice's reducer and checks the state that comes back.
+`liveConnection.test.ts` makes a store with a pretend hub, sends `signedIn` and `signedOut`, makes the
+pretend hub deliver messages or drop the connection, and checks what the store does. It replaces
+`fetch` so `/users/me` answers 401 or 200 without a server.
+
+Four small files make the tests run:
+
+| File | Why |
+|---|---|
+| `package.json`, the `"jest"` part | Uses `jest-expo/web`, Expo's ready-made Jest settings for a browser app. |
+| `babel.config.js` | Expo's own build reads TypeScript without one, but Jest needs it to. |
+| `jest.setup.js` | Gives the server a full address (Node's `fetch` refuses `/api/v1/…`), and a `localStorage` where there's none. |
+| `tsconfig.json`, `"types": ["jest"]` | TypeScript 6 no longer picks up every installed type package, so `test` and `expect` have to be named. |
+
+`liveConnection.test.ts` starts with `/** @jest-environment node */`. The default browser imitation
+(jsdom) has `localStorage` but no `fetch`, and RTK Query needs `fetch`. Node has `fetch` but no
+`localStorage`, which `jest.setup.js` fills in.
+
+---
+
+## 21. The whole journey, start to finish
 
 Here's what happens when someone opens the app, from the first request to the first screen.
 
@@ -1276,7 +1596,7 @@ RootLayout (_layout.tsx)
    │ 3. Wraps everything in <Provider store>, draws the frame and the disclaimer.
    ▼
 SignedInLayout ((signed-in)/_layout.tsx)
-   │ 4. Reads state.auth.token. The store started with whatever localStorage held (section 18).
+   │ 4. Reads state.auth.token. The store started with whatever localStorage held (section 20).
    │ 5. No token? Returns <Redirect href="/sign-in" />.
    ▼
 Address changes to /sign-in
@@ -1291,7 +1611,8 @@ Signing in and out from there:
 Sign-in form: user name, password, Enter
    │ 1. POST /api/v1/sessions             → 201 with the token   (or 401: message under the form)
    │ 2. dispatch(signedIn(token))
-   │      └─ listener: localStorage.setItem('aurum.token', token)
+   │      ├─ listener: localStorage.setItem('aurum.token', token)
+   │      └─ listener: runLiveConnection starts (below)
    │ 3. The screen redraws, finds a token, <Redirect href="/dashboard" />
    ▼
 SignedInLayout
@@ -1301,14 +1622,35 @@ SignedInLayout
 Click "Sign out"
    │ 6. DELETE /api/v1/sessions/current   → this session ends on the server
    │ 7. dispatch(signedOut())
-   │      └─ listener: localStorage.removeItem, resetApiState()
+   │      ├─ listener: localStorage.removeItem, resetApiState()
+   │      ├─ live slice: back to idle, no price
+   │      └─ runLiveConnection: take() returns, hub.stop() closes the connection
    │ 8. The layout redraws, finds no token, <Redirect href="/sign-in" />
    ▼
 Back on the sign-in form
 ```
 
-A reload while signed in skips steps 1 to 3: the token comes from `localStorage`, and the layout
-goes straight to step 4.
+A reload while signed in skips steps 1 and 3: when the store is made, it finds the token in
+`localStorage` and sends `signedIn` itself (section 20). Steps 2 and 4 then run as usual.
+
+Meanwhile, from step 2, the live connection runs alongside the screens:
+
+```text
+runLiveConnection (features/live/liveConnection.ts)
+   │ 1. hub.start()
+   │      POST /hubs/price/negotiate          → which ways of connecting the server offers
+   │      WebSocket /hubs/price?access_token=<token>
+   │ 2. hub.invoke('Subscribe', 'XAUUSD')     → the server sends the price it holds straight away
+   │      └─ PriceUpdated → priceReceived → state.live.bySymbol.XAUUSD
+   │ 3. Every new price on the server: PriceUpdated again
+   │ 4. An explanation saved: ExplanationReady → explanation screens fetch again
+   ▼
+The connection drops
+   │ 5. SignalR tries again by itself: status 'reconnecting'
+   │      back?  → Subscribe again, status 'connected'
+   │      gave up? → start again; if that fails, GET /api/v1/users/me
+   │                 401 → signedOut()    anything else → wait 10 seconds, try again
+```
 
 Every request to the server, the sign-in calls included, goes like this:
 
@@ -1341,7 +1683,8 @@ Browser at the web container's address
    ├── GET /            → nginx sends index.html (and the JavaScript built by `expo export`)
    ├── GET /sign-in     → not a file, so nginx sends index.html; the router draws sign-in
    │
-   └── GET /api/v1/...  → nginx passes it on to http://api:8080   (app/nginx.conf)
+   ├── GET /api/v1/...  → nginx passes it on to http://api:8080   (app/nginx.conf)
+   └── /hubs/price      → passed on too, with the headers that turn it into a WebSocket
 ```
 
 In the built app `.env.development` isn't loaded, so `EXPO_PUBLIC_API_URL` is missing, the `?? ''`
@@ -1352,7 +1695,7 @@ applies, and the API turns it off outside development.
 
 ---
 
-## 21. Running it
+## 22. Running it
 
 You need Node.js and, for the API, Docker.
 
@@ -1380,6 +1723,11 @@ one with the curl command in section 17.
 Your browser's developer tools show the saved token under Application → Local Storage →
 `http://localhost:8081` → `aurum.token`. It appears after step 3 and goes after step 5.
 
+The live connection shows in the Network tab, filtered to "WS" (WebSocket). After step 3 there's one
+connection to `localhost:8080/hubs/price`, and its Messages list gets a `PriceUpdated` each time
+the server has a new price. After step 4 there's still one, not two. After step 5 it's closed.
+Nothing on screen shows the price yet; the dashboard (item 5) will.
+
 To build the files the way the web container does:
 
 ```bash
@@ -1387,22 +1735,30 @@ cd app
 npx expo export --platform web     # writes the finished site to app/dist/
 ```
 
+To run the tests (section 20) and check the types:
+
+```bash
+cd app
+npm test             # runs: jest
+npx tsc --noEmit     # checks every TypeScript file, writes nothing
+```
+
 ---
 
-## 22. What is not built yet
+## 23. What is not built yet
 
 These gaps are expected, and each is a later item in `ops/phase-4-todo.md`:
 
 - **The dashboard is a placeholder** showing one word.
 - **There's no register screen.** The first account is made with curl (section 17), on purpose.
 - **Only the sign-in calls exist.** No price, move or explanation endpoints yet.
-- **Signing out on a closed live connection** (SignalR, the server's live-update channel) is not
-  handled; finding 7 asks for it in a later item.
-- **No tests** cover these files yet.
+- **The live price arrives, but nothing shows it.** It's in `state.live`; the dashboard (item 5)
+  will draw it.
+- **Tests cover only the live connection.** The screens and the sign-in calls have none.
 
 ---
 
-## 23. How to add the next thing
+## 24. How to add the next thing
 
 ### A new screen that needs sign-in
 
@@ -1464,15 +1820,16 @@ in its controller before writing it.
 ### A new piece of shared state
 
 Add a slice in `app/src/features/<area>/<area>Slice.ts` (copy the shape of `authSlice.ts`), then
-add its reducer to `reducer` in `app/src/store/aurumStore.ts`. `RootState` updates itself, and
-`useAppSelector` sees the new area straight away.
+add its reducer to `combineReducers` in `app/src/store/aurumStore.ts`. `RootState` updates itself, and
+`useAppSelector` sees the new area straight away. `features/live/liveSlice.ts` (section 20) is the
+newest example, with a test file beside it.
 
 Not everything belongs in Redux. Data only one screen uses, like the text in a form field, stays in
 that component with React's `useState`. See `docs/best-practices-redux.md`, section 3.3.
 
 ---
 
-## 24. Words used in this tutorial
+## 25. Words used in this tutorial
 
 | Word | Meaning |
 |---|---|
@@ -1486,17 +1843,23 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 | **flexbox** | A layout mode that lines boxes up in a row or column and shares out the spare space. |
 | **group** | A folder in brackets, like `(signed-in)`, that shares a layout but isn't part of the address. |
 | **hook** | A React function starting with `use`, called inside a component. |
+| **hub** | The place on the server apps connect to for live messages. Aurum's is `PriceHub`, at `/hubs/price`. |
+| **Jest** | The program that runs the app's tests. |
 | **layout** | A `_layout.tsx` file: the frame drawn around every screen in its folder. |
 | **listener** | Redux Toolkit code that runs after a given action, used for side effects such as saving to `localStorage`. |
 | **`localStorage`** | Text the browser keeps for each website, which survives reloads and closing the tab. |
 | **middleware** | Code that sees every Redux action before the reducers do. |
 | **mutation** | An RTK Query endpoint that changes something on the server, sent only when you call it. |
 | **query** | An RTK Query endpoint that reads data, sent as soon as a component uses its hook. |
+| **reconnect** | Opening a new live connection after the old one dropped. The server treats it as a stranger, so the app subscribes again. |
 | **reducer** | A function that takes the current state and an action and returns the new state. |
 | **selector** | A function that picks one value out of the Redux state. |
 | **side effect** | Anything an action causes beyond changing the state, such as writing to `localStorage`. |
+| **SignalR** | The library that keeps a live connection open between the browser and the server, so the server can send without being asked. |
 | **single-page app** | A website that loads one HTML page and then draws every screen with JavaScript. |
 | **slice** | One area of the Redux state, with its reducer and actions defined together. |
 | **`Slot`** | The spot in a layout where the current screen is drawn. |
 | **store** | The one object holding the app's shared data. |
+| **tag** | A label on RTK Query's saved answers. Marking a tag out of date makes every answer with it fetch again. |
 | **union type** | A TypeScript type that accepts one of a fixed list, like `'Up' \| 'Down'`. |
+| **WebSocket** | A connection between the browser and a server that stays open, so either side can send at any time. |

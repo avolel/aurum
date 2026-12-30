@@ -1,7 +1,8 @@
 # Redux in React Native: how to organise it
 
-> **Most of this isn't built yet.** `app/` has the store, the typed hooks, the sign-in slice and the
-> sign-in calls. The rest of this guide describes the target for the Phase 4 web app.
+> **Most of this isn't built yet.** `app/` has the store, the typed hooks, the sign-in slice, the
+> sign-in calls, and the live slice with its connection (D-42). The rest of this guide describes the
+> target for the Phase 4 web app.
 > Examples use made-up names from this app's domain (prices, alerts, sign-in); alerts come in the
 > later phone phase.
 
@@ -311,7 +312,7 @@ export const loginUser = createAsyncThunk(
 | Sign-in | `createAsyncThunk` | Several side effects |
 | File upload with a progress bar | `createAsyncThunk` | Needs progress tracking |
 | Search as you type | RTK Query, with `skip` until there's input | Caches each search separately |
-| Live data over a socket (such as live gold prices) | RTK Query streaming updates | Handles connecting and disconnecting |
+| Live data over a socket (such as live gold prices) | A listener that opens it on `signedIn` and closes it on `signedOut`, feeding a slice | The connection belongs to the session, not to a screen (D-42). See `app/src/features/live/liveConnection.ts` |
 
 ---
 

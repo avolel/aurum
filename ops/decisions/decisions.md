@@ -71,6 +71,7 @@ When you add a decision, add a line for it here too.
 - [D-39 — Registrations live in `Aurum.App.ServiceRegistration`, one method per area](#d-39--registrations-live-in-aurumappserviceregistration-one-method-per-area)
 - [D-40 — The first app is a web app in its own container; phones and alerts come later](#d-40--the-first-app-is-a-web-app-in-its-own-container-phones-and-alerts-come-later)
 - [D-41 — How the `web` container serves the app and reaches the API](#d-41--how-the-web-container-serves-the-app-and-reaches-the-api)
+- [D-42 — The web app's live connection belongs to the store, not to a screen](#d-42--the-web-apps-live-connection-belongs-to-the-store-not-to-a-screen)
 
 ## The machine these decisions were made on
 
@@ -3784,3 +3785,57 @@ Turned down:
   always mine.
 - **CORS allowed in every environment.** Production never needs it, so allowing it there would only
   widen what another site could ask the API for.
+
+## D-42 — The web app's live connection belongs to the store, not to a screen
+
+**DECIDED (2026-12-29).** Phase 4 item 4. Builds the browser side of the hub from D-19.
+
+**The store opens it.** A Redux listener runs `runLiveConnection`
+(`app/src/features/live/liveConnection.ts`) on every `signedIn`. It opens one SignalR connection to
+`/hubs/price`, calls `Subscribe("XAUUSD")`, and puts each `PriceUpdated` into the `live` slice. It
+closes the connection when `signedOut` goes past. A saved token is sent as `signedIn` when the store
+is made, so a reload opens the connection the same way a sign-in does.
+
+**At most one connection, and none while signed out.** The listener cancels any earlier run of
+itself before it starts, so a second `signedIn` closes the first connection. No component opens the
+connection, so React drawing a component twice in development can't open a second one.
+
+**`/users/me` decides whether a lost connection means signed out.** When the connection can't
+start, the app asks `GET /api/v1/users/me`. A 401 goes through the same wrapper as every other
+request and signs out (finding 7 in `ops/phase-4-todo.md`). Anything else waits 10 seconds and tries
+again. SignalR first tries to reconnect by itself, four times over about 42 seconds. After a
+reconnect, the app subscribes again, because the server's groups belong to a connection, and a
+reconnect is a new one.
+
+**`ExplanationReady` marks the `Explanation` tag out of date.** RTK Query then fetches every saved
+answer with that tag again. The explanation screens (item 7) mark their answers with it.
+
+**An open connection doesn't notice a session ending.** The server checks the token only when a
+connection starts. Signing out elsewhere, a lock, or D-38's sign-out-everyone leaves an open
+connection sending prices until it next drops. I accept that. The dashboard (item 5) reloads
+`/api/v1/events` on every new price, and that request's 401 signs out within one price check. Fixing
+it on the server would mean tracking every connection by session and closing them on sign-out.
+
+**Tests.** `cd app && npm test` runs Jest with `jest-expo`. `liveSlice.test.ts` checks the slice.
+`liveConnection.test.ts` builds a store with `makeStore` and a pretend hub, and replaces `fetch` to
+answer 401 or 200. It runs in Jest's Node environment, because the browser imitation (jsdom) has no
+`fetch`; `app/jest.setup.js` adds a `localStorage` there.
+
+**Not handled:**
+
+- **Symbols other than XAUUSD.** The server supports only gold. The slice already keeps prices by
+  symbol.
+- **Phones.** The token is in `localStorage`, and the tests use the web settings. The phone phase
+  will need `expo-secure-store` and its own test settings.
+
+Turned down:
+
+- **RTK Query streaming** (opening the socket in a query's `onCacheEntryAdded`), which
+  `docs/best-practices-redux.md` §5.3 used to recommend. It ties the connection to the screens that
+  use the query. The connection belongs to the session: one while signed in, whatever screen is
+  open. §5.3 now points here.
+- **Reading SignalR's own errors to spot a 401.** A failed negotiate, a failed WebSocket and a
+  failed reconnect each report it differently. `/users/me` gives one answer and reuses the existing
+  401 handling.
+- **A retry policy that never gives up.** SignalR would then keep retrying a dead session for ever,
+  without ever reporting the connection closed, so the app would never ask `/users/me`.
