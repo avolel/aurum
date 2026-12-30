@@ -75,7 +75,8 @@ You need Node.js. I tested the code with Node 24 and Expo 57 on Linux, in Chrome
 npx create-expo-app@latest shelf --template blank-typescript@sdk-57
 cd shelf
 npx expo install react-dom react-native-web
-npx expo install react-native-gesture-handler react-native-reanimated react-native-worklets
+npx expo install react-native-gesture-handler react-native-reanimated
+npx expo install react-native-worklets
 npx expo install react-native-safe-area-context react-native-screens
 npx expo install expo-router expo-constants expo-linking
 npm install @reduxjs/toolkit react-redux
@@ -84,14 +85,17 @@ npm install @reduxjs/toolkit react-redux
 - **`@sdk-57`** picks the Expo version this tutorial was tested with.
 - **`npx expo install`** is like `npm install`, but it picks package versions that match your Expo
   version. Use it for anything named `expo-…` or `react-native-…`.
-- **Run the commands in this order.** You won't use most of these packages directly, but Expo Router
+- **Run each line on its own, exactly as shown.** Every line is a full command. If copying adds a line
+  break in the middle of one, the shell runs two broken commands.
+- **Keep them in this order.** You won't use most of these packages directly, but Expo Router
   needs them. If the `react-native-gesture-handler` line is skipped, npm can pick a version of
   `react-native-reanimated` that's too new, and installing stops with an `ERESOLVE` error.
-- **If you do get an `ERESOLVE` error,** run this line first, then every install line above again. Don't
-  use `--force` or `--legacy-peer-deps`: they install versions that don't match.
+- **If you do get an `ERESOLVE` error,** run these two lines first, then every install line above
+  again. Don't use `--force` or `--legacy-peer-deps`: they install versions that don't match.
 
 ```bash
-npx expo install react-native-gesture-handler react-native-reanimated react-native-worklets
+npx expo install react-native-gesture-handler react-native-reanimated
+npx expo install react-native-worklets
 ```
 
 `npm` may report some known security problems in these packages. **Don't run `npm audit fix --force`**
@@ -554,7 +558,8 @@ Redux Toolkit provides the store. Data moves through it in one direction:
 Make the folders:
 
 ```bash
-mkdir -p src/store src/services src/features/auth src/features/books src/features/live
+mkdir -p src/store src/services
+mkdir -p src/features/auth src/features/books src/features/live
 ```
 
 ### The sign-in slice
@@ -1349,7 +1354,8 @@ Jest is the program that runs the tests. Install it:
 
 ```bash
 npx expo install jest-expo jest @types/jest babel-preset-expo --dev
-npm pkg set scripts.test=jest jest.preset=jest-expo/web "jest.setupFiles[0]=<rootDir>/jest.setup.js"
+npm pkg set scripts.test=jest jest.preset=jest-expo/web
+npm pkg set "jest.setupFiles[0]=<rootDir>/jest.setup.js"
 ```
 
 Add two small files, and replace `tsconfig.json`:
@@ -1482,16 +1488,16 @@ and CORS never comes up.
 If your server is at another address, set it when you build. The value is fixed at that moment:
 
 ```bash
-EXPO_PUBLIC_API_URL=https://api.example.com npx expo export --platform web --clear
+EXPO_PUBLIC_API_URL=https://api.example.com npx expo export -p web --clear
 ```
 
-**Don't leave out `--clear`.** Expo keeps built files to save time, and they can still hold the old address.
+`-p` is short for `--platform`. **Don't leave out `--clear`.** Expo keeps built files to save time, and they can still hold the old address.
 Part of the app then calls the wrong server.
 
 To try the finished site on your own machine, stop `npm run web`, keep the practice server running, and use:
 
 ```bash
-EXPO_PUBLIC_API_URL=http://localhost:4000 npx expo export --platform web --clear
+EXPO_PUBLIC_API_URL=http://localhost:4000 npx expo export -p web --clear
 npx serve dist --single --listen 8081
 ```
 
