@@ -1,17 +1,39 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useGetEventsQuery } from '../features/prices/pricesApi';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import PriceChart from '../features/prices/PriceChart';
+import { useGetEventsQuery, useGetHistoryInfiniteQuery } from '../features/prices/pricesApi';
 import { useAppSelector } from '../hooks/useAppSelector';
 import type { WindowCode } from '../models/prices/PriceUpdate.model';
 
 const WINDOWS: WindowCode[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
 const STALE_AFTER_SECONDS = 30 * 60;
+const RANGES = [
+  { code: '1d', label: '1 day', hours: 24 },
+  { code: '1w', label: '1 week', hours: 7 * 24 },
+  { code: '4w', label: '4 weeks', hours: 28 * 24 },
+];
+const HOUR_MS = 60 * 60 * 1000;
 
 export default function Dashboard() {
   const status = useAppSelector((state) => state.live.status);
   const update = useAppSelector((state) => state.live.bySymbol.XAUUSD);
   const { data, isLoading, isError } = useGetEventsQuery();
   const [now, setNow] = useState(Date.now());
+  const { range } = useLocalSearchParams<{ range?: string }>();
+  const selected = RANGES.find((r) => r.code === range) ?? RANGES[0];
+  const from = new Date(Math.floor((now - selected.hours * HOUR_MS) / HOUR_MS) * HOUR_MS).toISOString();
+  const history = useGetHistoryInfiniteQuery({ from });
+  const { hasNextPage, isFetching, isError: historyFailed, fetchNextPage, currentData } = history;
+  const [loadedPages, setLoadedPages] = useState(currentData?.pages);
+
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !historyFailed) fetchNextPage();
+  }, [hasNextPage, isFetching, historyFailed, fetchNextPage]);
+
+  useEffect(() => {
+    if (currentData && !hasNextPage && !isFetching) setLoadedPages(currentData.pages);
+  }, [currentData, hasNextPage, isFetching]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -57,6 +79,24 @@ export default function Dashboard() {
             )}
           </>
         )}
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.ranges}>
+          {RANGES.map((r) => (
+            <Pressable
+              key={r.code}
+              onPress={() => router.setParams({ range: r.code })}
+              style={[styles.range, r.code === selected.code && styles.rangeSelected]}
+            >
+              <Text style={r.code === selected.code ? styles.rangeSelectedText : undefined}>{r.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {history.isLoading && <Text style={styles.muted}>Loading the chart…</Text>}
+        {history.isError && <Text style={styles.warning}>Couldn't load the price history.</Text>}
+        <PriceChart pages={loadedPages ?? currentData?.pages} live={quote} />
+        <Text style={styles.muted}>Breaks in the line are times with no prices, such as weekends.</Text>
       </View>
 
       <View style={styles.windows}>
@@ -110,6 +150,10 @@ const styles = StyleSheet.create({
   muted: { color: '#666' },
   warning: { color: '#8a5a00', backgroundColor: '#fff4d6', padding: 8, borderRadius: 4 },
   stale: { color: '#fff', backgroundColor: '#b00020', padding: 8, borderRadius: 4, fontWeight: '600' },
+  ranges: { flexDirection: 'row', gap: 8 },
+  range: { borderWidth: 1, borderColor: '#ccc', borderRadius: 4, paddingVertical: 4, paddingHorizontal: 10 },
+  rangeSelected: { backgroundColor: '#111', borderColor: '#111' },
+  rangeSelectedText: { color: '#fff' },
   windows: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   window: { flexGrow: 1, minWidth: 90, borderWidth: 1, borderColor: '#ddd', borderRadius: 4, padding: 10, alignItems: 'center' },
   up: { color: '#0a7d32', fontWeight: '600' },

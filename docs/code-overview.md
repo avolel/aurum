@@ -2212,7 +2212,7 @@ Things to know before writing a test:
 
 The start of the web app, built with Expo (a toolkit for building React Native apps for phones and
 the web). You can sign in and out, and the dashboard shows the live price, its six moves and the
-recent big moves. There's no chart yet.
+recent big moves, and a price chart (web only).
 
 - `app/app/` holds the addresses. Each route file is one line pointing to a screen. `/` sends you to
   `/dashboard`, and the `(signed-in)` layout sends you to `/sign-in` if you aren't signed in.
@@ -2222,13 +2222,15 @@ recent big moves. There's no chart yet.
 - `app/src/features/live/` holds the live connection to `PriceHub`. The store opens it on sign-in,
   closes it on sign-out, and puts each new price in `state.live` (D-42). Each new price also makes
   the dashboard reload its moves list, because the hub doesn't announce new moves.
-- `app/src/features/prices/pricesApi.ts` reads the recent moves from `/api/v1/events`.
+- `app/src/features/prices/pricesApi.ts` reads the recent moves from `/api/v1/events`, and the price
+  history from `/api/v1/price/history` page by page.
+- `app/src/features/prices/chartPoints.ts` turns prices into chart points: times only go forward,
+  and a gap of more than 30 minutes breaks the line (D-43). `PriceChart.web.tsx` draws them.
 
 `docs/react-native-web-tutorial.md` walks through every file. `cd app && npm test` runs the app's
 tests, and `npx tsc --noEmit` checks its types.
 
-The chart library is chosen (`lightweight-charts`, D-2) and listed in `app/package.json`, but no code
-uses it yet. The API endpoints the explanation feed needs exist (sections 12 and 13); its screens
+The chart uses `lightweight-charts` (D-2) on the web only. The API endpoints the explanation feed needs exist (sections 12 and 13); its screens
 come in a later item. The phone version of the chart is decided in Phase 4 (D-2).
 The app has to sign in first: every price endpoint and the live connection need a token
 (section 13).

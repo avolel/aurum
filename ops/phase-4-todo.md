@@ -2,7 +2,7 @@
 
 This is my list of the Phase 4 work. Phases 1 and 2 built prices, moves, explanations, economic
 figures and sign-in, with no screen at all. `app/` started as an empty Expo shell. See `ops/decisions/decisions.md` for what's
-already decided. Items 0 to 5 are done, except the checks by hand in items 1 and 5. Written 2026-12-21.
+already decided. Items 0 to 6 are done, except the checks by hand in items 1, 5 and 6. Written 2026-12-21.
 
 **The goal:** a web app for everything the server already does. Sign in, watch the live price and
 its moves, read the chart and the explanations, see the economic figures, and, as Admin, manage
@@ -191,20 +191,27 @@ Each with the reason the existing ones don't cover it.
       of date on every `PriceUpdated` (a `PriceEvent` tag), which also covers finding 9.
 - [x] `docs/react-native-web-tutorial.md` updated: section 21 on the dashboard, and the sections
       around it.
-- [ ] By hand: the price, its source and a counting age show after sign-in; most windows show "—";
+- [x] By hand: the price, its source and a counting age show after sign-in; most windows show "—";
       each new price brings a `GET /api/v1/events`.
 
 ---
 
 ## 6. The chart · CORE
 
-- [ ] `lightweight-charts` on the web only, in a `.web.tsx` file, so phones later get their own.
-- [ ] Loads `/api/v1/price/history` page by page, by cursor.
-- [ ] Adds live prices to the end with no duplicates and never going back in time.
-- [ ] **Shows weekend gaps as gaps, not straight lines** (a line
-      across a market close shows price movement that never happened).
-- [ ] Time range buttons kept in the web address.
-- [ ] Build brief, with failing tests built on a short list of prices with a weekend gap in it.
+- [x] `lightweight-charts` on the web only, in a `.web.tsx` file, so phones later get their own.
+      `features/prices/PriceChart.web.tsx`; `PriceChart.tsx` is the phone stand-in.
+- [x] Loads `/api/v1/price/history` page by page, by cursor. An RTK Query infinite query, 500 a page.
+- [x] Adds live prices to the end with no duplicates and never going back in time.
+- [x] **Shows weekend gaps as gaps, not straight lines** (a line
+      across a market close shows price movement that never happened). Any gap over 30 minutes, so
+      an outage shows as a gap too (D-43).
+- [x] Time range buttons kept in the web address. `?range=1d`, `1w` or `4w`.
+- [x] ~~Build brief~~: I asked Claude to write the code. Tests built on Friday and Sunday prices with
+      the weekend between them, in `chartPoints.test.ts`.
+- [x] D-43 written up.
+- [x] `docs/react-native-web-tutorial.md` updated: section 22 on the chart.
+- [ ] By hand: the chart draws after sign-in; switching ranges changes the address and the line; a
+      reload keeps the range; the line breaks over the last weekend.
 
 ---
 

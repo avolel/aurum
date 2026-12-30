@@ -5,7 +5,8 @@ Expo Router or Redux. It walks through every file in the app skeleton (item 2 of
 `ops/phase-4-todo.md`), one at a time, and explains what each line is for. Sections 16 to 19 then add
 signing in and out (item 3) on top of it. Section 20 adds the live connection (item 4), which brings
 each new gold price from the server as soon as the server has it. Section 21 draws the dashboard
-(item 5): the live price, its six moves, and the recent big moves.
+(item 5): the live price, its six moves, and the recent big moves. Section 22 adds the chart
+(item 6).
 
 By the end you should be able to answer three questions:
 
@@ -39,11 +40,12 @@ By the end you should be able to answer three questions:
 19. [The header: who's signed in, and signing out](#19-the-header-whos-signed-in-and-signing-out)
 20. [The live connection: prices sent by the server](#20-the-live-connection-prices-sent-by-the-server)
 21. [The dashboard: the price and its moves on screen](#21-the-dashboard-the-price-and-its-moves-on-screen)
-22. [The whole journey, start to finish](#22-the-whole-journey-start-to-finish)
-23. [Running it](#23-running-it)
-24. [What is not built yet](#24-what-is-not-built-yet)
-25. [How to add the next thing](#25-how-to-add-the-next-thing)
-26. [Words used in this tutorial](#26-words-used-in-this-tutorial)
+22. [The chart: the price over time](#22-the-chart-the-price-over-time)
+23. [The whole journey, start to finish](#23-the-whole-journey-start-to-finish)
+24. [Running it](#24-running-it)
+25. [What is not built yet](#25-what-is-not-built-yet)
+26. [How to add the next thing](#26-how-to-add-the-next-thing)
+27. [Words used in this tutorial](#27-words-used-in-this-tutorial)
 
 ---
 
@@ -120,7 +122,7 @@ app/
     ├── features/auth/authSlice.ts   NEW   the sign-in token
     ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
     ├── features/live/               ITEM 4   the live connection and the latest price (section 20)
-    ├── features/prices/pricesApi.ts ITEM 5   the recent moves call (section 21)
+    ├── features/prices/             ITEM 5-6 the moves and history calls, and the chart (sections 21, 22)
     ├── hooks/
     │   ├── useAppSelector.ts        NEW   read from the store, with types
     │   └── useAppDispatch.ts        NEW   send changes to the store, with types
@@ -739,7 +741,7 @@ settings once, and it uses them for every request.
 
 So the base is either `http://localhost:8080/api/v1` (while developing) or `/api/v1` (in the built
 app). An address starting with `/` and no server name means "the same server this page came from".
-Section 22 shows why both are right.
+Section 23 shows why both are right.
 
 **`prepareHeaders`** runs just before each request is sent. It gets the request's headers and a
 `getState` function that reads the Redux store.
@@ -1726,7 +1728,182 @@ the age from `observedAt`.
 
 ---
 
-## 22. The whole journey, start to finish
+## 22. The chart: the price over time
+
+Item 6 added a line chart of the gold price between the price card and the six moves. It has three
+buttons, 1 day, 1 week and 4 weeks, and it keeps moving forward as live prices arrive. It's drawn by
+`lightweight-charts`, a chart library for prices that draws on an HTML canvas, so it works only in a
+browser.
+
+### The files
+
+```text
+app/src/features/prices/
+├── chartPoints.ts         turns prices into chart points; the rules live here
+├── chartPoints.test.ts    the rules, tested on a weekend
+├── pricesApi.ts           getHistory, page by page
+├── pricesApi.test.ts      the second page is asked for with the first page's cursor
+├── PriceChart.web.tsx     the chart itself, web only
+└── PriceChart.tsx         what a phone would show instead
+```
+
+**`.web.tsx` is how one import gives different files.** The Dashboard writes
+`import PriceChart from '../features/prices/PriceChart'`. When Expo builds for the web, it looks for
+`PriceChart.web.tsx` first and uses it. A phone build would skip it and use `PriceChart.tsx`, which
+only says "The chart is on the web only for now." TypeScript always reads `PriceChart.tsx`, so both
+files take the same props.
+
+### `chartPoints.ts`: which prices get drawn, and where the line breaks
+
+```ts
+// app/src/features/prices/chartPoints.ts
+export type ChartPoint = { time: UTCTimestamp; value: number } | { time: UTCTimestamp };
+
+const GAP_SECONDS = 30 * 60;
+
+export function chartPoints(ticks, live): ChartPoint[] {
+  const points: ChartPoint[] = [];
+  let last: number | null = null;
+
+  for (const tick of live ? [...ticks, live] : ticks) {            // the live price goes last
+    const time = Math.floor(Date.parse(tick.observedAt) / 1000);   // whole seconds, what the chart takes
+    if (last !== null && time <= last) continue;                   // same second or older: drop it
+    if (last !== null && time - last > GAP_SECONDS) points.push({ time: (last + 1) as UTCTimestamp });  // a hole
+    points.push({ time: time as UTCTimestamp, value: tick.mid });
+    last = time;
+  }
+
+  return points;
+}
+```
+
+**The hole.** A point with a `time` and no `value` is what `lightweight-charts` calls whitespace: a
+slot on the time line with nothing drawn. A line reaching one stops, and starts again at the next
+real price. The library spaces points evenly, one slot each, not by real time. Without the hole, Friday
+evening's last price and Sunday evening's first one would sit next to each other, joined by a short,
+steep line: a move that never happened. With it, there's a visible break.
+
+**Why 30 minutes.** The server polls every 15 minutes. One missed poll leaves a 30-minute gap, which
+stays joined. Two missed polls leave 45 minutes, which breaks. That's the same rule the server uses
+to call a price stale (section 21). It has nothing to do with the calendar, so a server outage shows
+as a break too. There were no prices then either (decision D-43).
+
+**Why times only go forward.** `lightweight-charts` refuses data whose times don't go up, and stops
+drawing. The hub also sends the price it holds again after every reconnect, and the newest stored
+price is often that same price. So a price in the same second as the last one, or older, is dropped.
+
+### `getHistory`: page by page
+
+```ts
+// app/src/features/prices/pricesApi.ts (part)
+getHistory: build.infiniteQuery<ApiResponse<CursorPage<PriceTickDto>>, { from: string }, string | null>({
+  infiniteQueryOptions: {
+    initialPageParam: null,                                               // the first page has no cursor
+    getNextPageParam: (lastPage) => lastPage.data?.nextCursor ?? undefined,  // undefined: no more pages
+  },
+  query: ({ queryArg, pageParam }) => ({
+    url: '/price/history',
+    params: { symbol: 'XAUUSD', from: queryArg.from, limit: 500, cursor: pageParam ?? undefined },
+  }),
+}),
+```
+
+An **infinite query** is RTK Query's name for a list that's loaded one page at a time and kept as
+one entry: `data.pages` holds every page loaded so far. Its three type arguments are what one page
+looks like, what the screen passes in (`{ from }`), and what tells pages apart (here, the cursor).
+`getNextPageParam` reads the cursor out of the page that just arrived. RTK Query sends it with the
+next request. A `cursor` set to `undefined` is left out of the address.
+
+The hook it makes is `useGetHistoryInfiniteQuery`. The Dashboard asks for the next page until there
+isn't one:
+
+```tsx
+// app/src/screens/Dashboard.tsx (part)
+const { range } = useLocalSearchParams<{ range?: string }>();           // ?range=1w in the address
+const selected = RANGES.find((r) => r.code === range) ?? RANGES[0];     // anything else: 1 day
+const from = new Date(Math.floor((now - selected.hours * HOUR_MS) / HOUR_MS) * HOUR_MS).toISOString();
+const history = useGetHistoryInfiniteQuery({ from });
+const { hasNextPage, isFetching, isError: historyFailed, fetchNextPage } = history;
+
+useEffect(() => {
+  if (hasNextPage && !isFetching && !historyFailed) fetchNextPage();   // one page after another
+}, [hasNextPage, isFetching, historyFailed, fetchNextPage]);
+```
+
+Three details:
+
+1. **`from` is rounded down to the hour.** The screen redraws every second for the price's age
+   (section 21). A `from` worked out to the second would be a new request every second. Rounded, it
+   changes once an hour, and the chart reloads then. A new `from` is a new entry, which starts
+   empty, so the chart keeps the old pages until the new entry has its last page:
+
+   ```tsx
+   const [loadedPages, setLoadedPages] = useState(currentData?.pages);
+
+   useEffect(() => {
+     if (currentData && !hasNextPage && !isFetching) setLoadedPages(currentData.pages);  // all pages in
+   }, [currentData, hasNextPage, isFetching]);
+   …
+   <PriceChart pages={loadedPages ?? currentData?.pages} live={quote} />   // first load: pages as they come
+   ```
+
+   `currentData` is the answer for the current `from` only. `data` would also hand back the old
+   entry, but switch to the new one after its first page, and the chart would shrink, then grow.
+   Switching range works the same way: the old range stays drawn until the new one has loaded.
+2. **`!historyFailed` stops a loop.** After a failed page, `hasNextPage` is still true and
+   `isFetching` is false. Without the check, the effect would ask again at once, for ever.
+3. **4 weeks, not a month.** The database keeps 30 days of prices, and the server refuses a `from`
+   older than that with a 400. 28 days, plus up to an hour from rounding, stays inside it.
+
+The range buttons change only the address: `router.setParams({ range: '1w' })`. The address is the
+only copy of the range, so a reload or a shared link opens the same range (`docs/best-practices.md`
+§8).
+
+### `PriceChart.web.tsx`: drawing it
+
+```tsx
+// app/src/features/prices/PriceChart.web.tsx (part)
+const container = useRef<HTMLDivElement>(null);
+const series = useRef<ISeriesApi<'Line'> | null>(null);
+
+useEffect(() => {
+  const chart = createChart(container.current!, { autoSize: true, timeScale: { timeVisible: true } });
+  series.current = chart.addSeries(LineSeries, { color: '#b8860b', lineWidth: 2 });
+  return () => {
+    chart.remove();                    // the screen went away: free the canvas
+    series.current = null;
+  };
+}, []);
+
+useEffect(() => {
+  const ticks = (pages ?? []).flatMap((page) => page.data?.items ?? []);
+  series.current?.setData(chartPoints(ticks, live));
+}, [pages, live]);
+
+return <div ref={container} style={{ width: '100%', height: 320 }} />;
+```
+
+- **A `<div>`, not a `<View>`.** `lightweight-charts` needs a real browser element to draw into, and
+  only a `.web.tsx` file can count on one. `useRef` holds on to it between redraws.
+- **The first effect runs once and builds the chart.** In development React mounts a component, takes
+  it down and mounts it again, to catch missing clean-up. `chart.remove()` is that clean-up, so only
+  one chart is left.
+- **The second effect redraws the line when the pages or the live price change.** It depends on
+  `pages` and `live`, not on a list worked out in the Dashboard. Both come from the store and keep
+  the same identity until they really change. So the line isn't rebuilt every second when the
+  Dashboard redraws for the age.
+
+### What the chart doesn't do
+
+- **The 30 minutes is a copy** of the server's limit, like the dashboard's stale check. A longer
+  poll interval would break the line between every two prices. Change `GAP_SECONDS` with it.
+- **Times on the chart are in UTC** (Coordinated Universal Time), the library's default. The moves list shows your local time.
+- **No tests for the chart itself.** The rules in `chartPoints.ts` and the paging are tested; the
+  drawing isn't.
+
+---
+
+## 23. The whole journey, start to finish
 
 Here's what happens when someone opens the app, from the first request to the first screen.
 
@@ -1767,7 +1944,8 @@ Sign-in form: user name, password, Enter
 SignedInLayout
    │ 4. GET /api/v1/users/me              → the name and role in the header
    │ 5. Draws the dashboard in <Slot />: the price from state.live,
-   │    and GET /api/v1/events for the recent moves
+   │    GET /api/v1/events for the recent moves, and
+   │    GET /api/v1/price/history page after page for the chart
    ▼
 Click "Sign out"
    │ 6. DELETE /api/v1/sessions/current   → this session ends on the server
@@ -1846,7 +2024,7 @@ applies, and the API turns it off outside development.
 
 ---
 
-## 23. Running it
+## 24. Running it
 
 You need Node.js and, for the API, Docker.
 
@@ -1868,8 +2046,9 @@ one with the curl command in section 17.
 1. The address changes to `/sign-in`, showing the form, with the financial disclaimer at the bottom.
 2. A wrong password shows "Wrong user name or password, or the account is locked." under the form.
 3. The right password moves to `/dashboard`, with your name and role in the header. Below it: the
-   gold price with its source and an age that counts up, six boxes for the moves (most show "—" with
-   a 15-minute poll), and the recent moves, or "No big moves saved yet."
+   gold price with its source and an age that counts up, a chart of the last day, six boxes for the
+   moves (most show "—" with a 15-minute poll), and the recent moves, or "No big moves saved yet."
+   "1 week" changes the address to `/dashboard?range=1w` and redraws the chart; a reload keeps it.
 4. A reload stays on `/dashboard`, still signed in.
 5. "Sign out" goes back to `/sign-in`, and a reload stays there.
 
@@ -1898,20 +2077,19 @@ npx tsc --noEmit     # checks every TypeScript file, writes nothing
 
 ---
 
-## 24. What is not built yet
+## 25. What is not built yet
 
 These gaps are expected, and each is a later item in `ops/phase-4-todo.md`:
 
 - **There's no register screen.** The first account is made with curl (section 17), on purpose.
 - **Only the sign-in calls and the recent moves exist.** No price history or explanation endpoints
   yet.
-- **There's no chart.** It's item 6.
 - **Tests cover only the live connection.** The screens, the dashboard included, and the sign-in
   calls have none.
 
 ---
 
-## 25. How to add the next thing
+## 26. How to add the next thing
 
 ### A new screen that needs sign-in
 
@@ -1981,7 +2159,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 
 ---
 
-## 26. Words used in this tutorial
+## 27. Words used in this tutorial
 
 | Word | Meaning |
 |---|---|
@@ -1997,6 +2175,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 | **group** | A folder in brackets, like `(signed-in)`, that shares a layout but isn't part of the address. |
 | **hook** | A React function starting with `use`, called inside a component. |
 | **hub** | The place on the server apps connect to for live messages. Aurum's is `PriceHub`, at `/hubs/price`. |
+| **infinite query** | An RTK Query call for a list loaded one page at a time and kept as one entry, with every page loaded so far. |
 | **Jest** | The program that runs the app's tests. |
 | **layout** | A `_layout.tsx` file: the frame drawn around every screen in its folder. |
 | **listener** | Redux Toolkit code that runs after a given action, used for side effects such as saving to `localStorage`. |
@@ -2016,5 +2195,7 @@ that component with React's `useState`. See `docs/best-practices-redux.md`, sect
 | **store** | The one object holding the app's shared data. |
 | **tag** | A label on RTK Query's saved answers. Marking a tag out of date makes every answer with it fetch again. |
 | **union type** | A TypeScript type that accepts one of a fixed list, like `'Up' \| 'Down'`. |
+| **UTC** | Coordinated Universal Time: the world's reference clock, with no time zone or daylight saving. |
 | **WebSocket** | A connection between the browser and a server that stays open, so either side can send at any time. |
+| **whitespace** | In `lightweight-charts`, a point with a time and no price. The line stops there, leaving a hole. |
 | **window** | A length of time, such as 1 hour, over which the app measures how much the price moved. |

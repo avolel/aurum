@@ -72,6 +72,7 @@ When you add a decision, add a line for it here too.
 - [D-40 — The first app is a web app in its own container; phones and alerts come later](#d-40--the-first-app-is-a-web-app-in-its-own-container-phones-and-alerts-come-later)
 - [D-41 — How the `web` container serves the app and reaches the API](#d-41--how-the-web-container-serves-the-app-and-reaches-the-api)
 - [D-42 — The web app's live connection belongs to the store, not to a screen](#d-42--the-web-apps-live-connection-belongs-to-the-store-not-to-a-screen)
+- [D-43 — The chart breaks its line where there are no prices, not by a market calendar](#d-43--the-chart-breaks-its-line-where-there-are-no-prices-not-by-a-market-calendar)
 
 ## The machine these decisions were made on
 
@@ -3839,3 +3840,55 @@ Turned down:
   401 handling.
 - **A retry policy that never gives up.** SignalR would then keep retrying a dead session for ever,
   without ever reporting the connection closed, so the app would never ask `/users/me`.
+
+## D-43 — The chart breaks its line where there are no prices, not by a market calendar
+
+**DECIDED (2026-12-29).** Phase 4 item 6. The web chart's rules for which prices it draws and where
+the line breaks.
+
+**A gap of more than 30 minutes between two prices breaks the line.** `chartPoints`
+(`app/src/features/prices/chartPoints.ts`) puts an empty slot after the earlier price, and
+`lightweight-charts` leaves a hole there instead of joining the two. A line across a weekend would
+show a smooth move from Friday's price to Sunday's that never happened (§14's "delayed data" risk).
+30 minutes is twice the shipped poll interval, the same limit the server uses to call a price stale
+(D-16): one missed poll stays joined, two break the line.
+
+**Times only go forward.** Times are whole seconds, which is what the chart takes. A price in the
+same second as the one before it, or earlier, is dropped. The live price from the hub is added at
+the end only when it's newer than the last stored price, so the price the hub repeats after a
+reconnect isn't drawn twice. `lightweight-charts` refuses data whose times don't go up, so this
+also keeps the chart from failing.
+
+**The history loads page by page.** An RTK Query infinite query (`getHistory` in
+`app/src/features/prices/pricesApi.ts`) fetches 500 prices at a time from `/api/v1/price/history`,
+each next page asked for with the previous page's cursor. The dashboard keeps asking until there's no
+next page, and stops on an error so a failing page isn't retried in a loop. The ranges are 1 day,
+1 week and 4 weeks, kept in the web address as `?range=`. 4 weeks, not a month, because the
+database keeps 30 days and the server refuses a `from` older than that. `from` is rounded down to
+the hour, so the request stays the same within an hour, and the chart reloads once an hour. Until
+the new request's last page arrives, the chart keeps the pages it already drew, so it doesn't shrink
+to one page and grow again. A new range does the same.
+
+**The chart is web only.** `PriceChart.web.tsx` draws it. `PriceChart.tsx`, which phones would load,
+only says so. The phone chart is decided later (D-2).
+
+**Tests.** `chartPoints.test.ts` works on a short list of Friday-evening and Sunday-evening prices
+with the weekend between them. It checks the hole, exactly 30 minutes staying joined, prices in the
+same second or out of order dropped, and the live price added once and only when newer.
+`pricesApi.test.ts` checks the second request sends the first page's cursor. Removing the hole,
+allowing the same second, or dropping the cursor each makes a test fail.
+
+**Not handled:**
+
+- **The 30 minutes is a copy.** A longer `PricePolling__PollInterval` would break the line between
+  every two prices. Change `GAP_SECONDS` with it, and the dashboard's `STALE_AFTER_SECONDS`.
+- **Times on the chart are in UTC** (Coordinated Universal Time), the library's default. The moves list shows local time.
+- **The chart has no tests of its own.** There's no tool for drawing a screen in a test yet.
+
+Turned down:
+
+- **A market-hours calendar** (closed Friday evening to Sunday evening, New York time). It gets
+  weekends right but draws a server outage as a straight line, which is the same false move. It also
+  needs holidays and daylight saving time kept up to date.
+- **Joining across the gap with a dotted line.** The library draws one style per line, and a dotted
+  line still suggests the price moved smoothly.
