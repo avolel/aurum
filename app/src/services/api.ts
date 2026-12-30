@@ -18,7 +18,8 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
   extraOptions,
 ) => {
   const result = await rawBaseQuery(args, api, extraOptions);
-  if (result.error?.status === 401) api.dispatch(signedOut());
+  const wasSignedIn = (api.getState() as RootState).auth.token !== null;
+  if (result.error?.status === 401 && wasSignedIn) api.dispatch(signedOut());
   return result;
 };
 

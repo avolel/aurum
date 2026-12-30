@@ -49,7 +49,7 @@ somewhere else, change it there and restart `npm run web`: the value is fixed wh
 
 ```bash
 cd app
-npm test            # Jest: the live connection, the chart's rules, the price, explanation and user calls
+npm test            # Jest: the live connection, the chart's rules, the price, explanation and user calls, a refused sign-in
 npx tsc --noEmit    # checks every TypeScript file, writes nothing
 ```
 

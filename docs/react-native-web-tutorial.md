@@ -724,7 +724,7 @@ Every request from the app to the Aurum server goes through this file. It does t
 
 1. Puts `/api/v1` in front of every address, so the code asks for `/events`, not the full address.
 2. Adds the sign-in token to every request.
-3. Signs the user out whenever the server answers "401 Unauthorized".
+3. Signs the user out when the server answers "401 Unauthorized" to someone who was signed in.
 
 ```ts
 // app/src/services/api.ts
@@ -743,14 +743,15 @@ const rawBaseQuery = fetchBaseQuery({
   },
 });
 
-// Step 2: wrap it, so any 401 signs the user out.
+// Step 2: wrap it, so a 401 signs out a signed-in user.
 const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
   extraOptions,
 ) => {
   const result = await rawBaseQuery(args, api, extraOptions);
-  if (result.error?.status === 401) api.dispatch(signedOut());
+  const wasSignedIn = (api.getState() as RootState).auth.token !== null;
+  if (result.error?.status === 401 && wasSignedIn) api.dispatch(signedOut());
   return result;
 };
 
@@ -798,9 +799,10 @@ happened.
 The wrapper is a function with the same shape as `rawBaseQuery`. It:
 
 1. Sends the request using `rawBaseQuery`, and waits for the answer (`await`).
-2. If the answer is an error with status 401, it dispatches `signedOut()`. That clears the token in
-   the store, and the `(signed-in)` layout redirects to `/sign-in` (section 8).
-3. Returns the answer unchanged, so the screen that asked still sees the error.
+2. If the answer is an error with status 401, and the store holds a token, it dispatches
+   `signedOut()`. That clears the token in the store, and the `(signed-in)` layout redirects to
+   `/sign-in` (section 8).
+3. Returns the answer.
 
 `result.error?.status` uses `?.`, which means "if `result.error` is missing, stop and give
 `undefined` instead of crashing". A successful answer has no `error`, so the check is false.
@@ -811,9 +813,12 @@ method and body), returns data of any shape, and returns errors in `fetchBaseQue
 
 Doing this in one place means no screen ever needs its own "what if I'm signed out" code.
 
-**A wrong password goes through here too.** The sign-in call answers 401 when it refuses, so the
-wrapper dispatches `signedOut()` then as well. That's harmless: nobody was signed in, so the token
-was already `null`.
+**A wrong password goes through here too, and must not sign anyone out.** The sign-in call answers
+401 when it refuses, but nobody is signed in yet. That's what `wasSignedIn` checks. Without it,
+`signedOut()` would run the listener that throws away every saved answer (section 18). That also
+cancels any request still finishing, including the sign-in itself. The screen would get "Aborted"
+instead of the 401, and say "Couldn't sign in. Check the server is running" to someone who mistyped
+their password. `authApi.test.ts` checks that the 401 gets through.
 
 ### Step 3: `createApi`, the object endpoints hang off
 
@@ -1313,8 +1318,7 @@ refuses these calls from a User (section 24).
 
 **`skip: !token`** tells RTK Query not to send the request when there's no token. The hook still has
 to be called on every draw (hooks can't sit behind an `if`), so `skip` is how it's turned off.
-Without it, a signed-out draw would ask for `/users/me` with no token, get a 401, and dispatch
-`signedOut` again for nothing.
+Without it, a signed-out draw would ask for `/users/me` with no token and get a 401 for nothing.
 
 **`user ? … : ''`** shows nothing while the answer is on its way, then the name and role, for example
 `admin · Admin`.
@@ -2351,7 +2355,7 @@ Aurum API (Docker, port 8080)
    │ Development only: CORS allows http://localhost:8081  (src/Aurum.Api/Program.cs)
    ▼
 Answer comes back
-   │ 401?  → dispatch(signedOut()) → token = null → (signed-in) layout redirects to /sign-in
+   │ 401 while signed in?  → dispatch(signedOut()) → token = null → (signed-in) layout redirects to /sign-in
    │ else  → RTK Query saves the answer in state.api and redraws the screen
 ```
 
@@ -2449,7 +2453,7 @@ These gaps are known, and no item in `ops/phase-4-todo.md` covers them yet:
   Admin.
 - **No role change on the user screen**, and no lock end time (section 24).
 - **No screen has tests.** The live connection, the chart's rules and the price, explanation and user
-  calls do. The sign-in and macro calls don't.
+  calls do. So does a refused sign-in. The other sign-in calls and the macro call don't.
 
 ---
 

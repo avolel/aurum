@@ -2267,7 +2267,7 @@ runs in a browser today. Every screen but sign-in needs a signed-in user.
   link shows for Admins only; "Account" shows for everyone. The server refuses those calls from a User anyway (section 13).
 - `app/src/store/aurumStore.ts` is the Redux store, the one place shared data is kept.
 - `app/src/services/api.ts` is the one place that calls the server. Every call sends the token, and
-  any 401 signs you out. Calls carry tags (`Explanation`, `PriceEvent`, `User`), labels that say which
+  a 401 signs you out if you were signed in. Calls carry tags (`Explanation`, `PriceEvent`, `User`), labels that say which
   saved answers to fetch again when something changes.
 - `app/src/features/auth/` holds the token and the sign-in, sign-out and "who am I" calls. The token
   is kept in `localStorage`, so a reload stays signed in.
@@ -2290,8 +2290,8 @@ runs in a browser today. Every screen but sign-in needs a signed-in user.
 
 `docs/react-native-web-tutorial.md` walks through every file. `cd app && npm test` runs the app's
 tests (Jest), and `npx tsc --noEmit` checks its types. The tests cover the live connection, the
-chart's rules, and the price, explanation and user calls. The sign-in and macro calls and the
-screens have none.
+chart's rules, the price, explanation and user calls, and a refused sign-in. The other sign-in calls,
+the macro call and the screens have none.
 
 ### Two ways to run it
 
