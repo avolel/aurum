@@ -5,7 +5,7 @@ namespace Aurum.App.Application.Users.Commands;
 
 /// <summary>
 /// A user whose password was chosen by an Admin picks their own and saves their profile, in one step.
-/// Every other session ends; this one stays.
+/// Every other session ends; this one stays, and stops being blocked.
 /// </summary>
 /// <param name="UserId">From the request's claims, never the body.</param>
 /// <param name="SessionHash">The <c>sid</c> claim: the session to keep.</param>

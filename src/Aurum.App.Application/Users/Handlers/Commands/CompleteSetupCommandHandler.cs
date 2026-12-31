@@ -35,6 +35,9 @@ public sealed class CompleteSetupCommandHandler(IUserRepository users, IPassword
         await users.SetPasswordHashAsync(user.Id, passwords.Hash(command.NewPassword), mustChangePassword: false, ct);
         await users.SaveProfileAsync(user.Id, command.Profile, ct);
         await sessions.RevokeOthersAsync(user.Id, command.SessionHash, ct);
+
+        // Last, so any failure above leaves the session blocked.
+        await sessions.FinishSetupAsync(command.SessionHash, ct);
         return UserCommandOutcome.Done;
     }
 }

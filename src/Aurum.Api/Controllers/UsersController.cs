@@ -98,6 +98,7 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
 
     /// <summary>The signed-in user.</summary>
     [HttpGet("me")]
+    [AllowDuringSetup]
     public async Task<ActionResult<ApiResponse<UserDto>>> GetMe(CancellationToken ct = default)
     {
         const string action = nameof(GetMe);
@@ -142,6 +143,7 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
     /// other session of theirs ends.
     /// </summary>
     [HttpPut("me/setup")]
+    [AllowDuringSetup]
     public Task<ActionResult<ApiResponse<bool>>> CompleteSetup(
         [FromBody] CompleteSetupRequest request, CancellationToken ct = default) =>
         SendAsync(

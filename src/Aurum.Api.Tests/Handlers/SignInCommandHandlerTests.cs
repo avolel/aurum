@@ -39,21 +39,31 @@ public class SignInCommandHandlerTests
             .Callback<long, string, int, DateTimeOffset?, CancellationToken>(
                 (_, status, failed, until, _) => _saved = (status, failed, until))
             .Returns(Task.CompletedTask);
-        _sessions.Setup(s => s.CreateAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        _sessions.Setup(s => s.CreateAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new CreatedSession("the-token", new string('a', 64), _clock.GetUtcNow().AddHours(8)));
         _handler = new SignInCommandHandler(_users.Object, new PasswordService(), _sessions.Object, _clock, _log);
     }
 
     private void Existing(string role = UserRoles.User, string status = UserStatuses.Active, int failedLogins = 0,
-        DateTimeOffset? lockedUntil = null) =>
+        DateTimeOffset? lockedUntil = null, bool mustChangePassword = false) =>
         _users.Setup(u => u.GetByUserNameForUpdateAsync("alice", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserCredentials(UserId, role, status, PasswordHash, failedLogins, lockedUntil, false));
+            .ReturnsAsync(new UserCredentials(UserId, role, status, PasswordHash, failedLogins, lockedUntil, mustChangePassword));
 
     private Task<App.DTOs.Sessions.SessionDto?> SignInAsync(string password = Password) =>
         _handler.Handle(new SignInCommand("alice", password), CancellationToken.None);
 
     private void VerifyNoSessionCreated() =>
-        _sessions.Verify(s => s.CreateAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _sessions.Verify(s => s.CreateAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+
+    [Fact]
+    public async Task Handle_PasswordMustChange_StartsASessionWithSetupPending()
+    {
+        Existing(mustChangePassword: true);
+
+        Assert.NotNull(await SignInAsync());
+
+        _sessions.Verify(s => s.CreateAsync(UserId, UserRoles.User, true, It.IsAny<CancellationToken>()), Times.Once);
+    }
 
     [Fact]
     public async Task Handle_CorrectPassword_ReturnsSessionAndResetsFailures()
@@ -65,7 +75,7 @@ public class SignInCommandHandlerTests
         Assert.NotNull(session);
         Assert.Equal("the-token", session.Token);
         Assert.Equal((UserStatuses.Active, 0, null), _saved);
-        _sessions.Verify(s => s.CreateAsync(UserId, UserRoles.Admin, It.IsAny<CancellationToken>()), Times.Once);
+        _sessions.Verify(s => s.CreateAsync(UserId, UserRoles.Admin, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

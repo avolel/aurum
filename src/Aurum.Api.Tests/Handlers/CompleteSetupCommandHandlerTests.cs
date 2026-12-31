@@ -40,7 +40,7 @@ public class CompleteSetupCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_SetupPending_SavesBothClearsTheFlagAndEndsOtherSessionsOnly()
+    public async Task Handle_SetupPending_SavesBothClearsTheFlagEndsOtherSessionsAndUnblocksThisOne()
     {
         Existing(mustChangePassword: true);
 
@@ -50,6 +50,7 @@ public class CompleteSetupCommandHandlerTests
             UserId, It.Is<string>(hash => _passwords.Verify(hash, New)), false, It.IsAny<CancellationToken>()), Times.Once);
         _users.Verify(u => u.SaveProfileAsync(UserId, Profile, It.IsAny<CancellationToken>()), Times.Once);
         _sessions.Verify(s => s.RevokeOthersAsync(UserId, SessionHash, It.IsAny<CancellationToken>()), Times.Once);
+        _sessions.Verify(s => s.FinishSetupAsync(SessionHash, It.IsAny<CancellationToken>()), Times.Once);
         _sessions.VerifyNoOtherCalls();
     }
 

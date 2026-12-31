@@ -128,9 +128,10 @@ app.Run();
 public partial class Program
 {
     /// <summary>
-    /// The <c>Session</c> scheme, the Admin policy, and a fallback policy that requires sign-in on
-    /// every endpoint not marked <c>[AllowAnonymous]</c>, so a new endpoint is closed unless opened
-    /// on purpose. A method so the auth tests drive this setup, not a copy of it.
+    /// The <c>Session</c> scheme and the access rules. A new endpoint is closed unless opened on purpose:
+    /// it needs sign-in unless marked <c>[AllowAnonymous]</c>, and refuses a user who hasn't finished
+    /// first-login setup unless marked <see cref="AllowDuringSetupAttribute"/>. A method so the auth
+    /// tests drive this setup, not a copy of it.
     /// </summary>
     internal static void AddSessionAuthentication(IServiceCollection services)
     {
@@ -138,8 +139,22 @@ public partial class Program
             .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(
                 SessionAuthenticationHandler.SchemeName, configureOptions: null);
 
+        var signedIn = new AuthorizationPolicyBuilder()
+            .RequireAuthenticatedUser()
+            .RequireAssertion(SetupAllowsThis)
+            .Build();
+
+        // Both, not the fallback alone: the fallback covers only endpoints with no [Authorize], and
+        // every controller and the hub have one, which uses the default policy.
         services.AddAuthorizationBuilder()
-            .AddPolicy(AuthConstants.AdminPolicy, p => p.RequireRole(UserRoles.Admin))
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+            .SetDefaultPolicy(signedIn)
+            .SetFallbackPolicy(signedIn)
+            .AddPolicy(AuthConstants.AdminPolicy, p => p.RequireRole(UserRoles.Admin).RequireAssertion(SetupAllowsThis));
     }
+
+    // The resource is the HttpContext when the authorization middleware checks an endpoint.
+    private static bool SetupAllowsThis(AuthorizationHandlerContext context) =>
+        !context.User.HasClaim(c => c.Type == SessionAuthenticationHandler.SetupPendingClaim)
+        || (context.Resource is HttpContext http
+            && http.GetEndpoint()?.Metadata.GetMetadata<AllowDuringSetupAttribute>() is not null);
 }

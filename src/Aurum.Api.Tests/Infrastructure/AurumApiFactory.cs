@@ -38,9 +38,9 @@ public sealed class AurumApiFactory(PostgresFixture postgres, RedisFixture redis
     /// The session goes straight into the store: the Session handler reads only Redis, so no
     /// <c>users</c> row is needed.
     /// </summary>
-    public async Task<HttpClient> CreateSignedInClientAsync()
+    public async Task<HttpClient> CreateSignedInClientAsync(string role = UserRoles.User, bool setupPending = false)
     {
-        var session = await Services.GetRequiredService<ISessionStore>().CreateAsync(userId: 1, UserRoles.User);
+        var session = await Services.GetRequiredService<ISessionStore>().CreateAsync(userId: 1, role, setupPending);
         var client = CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
         return client;

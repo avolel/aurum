@@ -62,6 +62,8 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
         _app.MapGet("/hubs/probe", (ClaimsPrincipal user) => Claims(user));
         _app.MapGet("/admin", () => "ok").RequireAuthorization(AuthConstants.AdminPolicy);
         _app.MapGet("/open", () => "ok").AllowAnonymous();
+        _app.MapGet("/default-policy", () => "ok").RequireAuthorization();
+        _app.MapGet("/setup", (ClaimsPrincipal user) => Claims(user)).RequireAuthorization().WithMetadata(new AllowDuringSetupAttribute());
 
         await _app.StartAsync();
         _client = _app.GetTestClient();
@@ -96,7 +98,7 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
     [Fact]
     public async Task FallbackPolicy_ValidBearer_SignsInWithIdRoleAndHash()
     {
-        var created = await Sessions.CreateAsync(UserId, UserRoles.User);
+        var created = await Sessions.CreateAsync(UserId, UserRoles.User, setupPending: false);
 
         var response = await GetAsync("/protected", created.Token);
 
@@ -125,7 +127,7 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
     [Fact]
     public async Task FallbackPolicy_RevokedToken_Returns401()
     {
-        var created = await Sessions.CreateAsync(UserId, UserRoles.User);
+        var created = await Sessions.CreateAsync(UserId, UserRoles.User, setupPending: false);
         await Sessions.RevokeAllAsync(UserId);
 
         var response = await GetAsync("/protected", created.Token);
@@ -136,7 +138,7 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
     [Fact]
     public async Task FallbackPolicy_NonBearerScheme_Returns401()
     {
-        var created = await Sessions.CreateAsync(UserId, UserRoles.User);
+        var created = await Sessions.CreateAsync(UserId, UserRoles.User, setupPending: false);
         var request = new HttpRequestMessage(HttpMethod.Get, "/protected");
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", created.Token);
 
@@ -148,7 +150,7 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
     [Fact]
     public async Task AccessTokenQuery_OnHubsPath_SignsIn()
     {
-        var created = await Sessions.CreateAsync(UserId, UserRoles.User);
+        var created = await Sessions.CreateAsync(UserId, UserRoles.User, setupPending: false);
 
         var response = await GetAsync($"/hubs/probe?access_token={created.Token}");
 
@@ -159,7 +161,7 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
     public async Task AccessTokenQuery_OffHubsPath_Returns401()
     {
         // A token in a URL lands in proxy logs and browser history, so only the hub accepts one.
-        var created = await Sessions.CreateAsync(UserId, UserRoles.User);
+        var created = await Sessions.CreateAsync(UserId, UserRoles.User, setupPending: false);
 
         var response = await GetAsync($"/protected?access_token={created.Token}");
 
@@ -169,7 +171,7 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
     [Fact]
     public async Task AdminPolicy_UserRole_Returns403()
     {
-        var created = await Sessions.CreateAsync(UserId, UserRoles.User);
+        var created = await Sessions.CreateAsync(UserId, UserRoles.User, setupPending: false);
 
         var response = await GetAsync("/admin", created.Token);
 
@@ -179,11 +181,45 @@ public sealed class SessionAuthenticationHandlerTests(RedisFixture redisFixture)
     [Fact]
     public async Task AdminPolicy_AdminRole_Returns200()
     {
-        var created = await Sessions.CreateAsync(UserId, UserRoles.Admin);
+        var created = await Sessions.CreateAsync(UserId, UserRoles.Admin, setupPending: false);
 
         var response = await GetAsync("/admin", created.Token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/protected")]        // the fallback policy
+    [InlineData("/default-policy")]   // what a plain [Authorize] uses
+    [InlineData("/admin")]
+    public async Task EveryPolicy_SetupPending_Returns403(string path)
+    {
+        var created = await Sessions.CreateAsync(UserId, UserRoles.Admin, setupPending: true);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(path, created.Token)).StatusCode);
+
+        await Sessions.FinishSetupAsync(created.SessionHash);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(path, created.Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AllowDuringSetup_SetupPending_IsServedWithNoRoleClaim()
+    {
+        var created = await Sessions.CreateAsync(UserId, UserRoles.Admin, setupPending: true);
+
+        var response = await GetAsync("/setup", created.Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var claims = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("42", claims.GetProperty("id").GetString());
+        // POST /users trusts the role claim alone, so a pending Admin must not carry one.
+        Assert.Equal(JsonValueKind.Null, claims.GetProperty("role").ValueKind);
+    }
+
+    [Fact]
+    public async Task AllowDuringSetup_NoToken_Returns401()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync("/setup")).StatusCode);
     }
 
     [Fact]

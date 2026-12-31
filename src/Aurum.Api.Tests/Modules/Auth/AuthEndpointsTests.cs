@@ -65,6 +65,31 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
         return client;
     }
 
+    private static async Task FinishSetupAsync(HttpClient client) =>
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/v1/users/me/setup",
+            new { newPassword = "a password of my own", profile = new { firstName = "Alice", lastName = "Smith" } })).StatusCode);
+
+    [Fact]
+    public async Task SetupPendingAdmin_CannotCreateUsersUntilSetupIsDoneThenTheSameTokenCan()
+    {
+        // POST /users skips the access rules, so only the missing role claim stops this one.
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        await ClientFor(await SignInAsync("admin")).PostAsJsonAsync("/api/v1/users",
+            new { userName = "admin2", password = Password, role = UserRoles.Admin });
+        var newAdmin = ClientFor(await SignInAsync("admin2"));
+
+        Task<HttpResponseMessage> CreateUserAsync() =>
+            newAdmin.PostAsJsonAsync("/api/v1/users", new { userName = "mallory", password = Password });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await CreateUserAsync()).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await newAdmin.GetAsync("/api/v1/price/sources")).StatusCode);
+
+        await FinishSetupAsync(newAdmin);
+
+        Assert.Equal(HttpStatusCode.Created, (await CreateUserAsync()).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await newAdmin.GetAsync("/api/v1/price/sources")).StatusCode);
+    }
+
     [Fact]
     public async Task SignOutEveryone_ByAnAdmin_KeepsOnlyTheCallingSession()
     {
@@ -141,6 +166,8 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
         await ClientFor(await SignInAsync("admin"))
             .PostAsJsonAsync("/api/v1/users", new { userName = "alice", password = Password });
         var user = ClientFor(await SignInAsync("alice"));
+        // Otherwise the 403 below would come from the unfinished setup, not from the role.
+        await FinishSetupAsync(user);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await user.DeleteAsync("/api/v1/sessions")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await user.GetAsync("/api/v1/users/me")).StatusCode);

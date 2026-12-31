@@ -73,7 +73,7 @@ public sealed class SignInCommandHandler(
             await SaveAsync(signedIn, ct);
         }
 
-        var session = await sessions.CreateAsync(user.Id, user.Role, ct);
+        var session = await sessions.CreateAsync(user.Id, user.Role, setupPending: user.MustChangePassword, ct);
         return new SessionDto(session.Token, session.ExpiresAt);
     }
 
