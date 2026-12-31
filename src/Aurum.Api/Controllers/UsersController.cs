@@ -15,10 +15,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Aurum.Api.Controllers;
 
-/// <summary>Accounts: register, the user list, the current user, passwords and status.</summary>
+/// <summary>Accounts: register, the user list, the current user, profiles, passwords and status.</summary>
 /// <remarks>
 /// Ids, the session hash and the caller's role come from claims, never the body. Log rows never carry
-/// a password. Lock, unlock, deactivate, reactivate and password changes log a success row like any action.
+/// a password or anything from a profile. Lock, unlock, deactivate, reactivate and password changes log a success row like any action.
 /// </remarks>
 [ApiController]
 [Authorize]
@@ -137,6 +137,12 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
             details: "own password",
             ct);
 
+    /// <summary>Creates or replaces the signed-in user's profile.</summary>
+    [HttpPut("me/profile")]
+    public Task<ActionResult<ApiResponse<bool>>> SaveOwnProfile(
+        [FromBody] UserProfileDto profile, CancellationToken ct = default) =>
+        SendAsync(nameof(SaveOwnProfile), () => new SaveOwnProfileCommand(User.UserId(), profile), details: "own profile", ct);
+
     /// <summary>An Admin sets a user's password. Every session of that user ends.</summary>
     [HttpPut("{id:long}/password")]
     [Authorize(Policy = AuthConstants.AdminPolicy)]
@@ -151,7 +157,7 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
         long id, [FromBody] SetUserStatusRequest request, CancellationToken ct = default) =>
         SendAsync(nameof(SetStatus), () => new SetUserStatusCommand(id, request.Status), $"id={id} status={request.Status}", ct);
 
-    // The three PUTs differ only in the command and the log details, so they share one body.
+    // The PUTs differ only in the command and the log details, so they share one body.
     // The command is built inside the try, so a missing claim lands in the 500 branch.
     private async Task<ActionResult<ApiResponse<bool>>> SendAsync(
         string action, Func<IRequest<UserCommandOutcome>> command, string details, CancellationToken ct)

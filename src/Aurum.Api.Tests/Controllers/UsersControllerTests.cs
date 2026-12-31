@@ -27,7 +27,8 @@ public class UsersControllerTests
     private const string NewPassword = "the brand new password";
     private static readonly string Hash = new('a', 64);
     private static readonly UserDto Alice = new(
-        CallerId, "alice", UserRoles.User, UserStatuses.Active, new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero));
+        CallerId, "alice", UserRoles.User, UserStatuses.Active, new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero),
+        MustChangePassword: false, Profile: null);
 
     private readonly Mock<IMediator> _mediator = new();
     private readonly Mock<IAppLogService<UsersController>> _appLog = new();
@@ -282,6 +283,44 @@ public class UsersControllerTests
         _mediator.VerifyNoOtherCalls();
     }
 
+    // ── SaveOwnProfile ──────────────────────────────────────────────────────────────────────
+
+    private static readonly UserProfileDto Profile = new("Alice", "Smith", "Al", "alice@example.com");
+
+    [Fact]
+    public async Task SaveOwnProfile_Done_Returns200WithIdFromClaimsAndLogsNoProfile()
+    {
+        Returns<SaveOwnProfileCommand, UserCommandOutcome>(UserCommandOutcome.Done);
+
+        var (status, _) = Unwrap(await CreateController(SignedIn()).SaveOwnProfile(Profile));
+
+        Assert.Equal(200, status);
+        _mediator.Verify(m => m.Send(new SaveOwnProfileCommand(CallerId, Profile), It.IsAny<CancellationToken>()), Times.Once);
+        VerifyLogged(nameof(UsersController.SaveOwnProfile), 200);
+        Assert.Equal(["own profile outcome=Done"], _logDetails);
+    }
+
+    [Fact]
+    public async Task SaveOwnProfile_WithInvalidInput_Returns400WithFieldErrors()
+    {
+        Throws<SaveOwnProfileCommand, UserCommandOutcome>(Invalid("Profile.Email"));
+
+        var (status, body) = Unwrap(await CreateController(SignedIn()).SaveOwnProfile(Profile));
+
+        Assert.Equal(400, status);
+        Assert.Contains("Profile.Email", body.Errors!.Keys);
+    }
+
+    [Fact]
+    public async Task SaveOwnProfile_WhenSendThrows_Returns500()
+    {
+        Throws<SaveOwnProfileCommand, UserCommandOutcome>(new InvalidOperationException("db down"));
+
+        var (status, _) = Unwrap(await CreateController(SignedIn()).SaveOwnProfile(Profile));
+
+        Assert.Equal(500, status);
+    }
+
     // ── SetPassword ─────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -385,5 +424,6 @@ public class UsersControllerTests
         Assert.Equal(AuthConstants.AdminPolicy, Action(nameof(UsersController.SetStatus)).GetCustomAttribute<AuthorizeAttribute>()?.Policy);
         Assert.Null(Action(nameof(UsersController.GetMe)).GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Null(Action(nameof(UsersController.ChangeOwnPassword)).GetCustomAttribute<AllowAnonymousAttribute>());
+        Assert.Null(Action(nameof(UsersController.SaveOwnProfile)).GetCustomAttribute<AllowAnonymousAttribute>());
     }
 }

@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 namespace Aurum.Api.Tests.Modules.Auth;
 
 /// <summary>
-/// No token or password reaches <c>app_logs</c>, by any route the app has: request paths, the
+/// No token, password or email address reaches <c>app_logs</c>, by any route the app has: request paths, the
 /// pipeline's request rows, validation failures, the auth handler and the controllers.
 /// </summary>
 /// <remarks>
@@ -25,6 +25,8 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
     private const string WrongPassword = "Wrong-Battery-4412";
     private const string TooShortPassword = "Short-9";
     private const string NewPassword = "Brand-New-Staple-5520";
+    private const string Email = "alice-6143@example.com";
+    private const string MalformedEmail = "alice-8856-at-example";
 
     private AurumApiFactory _factory = null!;
 
@@ -37,7 +39,7 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
     public async Task DisposeAsync() => await _factory.DisposeAsync();
 
     [Fact]
-    public async Task A_full_session_leaves_no_token_or_password_in_any_log_row()
+    public async Task A_full_session_leaves_no_token_password_or_email_in_any_log_row()
     {
         var client = _factory.CreateClient();
         Assert.Equal(HttpStatusCode.Created,
@@ -62,6 +64,11 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
             await hub.InvokeAsync(nameof(PriceHub.Subscribe), SupportedSymbol.Gold);
         }
 
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/v1/users/me/profile",
+            new { firstName = "Alice", lastName = "Smith", email = Email })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/v1/users/me/profile",
+            new { firstName = "Alice", lastName = "Smith", email = MalformedEmail })).StatusCode);
+
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/v1/users/me/password",
             new { currentPassword = Password, newPassword = NewPassword })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/v1/sessions/current")).StatusCode);
@@ -80,7 +87,7 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
         var rows = await postgres.AppLogsAsTextAsync();
 
         Assert.NotEmpty(rows);
-        foreach (var secret in new[] { token, Password, WrongPassword, TooShortPassword, NewPassword })
+        foreach (var secret in new[] { token, Password, WrongPassword, TooShortPassword, NewPassword, Email, MalformedEmail })
         {
             Assert.DoesNotContain(rows, row => row.Contains(secret, StringComparison.Ordinal));
         }

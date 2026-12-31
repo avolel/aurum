@@ -31,7 +31,7 @@ public class RegisterCommandHandlerTests
         // The name is free until the save, then reads back as the user just added.
         _users.Setup(u => u.FindByUserNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _saved
-                ? new UserDto(1, _added!.UserName, _added.Role, UserStatuses.Active, DateTimeOffset.UnixEpoch)
+                ? new UserDto(1, _added!.UserName, _added.Role, UserStatuses.Active, DateTimeOffset.UnixEpoch, false, null)
                 : null);
         UsersExist(false);
     }
@@ -103,7 +103,7 @@ public class RegisterCommandHandlerTests
     {
         UsersExist(true);
         _users.Setup(u => u.FindByUserNameAsync("alice", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserDto(1, "alice", UserRoles.User, UserStatuses.Active, DateTimeOffset.UnixEpoch));
+            .ReturnsAsync(new UserDto(1, "alice", UserRoles.User, UserStatuses.Active, DateTimeOffset.UnixEpoch, false, null));
 
         var result = await RegisterAsync(callerRole: UserRoles.Admin);
 

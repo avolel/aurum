@@ -88,6 +88,22 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
     }
 
     [Fact]
+    public async Task SaveOwnProfile_SignedIn_IsReturnedByMeAndTheUserList()
+    {
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        var client = ClientFor(await SignInAsync("admin"));
+        Assert.Equal(JsonValueKind.Null, (await DataAsync(await client.GetAsync("/api/v1/users/me"))).GetProperty("profile").ValueKind);
+
+        var saved = await client.PutAsJsonAsync("/api/v1/users/me/profile", new { firstName = "Alice", lastName = "Smith" });
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var me = await DataAsync(await client.GetAsync("/api/v1/users/me"));
+        var listed = Assert.Single((await DataAsync(await client.GetAsync("/api/v1/users"))).EnumerateArray());
+        Assert.All([me, listed], user => Assert.Equal("Smith", user.GetProperty("profile").GetProperty("lastName").GetString()));
+        Assert.False(me.GetProperty("mustChangePassword").GetBoolean());
+    }
+
+    [Fact]
     public async Task SignOutEveryone_ByAUser_Returns403()
     {
         await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });

@@ -230,7 +230,7 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
         await using var db = fixture.CreateDbContext();
         var users = Repository(db);
 
-        Assert.Equal(new UserDto(id, "alice", UserRoles.User, UserStatuses.Active, _clock.GetUtcNow()),
+        Assert.Equal(new UserDto(id, "alice", UserRoles.User, UserStatuses.Active, _clock.GetUtcNow(), false, null),
             await users.FindByUserNameAsync("ALICE", Ct));
         Assert.Null(await users.FindByUserNameAsync("bob", Ct));
     }
@@ -291,6 +291,39 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 
         var row = await RowAsync(id);
         Assert.Equal((UserStatuses.Active, null), (row.Status, row.DeactivatedAt));
+    }
+
+    [Fact]
+    public async Task SaveProfileAsync_Twice_AddsThenReplacesAndKeepsCreatedAt()
+    {
+        var id = await SeedAsync("alice");
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+        var createdAt = _clock.GetUtcNow();
+
+        await users.SaveProfileAsync(id, new UserProfileDto(" Alice ", " Smith ", " Al ", " alice@example.com "), Ct);
+        Assert.Equal(new UserProfileDto("Alice", "Smith", "Al", "alice@example.com"), (await users.FindByIdAsync(id, Ct))!.Profile);
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        await users.SaveProfileAsync(id, new UserProfileDto("Alicia", "Jones", " ", ""), Ct);
+
+        Assert.Equal(new UserProfileDto("Alicia", "Jones", null, null), (await users.FindByIdAsync(id, Ct))!.Profile);
+        var row = await db.UserProfiles.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal((createdAt, _clock.GetUtcNow()), (row.CreatedAt, row.UpdatedAt));
+    }
+
+    [Fact]
+    public async Task SaveProfileAsync_TwoUsersSameEmail_BothSaved()
+    {
+        var alice = await SeedAsync("alice");
+        var bob = await SeedAsync("bob");
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+
+        await users.SaveProfileAsync(alice, new UserProfileDto("Alice", "Smith", null, "home@example.com"), Ct);
+        await users.SaveProfileAsync(bob, new UserProfileDto("Bob", "Smith", null, "home@example.com"), Ct);
+
+        Assert.Equal(["Alice", "Bob"], (await users.ListAsync(Ct)).Select(u => u.Profile!.FirstName));
     }
 
     [Fact]
