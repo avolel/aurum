@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { makeStore } from '../../store/aurumStore';
+import { authApi } from '../auth/authApi';
 import { usersApi } from './usersApi';
 
 const answer = (data: unknown) =>
@@ -72,4 +73,24 @@ test('your own password goes to /users/me/password with both passwords', async (
   const change = requestOf(fetchMock.mock.calls[0]);
   expect([change.method, new URL(change.url).pathname]).toEqual(['PUT', '/api/v1/users/me/password']);
   expect(await change.json()).toEqual({ currentPassword: 'the old password', newPassword: 'a long enough password' });
+});
+
+test('finishing setup sends the password and profile, then loads the current user again', async () => {
+  const { store, fetchMock } = setUp({ mustChangePassword: true }, true, { mustChangePassword: false });
+  store.dispatch(authApi.endpoints.getCurrentUser.initiate());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const body = {
+    newPassword: 'a long enough password',
+    profile: { firstName: 'Bob', lastName: 'Stone', displayName: '', email: '' },
+  };
+  await store.dispatch(usersApi.endpoints.completeSetup.initiate(body));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const setup = requestOf(fetchMock.mock.calls[1]);
+  expect([setup.method, new URL(setup.url).pathname]).toEqual(['PUT', '/api/v1/users/me/setup']);
+  expect(await setup.json()).toEqual(body);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(new URL(requestOf(fetchMock.mock.calls[2]).url).pathname).toBe('/api/v1/users/me');
+  expect(authApi.endpoints.getCurrentUser.select()(store.getState()).data?.data?.mustChangePassword).toBe(false);
 });
