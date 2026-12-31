@@ -27,6 +27,10 @@ export const usersApi = apiSlice.injectEndpoints({
       query: (body) => ({ url: '/users/me/setup', method: 'PUT', body }),
       invalidatesTags: ['User'],
     }),
+    saveOwnProfile: build.mutation<ApiResponse<boolean>, UserProfileDto>({
+      query: (body) => ({ url: '/users/me/profile', method: 'PUT', body }),
+      invalidatesTags: ['User'],
+    }),
     signOutEveryoneElse: build.mutation<ApiResponse<boolean>, void>({
       query: () => ({ url: '/sessions', method: 'DELETE' }),
     }),
@@ -41,4 +45,5 @@ export const {
   useCreateUserMutation,
   useChangeOwnPasswordMutation,
   useCompleteSetupMutation,
+  useSaveOwnProfileMutation,
 } = usersApi;

@@ -15,6 +15,8 @@ export default function SignedInLayout() {
   if (!token) return <Redirect href="/sign-in" />;
 
   const user = data?.data;
+  const profile = user?.profile;
+  const name = profile ? profile.displayName || `${profile.firstName} ${profile.lastName}` : user?.userName;
   const ready = user && !user.mustChangePassword;
 
   const onSignOut = async () => {
@@ -48,7 +50,7 @@ export default function SignedInLayout() {
             </>
           )}
         </View>
-        <Text>{user ? `${user.userName} · ${user.role}` : ''}</Text>
+        <Text>{user ? `${name} · ${user.role}` : ''}</Text>
         <Pressable onPress={onSignOut}>
           <Text style={styles.signOut}>Sign out</Text>
         </Pressable>

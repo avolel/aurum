@@ -94,3 +94,19 @@ test('finishing setup sends the password and profile, then loads the current use
   expect(new URL(requestOf(fetchMock.mock.calls[2]).url).pathname).toBe('/api/v1/users/me');
   expect(authApi.endpoints.getCurrentUser.select()(store.getState()).data?.data?.mustChangePassword).toBe(false);
 });
+
+test('saving your profile sends it to /users/me/profile, then loads the current user again', async () => {
+  const profile = { firstName: 'Bob', lastName: 'Stone', displayName: 'Bobby', email: 'bob@example.com' };
+  const { store, fetchMock } = setUp({ profile: null }, true, { profile });
+  store.dispatch(authApi.endpoints.getCurrentUser.initiate());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  await store.dispatch(usersApi.endpoints.saveOwnProfile.initiate(profile));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const save = requestOf(fetchMock.mock.calls[1]);
+  expect([save.method, new URL(save.url).pathname]).toEqual(['PUT', '/api/v1/users/me/profile']);
+  expect(await save.json()).toEqual(profile);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(authApi.endpoints.getCurrentUser.select()(store.getState()).data?.data?.profile).toEqual(profile);
+});
