@@ -10,7 +10,7 @@ handler. Every new endpoint should follow this pattern.
 Examples in this guide use a made-up `PriceSources` feature, so they can show a command as well as a
 query. None of these files exist, and the names are illustrative. The real features are
 `src/Aurum.App.Application/Prices/` (four queries) and `Macro/` (one query), and since D-31
-`Sessions/` (sign-in and sign-out) and `Users/` (four commands and one query). `Users/` is the real
+`Sessions/` (sign-in and sign-out) and `Users/` (six commands and two queries). `Users/` is the real
 example to read for commands: `SetUserStatusCommand`, its validator, its handler with a repository,
 and `UsersController`. Terms used here (controller, DTO, entity, repository) are
 explained at the top of `docs/best-practices-api.md`.
@@ -830,6 +830,6 @@ public async Task Validate_SourceCodeOneOverMaxLength_HasError()
 | `src/Aurum.App.Logging/` | App logging, in its own project (D-24). It's not a command/query feature. Every controller uses it. |
 | `src/Aurum.App.ServiceRegistration/CqrsRegistration.cs` | Where MediatR, FluentValidation and the pipeline steps are set up (D-39) |
 | `src/Aurum.Api/Program.cs` | Calls the `AddAurum*` registrations in order, and sets up sign-in (`AddSessionAuthentication`) |
-| `src/Aurum.App.Application/Sessions/`, `Users/` | The features with commands: sign-in, sign-out, sign out everyone, register, passwords and status (D-31, D-38) |
+| `src/Aurum.App.Application/Sessions/`, `Users/` | The features with commands: sign-in, sign-out, sign out everyone, register, first-login setup, profiles, passwords and status (D-31, D-38, D-44) |
 | `src/Aurum.Api/Auth/SessionClaims.cs` | Reading the signed-in user's id and session in a controller |
 | `docs/code-overview.md`, section 13 | How sign-in works, and why the commands lock rows first |

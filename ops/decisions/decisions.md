@@ -73,6 +73,7 @@ When you add a decision, add a line for it here too.
 - [D-41 — How the `web` container serves the app and reaches the API](#d-41--how-the-web-container-serves-the-app-and-reaches-the-api)
 - [D-42 — The web app's live connection belongs to the store, not to a screen](#d-42--the-web-apps-live-connection-belongs-to-the-store-not-to-a-screen)
 - [D-43 — The chart breaks its line where there are no prices, not by a market calendar](#d-43--the-chart-breaks-its-line-where-there-are-no-prices-not-by-a-market-calendar)
+- [D-44 — New users replace their temporary password and add a profile first; deactivated accounts can come back](#d-44--new-users-replace-their-temporary-password-and-add-a-profile-first-deactivated-accounts-can-come-back)
 
 ## The machine these decisions were made on
 
@@ -2887,7 +2888,8 @@ Turned down:
 
 - **Accounts live in a new `users` table.** Each has a name, a password hash, a role (`Admin` or
   `User`) and a status (`Active`, `Locked` or `Deactivated`). Two names that differ only in case are
-  one account. Users are never deleted. Deactivating one is final.
+  one account. Users are never deleted. **Changed by D-44:** deactivating one used to be final; an
+  Admin can now reactivate it.
 - **Passwords are hashed with ASP.NET's own `PasswordHasher`.** It is a deliberately slow hash with a
   random salt per password, so two users with one password don't share a hash. It ships with
   ASP.NET, so no new package was needed. New passwords must be 12 to 128 characters.
@@ -2911,7 +2913,8 @@ Turned down:
 - **The hub can take the token in its address**, as `?access_token=`, because a browser can't add a
   header to a WebSocket. The app accepts it there on `/hubs/*` addresses only.
 - **The first account registers itself and becomes an Admin.** After that only an Admin can create
-  accounts, and can make another Admin.
+  accounts, and can make another Admin. **Added by D-44:** a new user must replace the password the
+  Admin chose, and add a profile, before anything else works.
 - **Five wrong passwords in a row lock the account and end its sessions.** An Admin's automatic lock
   ends after 15 minutes. A normal user stays locked until an Admin unlocks them. A lock set by hand
   never ends by itself.
@@ -3892,3 +3895,66 @@ Turned down:
   needs holidays and daylight saving time kept up to date.
 - **Joining across the gap with a dotted line.** The library draws one style per line, and a dotted
   line still suggests the price moved smoothly.
+
+## D-44 — New users replace their temporary password and add a profile first; deactivated accounts can come back
+
+**DECIDED (2026-12-31).** This changes part of D-31. It closes three gaps: a wrong click on
+"Deactivate" could only be undone with SQL, an Admin knew every new user's password and nothing made
+the user change it, and an account said nothing about the person.
+
+- **An Admin can reactivate a deactivated account.** The old password works again straight away. For
+  an account that was broken into, set a new password first, then reactivate.
+- **A password an Admin chose is temporary.** That covers a new account and an Admin setting a user's
+  password. `users.MustChangePassword` records it. The first account chose its own password, so it
+  is left alone, and so is every account that existed before this.
+- **The first sign-in shows one form: a new password and a profile.** One request,
+  `PUT /api/v1/users/me/setup`, saves both or neither. The new password must differ from the
+  temporary one.
+- **A profile is a first name and last name, and an optional display name and email.** It lives in
+  its own table, `user_profiles`. The user's id is the table's key, so a second profile is
+  impossible. Its owner can edit it. Admins can read it.
+- **The server enforces setup, not only the app.** Until it's done, every endpoint and the live
+  price connection answer 403, except three: `GET /users/me`, `PUT /users/me/setup` and
+  `DELETE /sessions/current` (sign out). Those carry `[AllowDuringSetup]`. A new endpoint is refused
+  unless someone marks it.
+
+**How the server knows.** Checking a request reads Redis only (D-31), so the session has to carry the
+mark. Sign-in copies `MustChangePassword` into the session, and finishing setup clears it, so the
+user keeps the same token. Two parts are easy to break:
+
+- **The check is in the default rule as well as the fallback.** The fallback covers only endpoints
+  that say nothing about sign-in. Every controller and the hub carry `[Authorize]`, which uses the
+  default rule. A check in the fallback alone would look right and block nothing.
+- **A session waiting for setup carries no role.** `POST /users` is open, for the very first account,
+  so it skips the rules and its handler reads the caller's role. With a role, a new Admin still on a
+  temporary password could create other Admins.
+
+**Setup doesn't ask for the current password.** The user typed it moments earlier to sign in. That is
+safe only while `MustChangePassword` is true, so on any other account setup answers 409. Without that
+check, anyone holding a signed-in session could take the account over. The check runs after the
+user's row is locked, so two setup requests at once can't both pass.
+
+**Known limits.**
+
+- **The session is unblocked a moment before the database commits.** If that commit fails, the user
+  gets a 500, and the server no longer blocks that one session. The account still needs setup, so
+  the app keeps showing the form, and the next sign-in is blocked again. Sign-in has the same small
+  gap.
+- **The 403 has no message**, like every 403 from the access rules.
+- **Emails are neither unique nor checked.** Don't use them for signing in or resetting a password as
+  they are.
+- **Sessions that were open before this shipped count as finished.**
+- Not built: a sign-up page, sending email, changing a role, and an Admin editing someone else's
+  profile.
+
+Turned down:
+
+- **Asking for the current password during setup.** It would add a field and little safety. The case
+  it covers is someone taking over a session that is still waiting for setup, and such a session can
+  do nothing else.
+- **Enforcing setup in the app only.** Anyone could call the API directly with the temporary
+  password.
+- **Reading `MustChangePassword` from Postgres on every request.** It would undo D-31's rule that
+  checking a request reads Redis only.
+- **Making every existing user go through setup.** They already chose their passwords, or have used
+  them for a while. They can add a profile on the Account page.
