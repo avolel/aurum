@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Infrastructure.AI.Ollama;
 using Aurum.App.ServiceRegistration;
 using Microsoft.Extensions.Configuration;
@@ -37,10 +38,11 @@ public class OllamaClientTests
         ["Ollama:Seed"] = "42",
     };
 
-    private static ServiceProvider BuildProvider(OllamaStub transport)
+    private static ServiceProvider BuildProvider(OllamaStub transport, string requestTimeout = "00:00:10")
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(Settings).Build());
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>(Settings) { ["Ollama:RequestTimeout"] = requestTimeout }).Build());
         services.AddLogging();
 
         services.AddAurumOllama();
@@ -210,6 +212,25 @@ public class OllamaClientTests
         await Task.WhenAll(first, second);
 
         Assert.Equal(["first", "first", "second"], transport.Users);
+    }
+
+    /// <remarks>Takes about 7.5 s: two 250 ms attempts, the 2 s retry delay and the 5 s margin.</remarks>
+    [Fact]
+    public async Task ChatAsync_BodyStalls_TimesOutAndReleasesTheLock()
+    {
+        var transport = new OllamaStub((_, user) => Task.FromResult(user == "stalled"
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent() }
+            : Reply(GoodAnswer)));
+        await using var provider = BuildProvider(transport, requestTimeout: "00:00:00.250");
+        var client = provider.GetRequiredService<IOllamaClient>();
+
+        // The exact shape ExplanationPipeline.IsTransient matches. With no limit, WaitAsync throws instead.
+        var ex = await Assert.ThrowsAsync<TaskCanceledException>(() =>
+            client.ChatAsync<TestAnswer>(OllamaJob.Write, "s", "stalled", Ct).WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.IsType<TimeoutException>(ex.InnerException);
+
+        await client.ChatAsync<TestAnswer>(OllamaJob.Write, "s", "next", Ct).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["stalled", "next"], transport.Users);
     }
 
     private static HttpResponseMessage EmbedReply(params float[][] vectors) =>

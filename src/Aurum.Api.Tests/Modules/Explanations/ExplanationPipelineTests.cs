@@ -259,6 +259,19 @@ public sealed class ExplanationPipelineTests(PostgresFixture fixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task Stalled_ollama_reply_uses_an_attempt_and_stays_waiting()
+    {
+        var (row, _) = await QueueAsync();
+        // What HttpClient throws when its own timeout ends a stalled body.
+        _ollama.Fail(OllamaJob.Write, new TaskCanceledException("The request was canceled.", new TimeoutException()));
+
+        await RunAsync(row);
+
+        Assert.Equal(new Row(ExplanationStatus.Waiting, null, 1, null), await RowAsync(row.Id));
+        Assert.Single(_log.Entries, e => e.Action == "ExplanationAttemptFailed");
+    }
+
+    [Fact]
     public async Task Bug_is_thrown_and_leaves_row_waiting()
     {
         var (row, _) = await QueueAsync();

@@ -1128,6 +1128,13 @@ plus the same 5.
 The same place now caps the size of a reply: 64 KB for prices, 1 MB for news and BLS, 5 MB for FRED.
 .NET's own cap is 2 GB, which protects nothing.
 
+The Ollama client (D-30) had the gap too, and there a stalled reply also held the lock that lets one
+request through at a time, so every later explanation waited behind it. Its limit is now its own total
+plus 5 seconds: 6 minutes 7 seconds with the shipped settings. `ExplanationPipeline.IsTransient` counts
+that failure as one that may pass, so it uses up one attempt. Without that, it would look like a bug
+and stop the explanation worker until a restart. Ollama has no new size cap, because it is my own
+local service.
+
 Turned down: **reading the body inside the retry setup.** A stalled body would then be retried, and
 each retry spends allowance. Moving to the next service costs less.
 
@@ -2735,8 +2742,8 @@ Turned down:
   - A cause is one of FR-2.5's ten categories, as an enum (`Cause`). It is sent and read by its
     name, so the schema lists all ten and Ollama can only pick one of them.
 - **Time limits.** Each attempt may take 3 minutes. There are 2 attempts, with a fixed 2-second wait
-  between them, so a request gives up after 6 minutes 2 seconds at most. The web client's own
-  100-second limit is switched off.
+  between them, so the retries give up after 6 minutes 2 seconds at most. The web client's own
+  limit is 5 seconds longer, and ends a reply that stalls part-way (changed 2026-12-31, see D-13).
 - **Prompts are versioned files** in `ops/prompts/`, named `{name}.v{n}.md`. The version comes from
   the file name, and the highest number wins. A changed prompt is a new file. Today's two files are
   placeholders; item 6 writes the real prompts.
@@ -2776,8 +2783,8 @@ So the client is one shared object, and it gets its web client by name from .NET
 standard retry setup allows 10 seconds an attempt, which would cut off almost every answer. 3
 minutes leaves room for a card that slows down, as D-6 saw it do. The retry library (Polly) refuses
 a setting of zero retries, so the fewest attempts is 2. The total limit is worked out from the other
-settings, so the second attempt is never cut short. The web client's own limit is switched off
-because its 100 seconds would cut in before any of these.
+settings, so the second attempt is never cut short. The web client's own limit is worked
+out from that total too, because its usual 100 seconds would cut in before any of these.
 
 **Why the schema is built from the record.** One record describes the shape Ollama is asked for and
 the shape the app accepts, so the two can't drift apart. No second schema library is needed. Strict

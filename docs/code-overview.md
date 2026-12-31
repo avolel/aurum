@@ -577,7 +577,8 @@ class that needs creating, it goes in its area's file; a new area gets a new fil
 15. **The AI model.** `AddAurumOllama` binds `Ollama` and checks it at startup, so a missing job
     or a bad time limit stops the app. It registers the named web client `Ollama` with the standard
     retry setup: 3 minutes an attempt, 2 attempts, a fixed 2-second wait, and the web client's own
-    100-second limit switched off. It registers `OllamaClient` once for the whole app, and adds
+    limit 5 seconds longer than all of that, so a reply that stalls part-way can't hold the lock
+    forever (D-13). It registers `OllamaClient` once for the whole app, and adds
     `OllamaStartupCheck` as a background job. The client tests call it, so they run this exact setup
     (D-30).
 16. **Past moves and explanations** (`AddAurumPastMoves`, `AddAurumExplanations`). Binds `PastMoves`, registers `PastMoveSeeder` (one per scope)

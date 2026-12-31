@@ -23,13 +23,10 @@ public static class OllamaRegistration
         services.AddSingleton<IValidateOptions<OllamaOptions>, OllamaOptionsValidator>();
 
         // Named, not typed: the container makes a new typed client each time, and each would get its own lock.
-        services.AddHttpClient(OllamaOptions.HttpClientName, (sp, http) =>
-            {
-                http.BaseAddress = sp.GetRequiredService<IOptions<OllamaOptions>>().Value.BaseUrl;
-                // Off, so the 100 s default can't cut in before the pipeline's own limits.
-                http.Timeout = Timeout.InfiniteTimeSpan;
-            })
-            .AddStandardResilienceHandler()
+        var ollamaClient = services.AddHttpClient(OllamaOptions.HttpClientName, (sp, http) =>
+            http.BaseAddress = sp.GetRequiredService<IOptions<OllamaOptions>>().Value.BaseUrl);
+
+        ollamaClient.AddStandardResilienceHandler()
             .Configure((resilience, sp) =>
             {
                 var ollama = sp.GetRequiredService<IOptions<OllamaOptions>>().Value;
@@ -47,6 +44,11 @@ public static class OllamaRegistration
                 // The handler refuses to start if this is under twice the attempt timeout.
                 resilience.CircuitBreaker.SamplingDuration = ollama.RequestTimeout * 2;
             });
+
+        // Ends a stalled body, which is read after the pipeline and with the client's lock held (D-13).
+        // After AddStandardResilienceHandler, which switches the timeout off.
+        ollamaClient.ConfigureHttpClient((sp, http) =>
+            http.Timeout = sp.GetRequiredService<IOptions<OllamaOptions>>().Value.TotalTimeout + ReplyLimits.BodyMargin);
 
         // Singleton: the lock inside it must be the only one in the process.
         services.AddSingleton<IOllamaClient, OllamaClient>();
