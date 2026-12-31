@@ -50,6 +50,7 @@ public sealed class EndpointAuthorizationTests(PostgresFixture postgres, RedisFi
     [InlineData("GET", "/api/v1/users/me")]
     [InlineData("PUT", "/api/v1/users/me/password")]
     [InlineData("PUT", "/api/v1/users/me/profile")]
+    [InlineData("PUT", "/api/v1/users/me/setup")]
     [InlineData("PUT", "/api/v1/users/9/password")]
     [InlineData("PUT", "/api/v1/users/9/status")]
     [InlineData("DELETE", "/api/v1/sessions/current")]

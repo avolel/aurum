@@ -104,6 +104,37 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
     }
 
     [Fact]
+    public async Task CompleteSetup_NewUser_ReplacesTheTemporaryPasswordAndSavesTheProfileOnce()
+    {
+        const string ownPassword = "a password of my own";
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        await ClientFor(await SignInAsync("admin")).PostAsJsonAsync("/api/v1/users", new { userName = "alice", password = Password });
+        var alice = ClientFor(await SignInAsync("alice"));
+        var otherDevice = ClientFor(await SignInAsync("alice"));
+        Assert.True((await DataAsync(await alice.GetAsync("/api/v1/users/me"))).GetProperty("mustChangePassword").GetBoolean());
+
+        Task<HttpResponseMessage> SetUpAsync(string newPassword) => alice.PutAsJsonAsync("/api/v1/users/me/setup",
+            new { newPassword, profile = new { firstName = "Alice", lastName = "Smith" } });
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await alice.PutAsJsonAsync("/api/v1/users/me/setup", new { newPassword = ownPassword })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetUpAsync(Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SetUpAsync(ownPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await SetUpAsync("yet another password")).StatusCode);
+
+        var me = await DataAsync(await alice.GetAsync("/api/v1/users/me"));
+        Assert.False(me.GetProperty("mustChangePassword").GetBoolean());
+        Assert.Equal("Alice", me.GetProperty("profile").GetProperty("firstName").GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherDevice.GetAsync("/api/v1/users/me")).StatusCode);
+
+        var client = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/sessions", new { userName = "alice", password = Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,
+            (await client.PostAsJsonAsync("/api/v1/sessions", new { userName = "alice", password = ownPassword })).StatusCode);
+    }
+
+    [Fact]
     public async Task SignOutEveryone_ByAUser_Returns403()
     {
         await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });

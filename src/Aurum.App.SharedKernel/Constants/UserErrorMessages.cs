@@ -17,4 +17,8 @@ public static class UserErrorMessages
         "This is the only active Admin. Make another user an Admin before locking or deactivating this one.";
 
     public const string UserDeactivatedMessage = "The user is deactivated. Reactivate the account first.";
+
+    public const string SetupNotNeededMessage = "This account is already set up. Change the password on the Account page.";
+
+    public const string SamePasswordMessage = "The new password must be different from the temporary one.";
 }

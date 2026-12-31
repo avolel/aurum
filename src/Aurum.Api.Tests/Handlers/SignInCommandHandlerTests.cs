@@ -47,7 +47,7 @@ public class SignInCommandHandlerTests
     private void Existing(string role = UserRoles.User, string status = UserStatuses.Active, int failedLogins = 0,
         DateTimeOffset? lockedUntil = null) =>
         _users.Setup(u => u.GetByUserNameForUpdateAsync("alice", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserCredentials(UserId, role, status, PasswordHash, failedLogins, lockedUntil));
+            .ReturnsAsync(new UserCredentials(UserId, role, status, PasswordHash, failedLogins, lockedUntil, false));
 
     private Task<App.DTOs.Sessions.SessionDto?> SignInAsync(string password = Password) =>
         _handler.Handle(new SignInCommand("alice", password), CancellationToken.None);

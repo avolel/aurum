@@ -42,7 +42,7 @@ public class SetUserStatusCommandHandlerTests
         int failedLogins = 0, DateTimeOffset? lockedUntil = null) =>
         _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("row"))
-            .ReturnsAsync(new UserCredentials(UserId, role, status, "hash", failedLogins, lockedUntil));
+            .ReturnsAsync(new UserCredentials(UserId, role, status, "hash", failedLogins, lockedUntil, false));
 
     private Task<UserCommandOutcome> SetAsync(string status, long userId = UserId) =>
         new SetUserStatusCommandHandler(_users.Object, _sessions.Object, _clock)

@@ -25,6 +25,8 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
     private const string WrongPassword = "Wrong-Battery-4412";
     private const string TooShortPassword = "Short-9";
     private const string NewPassword = "Brand-New-Staple-5520";
+    private const string TemporaryPassword = "Temporary-Hoof-3098";
+    private const string SetupPassword = "Setup-Saddle-6617";
     private const string Email = "alice-6143@example.com";
     private const string MalformedEmail = "alice-8856-at-example";
 
@@ -69,6 +71,19 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/v1/users/me/profile",
             new { firstName = "Alice", lastName = "Smith", email = MalformedEmail })).StatusCode);
 
+        // A new user's first sign-in: refused once with the temporary password, then done.
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/v1/users",
+            new { userName = "bob", password = TemporaryPassword })).StatusCode);
+        var bob = _factory.CreateClient();
+        var bobSignedIn = await bob.PostAsJsonAsync("/api/v1/sessions", new { userName = "bob", password = TemporaryPassword });
+        var bobToken = (await bobSignedIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("token").GetString()!;
+        bob.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bobToken);
+        var profile = new { firstName = "Bob", lastName = "Smith", email = Email };
+        Assert.Equal(HttpStatusCode.BadRequest, (await bob.PutAsJsonAsync("/api/v1/users/me/setup",
+            new { newPassword = TemporaryPassword, profile })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bob.PutAsJsonAsync("/api/v1/users/me/setup",
+            new { newPassword = SetupPassword, profile })).StatusCode);
+
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/v1/users/me/password",
             new { currentPassword = Password, newPassword = NewPassword })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/v1/sessions/current")).StatusCode);
@@ -87,7 +102,11 @@ public sealed class TokenNeverLoggedTests(PostgresFixture postgres, RedisFixture
         var rows = await postgres.AppLogsAsTextAsync();
 
         Assert.NotEmpty(rows);
-        foreach (var secret in new[] { token, Password, WrongPassword, TooShortPassword, NewPassword, Email, MalformedEmail })
+        foreach (var secret in new[]
+                 {
+                     token, bobToken, Password, WrongPassword, TooShortPassword, NewPassword,
+                     TemporaryPassword, SetupPassword, Email, MalformedEmail,
+                 })
         {
             Assert.DoesNotContain(rows, row => row.Contains(secret, StringComparison.Ordinal));
         }

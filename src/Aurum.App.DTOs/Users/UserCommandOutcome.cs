@@ -25,6 +25,12 @@ public enum UserCommandOutcome
 
     /// <summary>Any status change on a deactivated user except back to Active.</summary>
     Deactivated,
+
+    /// <summary>First-login setup on an account that isn't waiting for it.</summary>
+    SetupNotNeeded,
+
+    /// <summary>First-login setup with the temporary password as the new one.</summary>
+    SamePassword,
 }
 
 /// <param name="User">Set only when <paramref name="Outcome"/> is <see cref="UserCommandOutcome.Done"/>.</param>

@@ -27,9 +27,10 @@ public class ChangeOwnPasswordCommandHandlerTests
     public ChangeOwnPasswordCommandHandlerTests()
     {
         _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserCredentials(UserId, UserRoles.User, UserStatuses.Active, CurrentHash, 0, null));
-        _users.Setup(u => u.SetPasswordHashAsync(UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Callback<long, string, CancellationToken>((_, hash, _) => _savedHash = hash)
+            .ReturnsAsync(new UserCredentials(UserId, UserRoles.User, UserStatuses.Active, CurrentHash, 0, null, true));
+        // Matches false only: a password the user chose must clear the flag, or _savedHash stays null.
+        _users.Setup(u => u.SetPasswordHashAsync(UserId, It.IsAny<string>(), false, It.IsAny<CancellationToken>()))
+            .Callback<long, string, bool, CancellationToken>((_, hash, _, _) => _savedHash = hash)
             .Returns(Task.CompletedTask);
     }
 

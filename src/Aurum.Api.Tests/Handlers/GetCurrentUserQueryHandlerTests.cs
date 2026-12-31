@@ -25,7 +25,7 @@ public class GetCurrentUserQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
         await using (var scope = fixture.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
-            users.Add(new NewUser("Alice", "hash", UserRoles.Admin));
+            users.Add(new NewUser("Alice", "hash", UserRoles.Admin, false));
             await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(Ct);
             id = (await users.FindByUserNameAsync("Alice", Ct))!.Id;
         }

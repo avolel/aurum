@@ -54,7 +54,8 @@ public interface IUserRepository
     /// <summary>Saved by the caller's unit of work.</summary>
     void Add(NewUser user);
 
-    Task SetPasswordHashAsync(long id, string passwordHash, CancellationToken ct = default);
+    /// <param name="mustChangePassword">True when an Admin chose the password, false when the user did.</param>
+    Task SetPasswordHashAsync(long id, string passwordHash, bool mustChangePassword, CancellationToken ct = default);
 
     /// <summary>
     /// The status and the two fields that go with a lock. Also clears <c>DeactivatedAt</c>, so use
@@ -104,7 +105,8 @@ public sealed class UserRepository(AurumDbContext db, TimeProvider clock) : IUse
     // Mapped after the query, not in it: EF would wrap a composed query, and the lock belongs on this SELECT.
     private static async Task<UserCredentials?> SingleForUpdateAsync(IQueryable<User> forUpdate, CancellationToken ct) =>
         (await forUpdate.AsNoTracking().ToListAsync(ct))
-        .Select(u => new UserCredentials(u.Id, u.Role, u.Status, u.PasswordHash, u.FailedLoginCount, u.LockedUntil))
+        .Select(u => new UserCredentials(
+            u.Id, u.Role, u.Status, u.PasswordHash, u.FailedLoginCount, u.LockedUntil, u.MustChangePassword))
         .SingleOrDefault();
 
     // Transaction-scoped: released at commit or rollback, so a failed command can't leave it held.
@@ -146,13 +148,15 @@ public sealed class UserRepository(AurumDbContext db, TimeProvider clock) : IUse
         PasswordHash = user.PasswordHash,
         Role = user.Role,
         Status = UserStatuses.Active,
+        MustChangePassword = user.MustChangePassword,
     });
 
-    public Task SetPasswordHashAsync(long id, string passwordHash, CancellationToken ct = default)
+    public Task SetPasswordHashAsync(long id, string passwordHash, bool mustChangePassword, CancellationToken ct = default)
     {
         var now = clock.GetUtcNow();
         return db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s
             .SetProperty(u => u.PasswordHash, passwordHash)
+            .SetProperty(u => u.MustChangePassword, mustChangePassword)
             .SetProperty(u => u.UpdatedAt, now), ct);
     }
 

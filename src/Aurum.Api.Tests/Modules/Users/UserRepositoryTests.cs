@@ -32,7 +32,7 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     {
         await using var db = fixture.CreateDbContext(_clock);
         var users = Repository(db);
-        users.Add(new NewUser(userName, "not-a-real-hash", role));
+        users.Add(new NewUser(userName, "not-a-real-hash", role, MustChangePassword: true));
         await db.SaveChangesAsync(Ct);
 
         var id = (await users.FindByUserNameAsync(userName, Ct))!.Id;
@@ -87,7 +87,7 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 
         var user = await Repository(db).GetByUserNameForUpdateAsync("  aDMIN ", Ct);
 
-        Assert.Equal(new UserCredentials(id, UserRoles.User, UserStatuses.Active, "not-a-real-hash", 0, null), user);
+        Assert.Equal(new UserCredentials(id, UserRoles.User, UserStatuses.Active, "not-a-real-hash", 0, null, true), user);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 
         var user = await users.GetByIdForUpdateAsync(id, Ct);
 
-        Assert.Equal(new UserCredentials(id, UserRoles.Admin, UserStatuses.Locked, "not-a-real-hash", 5, until), user);
+        Assert.Equal(new UserCredentials(id, UserRoles.Admin, UserStatuses.Locked, "not-a-real-hash", 5, until, true), user);
     }
 
     [Fact]
@@ -230,22 +230,23 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
         await using var db = fixture.CreateDbContext();
         var users = Repository(db);
 
-        Assert.Equal(new UserDto(id, "alice", UserRoles.User, UserStatuses.Active, _clock.GetUtcNow(), false, null),
+        Assert.Equal(new UserDto(id, "alice", UserRoles.User, UserStatuses.Active, _clock.GetUtcNow(), true, null),
             await users.FindByUserNameAsync("ALICE", Ct));
         Assert.Null(await users.FindByUserNameAsync("bob", Ct));
     }
 
     [Fact]
-    public async Task SetPasswordHashAsync_ExistingUser_WritesHashAndUpdatedAt()
+    public async Task SetPasswordHashAsync_ExistingUser_WritesHashFlagAndUpdatedAt()
     {
         var id = await SeedAsync("alice");
         _clock.Advance(TimeSpan.FromHours(1));
         await using var db = fixture.CreateDbContext();
 
-        await Repository(db).SetPasswordHashAsync(id, "new-hash", Ct);
+        await Repository(db).SetPasswordHashAsync(id, "new-hash", mustChangePassword: false, Ct);
 
         var row = await RowAsync(id);
         Assert.Equal(("new-hash", _clock.GetUtcNow()), (row.Hash, row.UpdatedAt));
+        Assert.False((await Repository(db).FindByIdAsync(id, Ct))!.MustChangePassword);
     }
 
     [Fact]

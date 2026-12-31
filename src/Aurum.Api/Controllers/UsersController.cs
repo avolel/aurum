@@ -137,6 +137,19 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
             details: "own password",
             ct);
 
+    /// <summary>
+    /// First sign-in: the user replaces the password an Admin chose and saves their profile. Every
+    /// other session of theirs ends.
+    /// </summary>
+    [HttpPut("me/setup")]
+    public Task<ActionResult<ApiResponse<bool>>> CompleteSetup(
+        [FromBody] CompleteSetupRequest request, CancellationToken ct = default) =>
+        SendAsync(
+            nameof(CompleteSetup),
+            () => new CompleteSetupCommand(User.UserId(), User.SessionHash(), request.NewPassword, request.Profile),
+            details: "own setup",
+            ct);
+
     /// <summary>Creates or replaces the signed-in user's profile.</summary>
     [HttpPut("me/profile")]
     public Task<ActionResult<ApiResponse<bool>>> SaveOwnProfile(
@@ -207,6 +220,10 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
             ApiResponse<T>.CreateError(UserErrorMessages.LastActiveAdminMessage, StatusCodes.Status409Conflict),
         UserCommandOutcome.Deactivated =>
             ApiResponse<T>.CreateError(UserErrorMessages.UserDeactivatedMessage, StatusCodes.Status409Conflict),
+        UserCommandOutcome.SetupNotNeeded =>
+            ApiResponse<T>.CreateError(UserErrorMessages.SetupNotNeededMessage, StatusCodes.Status409Conflict),
+        UserCommandOutcome.SamePassword =>
+            ApiResponse<T>.CreateError(UserErrorMessages.SamePasswordMessage, StatusCodes.Status400BadRequest),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Not a refusal."),
     };
 }

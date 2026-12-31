@@ -321,6 +321,45 @@ public class UsersControllerTests
         Assert.Equal(500, status);
     }
 
+    // ── CompleteSetup ───────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task CompleteSetup_Done_Returns200WithIdAndSessionFromClaims()
+    {
+        Returns<CompleteSetupCommand, UserCommandOutcome>(UserCommandOutcome.Done);
+
+        var (status, _) = Unwrap(await CreateController(SignedIn()).CompleteSetup(new CompleteSetupRequest(NewPassword, Profile)));
+
+        Assert.Equal(200, status);
+        _mediator.Verify(m => m.Send(new CompleteSetupCommand(CallerId, Hash, NewPassword, Profile),
+            It.IsAny<CancellationToken>()), Times.Once);
+        VerifyLogged(nameof(UsersController.CompleteSetup), 200);
+        Assert.Equal(["own setup outcome=Done"], _logDetails);
+    }
+
+    [Theory]
+    [InlineData(UserCommandOutcome.SetupNotNeeded, 409, UserErrorMessages.SetupNotNeededMessage)]
+    [InlineData(UserCommandOutcome.SamePassword, 400, UserErrorMessages.SamePasswordMessage)]
+    public async Task CompleteSetup_Refused_ReturnsTheMatchingStatus(UserCommandOutcome outcome, int expected, string message)
+    {
+        Returns<CompleteSetupCommand, UserCommandOutcome>(outcome);
+
+        var (status, body) = Unwrap(await CreateController(SignedIn()).CompleteSetup(new CompleteSetupRequest(NewPassword, Profile)));
+
+        Assert.Equal((expected, message), (status, body.Message));
+    }
+
+    [Fact]
+    public async Task CompleteSetup_WithInvalidInput_Returns400WithFieldErrors()
+    {
+        Throws<CompleteSetupCommand, UserCommandOutcome>(Invalid("NewPassword"));
+
+        var (status, body) = Unwrap(await CreateController(SignedIn()).CompleteSetup(new CompleteSetupRequest("short", Profile)));
+
+        Assert.Equal(400, status);
+        Assert.Contains("NewPassword", body.Errors!.Keys);
+    }
+
     // ── SetPassword ─────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -424,6 +463,7 @@ public class UsersControllerTests
         Assert.Equal(AuthConstants.AdminPolicy, Action(nameof(UsersController.SetStatus)).GetCustomAttribute<AuthorizeAttribute>()?.Policy);
         Assert.Null(Action(nameof(UsersController.GetMe)).GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Null(Action(nameof(UsersController.ChangeOwnPassword)).GetCustomAttribute<AllowAnonymousAttribute>());
+        Assert.Null(Action(nameof(UsersController.CompleteSetup)).GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Null(Action(nameof(UsersController.SaveOwnProfile)).GetCustomAttribute<AllowAnonymousAttribute>());
     }
 }
