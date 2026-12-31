@@ -463,6 +463,7 @@ through.
 | File | What it registers |
 |---|---|
 | `DataRegistration.cs` | `AddAurumData`: `AurumDbContext`, `IUnitOfWork` and the eleven repositories. The one file outside Data allowed to name the context (D-34). |
+| `ReplyLimits.cs` | `AddReplyLimits`: how long the news, FRED and BLS clients wait for a reply, and the largest reply they accept (D-13). |
 | `RedisRegistration.cs` | `AddAurumRedis`: the one `IConnectionMultiplexer`. |
 | `AuthRegistration.cs` | `AddAurumAuthServices`: `PasswordService` and `RedisSessionStore`. |
 | `CqrsRegistration.cs` | `AddAurumCqrs`: MediatR, the validators and the three pipeline steps, in order. |
@@ -947,6 +948,16 @@ Read it from the outside in:
 5. **The key step** adds the API key. For MetalpriceAPI this is `QueryKeyAuthHandler`, which puts
    the key in the web address. It is done this deep down so the key never appears in anything the
    source class logs or throws.
+
+**The layers above are finished once the reply's headers arrive.** The web client reads the body
+afterwards, so it has two limits of its own (D-13):
+
+- **Time:** `TotalTimeout` plus 5 seconds. If a service sends headers and then goes silent, the read is
+  cancelled and the app tries the next service.
+- **Size:** 64 KB. A larger reply is refused.
+
+Neither failure is retried, so neither spends more of the allowance. The news, FRED and BLS clients
+have the same two limits, set by `AddReplyLimits`: 35 seconds each, and 1 MB, 5 MB and 1 MB.
 
 The registration that builds this, simplified:
 
@@ -2137,7 +2148,8 @@ Aurum.Api.Tests/
 | | `FredClientTests` (a fake network; no request reaches FRED) |
 | | `BlsClientTests` (a fake network; no request reaches BLS) |
 | | `MacroPollingServiceTests` (where each refresh starts reading from, which fetches a calendar row gives, which BLS months are new; not the loop itself) |
-| | `RssClientTests` (the three saved feeds, the date formats, skipped articles, HTML removal and cutting; a fake network for the request) |
+| | `RssClientTests` (the three saved feeds, the date formats, skipped articles, HTML removal and cutting, a feed with a document type refused; a fake network for the request) |
+| | `ReplyLimitsTests` (the time and size limits on the news, FRED and BLS clients) |
 | | `GoldNewsTests` (which headlines count as gold-related, and that "Goldman" doesn't) |
 | | `NewsPollingServiceTests` (the "feed can't be read" warning is written once and cleared on recovery; not the loop itself) |
 | | `OllamaClientTests` (the real setup from `AddAurumOllama` over a fake network: every setting on every request, strict answers, one request at a time with retries inside the lock; the retry test waits a real 2 seconds) |

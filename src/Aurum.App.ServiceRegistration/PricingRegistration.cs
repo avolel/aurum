@@ -138,8 +138,10 @@ public static class PricingRegistration
         {
             var options = GetOptions(sp);
             http.BaseAddress = options.BaseUrl;
-            // Off, so every timeout comes from inside the pipeline where retry can see it (D-13).
-            http.Timeout = Timeout.InfiniteTimeSpan;
+            // Only ends a stalled body, which is read after the pipeline. Must stay longer than
+            // TotalTimeout, so every other timeout comes from inside, where retry can see it (D-13).
+            http.Timeout = options.TotalTimeout + ReplyLimits.BodyMargin;
+            http.MaxResponseContentBufferSize = 64 * 1024; // a quote is under 1 KB
         });
 
         // Must stay above QuotaHandler so every retry attempt is charged its own lease (D-7, D-13).

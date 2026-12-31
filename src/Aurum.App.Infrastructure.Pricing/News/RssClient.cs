@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using Aurum.App.SharedKernel.Constants;
 
@@ -47,7 +48,10 @@ public partial class RssClient(HttpClient http)
     /// <summary>Pure, so parsing and the skip rules test without HTTP.</summary>
     internal static RssRead Parse(string xml)
     {
-        var all = XDocument.Parse(xml).Descendants("item").ToList();
+        // No document type: its entities can expand a tiny feed to millions of characters.
+        using var reader = XmlReader.Create(
+            new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+        var all = XDocument.Load(reader).Descendants("item").ToList();
         var items = new List<RssItem>();
         foreach (var item in all)
         {
@@ -89,7 +93,8 @@ public partial class RssClient(HttpClient http)
     private static string Cut(string text, int max) =>
         text.Length <= max ? text : text[..max].TrimEnd();
 
-    [GeneratedRegex("<[^>]*>")]
+    // Stops at the next "<" too, or a run of unclosed ones takes time that grows with its square.
+    [GeneratedRegex("<[^<>]*>")]
     private static partial Regex HtmlTag();
 
     [GeneratedRegex(@"\s+")]

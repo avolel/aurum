@@ -18,7 +18,9 @@ public static class NewsRegistration
 
         // Standard retries only, no QuotaHandler: the feeds have no allowance. The feed's absolute URL is
         // the request, so no BaseAddress.
-        services.AddHttpClient<RssClient>().AddStandardResilienceHandler();
+        var rssClient = services.AddHttpClient<RssClient>();
+        rssClient.AddStandardResilienceHandler();
+        rssClient.AddReplyLimits(maxMegabytes: 1); // the largest saved feed is 26 KB
 
         // Scoped: it holds the scope's repositories.
         services.AddScoped<NewsImporter>();

@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Net;
+using System.Xml;
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Infrastructure.Pricing.News;
 using Aurum.App.SharedKernel.Constants;
@@ -144,6 +146,28 @@ public class RssClientTests
         Assert.StartsWith("Gold & silver gold rallies", extract);
         Assert.DoesNotContain("<", extract);
         Assert.True(extract.Length <= NewsArticleConstants.MaxExtractLength);
+    }
+
+    [Fact]
+    public void Parse_FeedWithADocumentType_IsRefused()
+    {
+        var xml = "<!DOCTYPE rss [<!ENTITY gold \"Gold\">]>"
+            + $"<rss><channel><item><title>&gold;</title><link>https://x.test/a</link>{GoodDate}</item></channel></rss>";
+
+        Assert.Throws<XmlException>(() => RssClient.Parse(xml));
+    }
+
+    [Fact]
+    public void Parse_ExtractOfUnclosedTags_IsQuick()
+    {
+        // As long as the client's size limit allows. A tag pattern that reads past the next "<" takes
+        // many seconds here, because its time grows with the square of the length.
+        var description = $"<![CDATA[{new string('<', 1_000_000)}]]>";
+        var started = Stopwatch.GetTimestamp();
+
+        Items(Feed($"<title>Gold</title><link>https://x.test/a</link>{GoodDate}<description>{description}</description>"));
+
+        Assert.InRange(Stopwatch.GetElapsedTime(started), TimeSpan.Zero, TimeSpan.FromSeconds(2));
     }
 
     [Fact]

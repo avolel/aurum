@@ -172,6 +172,47 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     /// <summary>
+    /// The pipeline is done once the headers arrive, so only the client's own timeout ends a stalled body (D-13).
+    /// </summary>
+    [Fact]
+    public async Task A_stalled_body_times_out_and_is_not_retried()
+    {
+        var transport = new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent() });
+
+        await using var provider = BuildProvider(transport);
+        // Before the client is made, which is when the registration reads it.
+        provider.GetRequiredService<IOptions<PriceSourcesOptions>>().Value.RequireByCode(SourceCode)
+            .TotalTimeout = TimeSpan.FromMilliseconds(500);
+        using var scope = provider.CreateScope();
+        var source = scope.ServiceProvider.GetRequiredService<WiringProbeSource>();
+
+        // FailoverPriceFeed counts this as a fault. Without the limit, WaitAsync throws TimeoutException instead.
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => source.FetchAsync(Ct).WaitAsync(TimeSpan.FromSeconds(15)));
+
+        Assert.Equal(1, transport.CallCount);
+        Assert.Equal(1, (await LedgerAsync()).Used);
+    }
+
+    [Fact]
+    public async Task An_oversized_body_is_refused_and_not_retried()
+    {
+        var transport = new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(new byte[64 * 1024 + 1]),
+        });
+
+        await using var provider = BuildProvider(transport);
+        using var scope = provider.CreateScope();
+        var source = scope.ServiceProvider.GetRequiredService<WiringProbeSource>();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => source.FetchAsync(Ct));
+
+        Assert.Equal(1, transport.CallCount);
+        Assert.Equal(1, (await LedgerAsync()).Used);
+    }
+
+    /// <summary>
     /// Polly's real backoff schedule matches the one
     /// <see cref="PriceSourcesOptionsValidator.MinimumTotalTimeout"/> models.
     /// </summary>

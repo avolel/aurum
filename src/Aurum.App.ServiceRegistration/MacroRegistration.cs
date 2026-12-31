@@ -34,6 +34,7 @@ public static class MacroRegistration
 
         // Not chained: AddStandardResilienceHandler does not return IHttpClientBuilder.
         fredClient.AddStandardResilienceHandler();
+        fredClient.AddReplyLimits(maxMegabytes: 5); // a daily series since 2006 is about 0.5 MB
         fredClient.AddHttpMessageHandler(sp =>
             new QueryKeyAuthHandler(sp.GetRequiredService<IOptions<FredOptions>>().Value.ApiKey));
 
@@ -44,9 +45,10 @@ public static class MacroRegistration
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddHttpClient<BlsClient>((sp, http) =>
-                http.BaseAddress = sp.GetRequiredService<IOptions<BlsOptions>>().Value.BaseUrl)
-            .AddStandardResilienceHandler();
+        var blsClient = services.AddHttpClient<BlsClient>((sp, http) =>
+            http.BaseAddress = sp.GetRequiredService<IOptions<BlsOptions>>().Value.BaseUrl);
+        blsClient.AddStandardResilienceHandler();
+        blsClient.AddReplyLimits(maxMegabytes: 1); // a year of all four series is 4 KB
 
         // Scoped: it holds the scope's repositories.
         services.AddScoped<FredImporter>();

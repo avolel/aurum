@@ -1045,6 +1045,9 @@ because that's the one whose allowance pays for the schedule (D-10).
 
 ## D-13 — The time limit per try lives in the retry setup, not on the web client
 
+**Changed 2026-12-31: the web client's own time limit is back on, set longer than `TotalTimeout`. See
+"Changed" at the end of this decision. The rest still holds.**
+
 **DECIDED: the web client's own time limit (`http.Timeout`) is switched off
 (`Timeout.InfiniteTimeSpan`). Each try gets its own time limit (`RequestTimeout`), set innermost in
 the retry setup, and a second limit (`TotalTimeout`), set outermost, caps the whole run of tries.
@@ -1106,6 +1109,27 @@ in case the overall limit is ever removed. It brings back exactly the cancellati
 exists to move. If that safety net ever went off, it would throw the same unidentifiable "task
 cancelled" error above the retry steps. The safety net is `TotalTimeout`, and the settings checker is
 what keeps it meaningful.
+
+**Changed 2026-12-31: the outer safety net turned down above is now in place.** `TotalTimeout` doesn't
+cover the whole request. The retry setup finishes when a reply's headers arrive, and the web client
+reads the body after that. With its own limit off, a service that sent headers and then went silent
+would hold up the price check until the connection dropped, with no move to the next service.
+
+So `http.Timeout` is now `TotalTimeout` plus 5 seconds. The reasons for turning it down no longer apply:
+
+- **It can't cut a try short**, because it always runs out after `TotalTimeout`.
+- **The failure can be pinned on a service.** `FailoverPriceFeed` treats a "task cancelled" error as
+  that service's fault, unless the app is shutting down.
+
+The news, FRED and BLS clients had the same gap, because `AddStandardResilienceHandler` also switches
+the web client's limit off. `AddReplyLimits` sets theirs to 35 seconds: the standard 30-second total
+plus the same 5.
+
+The same place now caps the size of a reply: 64 KB for prices, 1 MB for news and BLS, 5 MB for FRED.
+.NET's own cap is 2 GB, which protects nothing.
+
+Turned down: **reading the body inside the retry setup.** A stalled body would then be retried, and
+each retry spends allowance. Moving to the next service costs less.
 
 ---
 
