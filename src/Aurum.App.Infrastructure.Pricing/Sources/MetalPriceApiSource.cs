@@ -48,7 +48,7 @@ public class MetalPriceApiSource(
         // Unix seconds. If missing, use receipt time: the epoch would be a decades-old tick.
         DateTimeOffset observedAt;
         if (body.Timestamp is > 0)
-            observedAt = DateTimeOffset.FromUnixTimeSeconds(body.Timestamp.Value);
+            observedAt = PriceQuote.ObservedAtFromUnixSeconds(body.Timestamp.Value, Code);
         else
         {
             observedAt = receivedAt;

@@ -77,5 +77,24 @@ public sealed record PriceQuote(
         return new PriceQuote(symbol, observedAt.ToUniversalTime(), receivedAt.ToUniversalTime(), bid, ask, mid, sourceCode);
     }
 
+    /// <summary>
+    /// Converts a provider's Unix seconds, refusing a value too large to be a date.
+    /// </summary>
+    /// <remarks>
+    /// The built-in throws an <see cref="ArgumentException"/>, which <c>FailoverPriceFeed</c> reads
+    /// as an invalid symbol and rethrows without trying a backup.
+    /// </remarks>
+    internal static DateTimeOffset ObservedAtFromUnixSeconds(long seconds, string sourceCode)
+    {
+        try
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(seconds);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            throw new PriceSourceException(sourceCode, $"Timestamp {seconds} is not a valid date in Unix seconds.", ex);
+        }
+    }
+
     public NewPriceTick ToTick() => new(Symbol, ObservedAt, ReceivedAt, Mid, Bid, Ask, SourceCode);
 }

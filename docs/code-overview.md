@@ -860,6 +860,8 @@ All three follow the same steps:
 4. Read the JSON. If it cannot be read, or has no positive price, throw `PriceSourceException`.
 5. Read the service's own timestamp for the price (`ObservedAt`). If it is missing, use
    `ReceivedAt` and log a warning. (Using zero would make it look like a price from 1970.)
+   If it is too large to be a date, for example because the service sent milliseconds instead of
+   seconds, throw `PriceSourceException` so the feed tries the next service.
 6. Pass everything to `PriceQuote.Normalize`.
 
 ### `PriceQuote.Normalize` — the last check before a price is trusted

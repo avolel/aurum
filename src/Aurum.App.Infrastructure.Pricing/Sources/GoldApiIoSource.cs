@@ -48,7 +48,7 @@ public class GoldApiIoSource(
         DateTimeOffset observedAt;
         if (body.Timestamp is > 0)
         {
-            observedAt = DateTimeOffset.FromUnixTimeSeconds(body.Timestamp.Value);
+            observedAt = PriceQuote.ObservedAtFromUnixSeconds(body.Timestamp.Value, Code);
         }
         else
         {

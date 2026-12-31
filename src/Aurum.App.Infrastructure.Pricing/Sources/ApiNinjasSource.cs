@@ -55,7 +55,7 @@ public class ApiNinjasSource(
         // Unix seconds. If missing, use receipt time: the epoch would be a decades-old tick.
         DateTimeOffset observedAt;
         if (body.Updated is > 0)
-            observedAt = DateTimeOffset.FromUnixTimeSeconds(body.Updated.Value);
+            observedAt = PriceQuote.ObservedAtFromUnixSeconds(body.Updated.Value, Code);
         else
         {
             observedAt = receivedAt;
