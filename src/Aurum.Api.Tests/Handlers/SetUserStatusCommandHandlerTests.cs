@@ -102,8 +102,18 @@ public class SetUserStatusCommandHandlerTests
         VerifySessionsEnded();
     }
 
+    [Fact]
+    public async Task Handle_Reactivate_SetsActiveAndClearsFailuresWithoutEndingSessions()
+    {
+        Existing(status: UserStatuses.Deactivated, failedLogins: 3);
+
+        Assert.Equal(UserCommandOutcome.Done, await SetAsync(UserStatuses.Active));
+
+        Assert.Equal((UserStatuses.Active, 0, null), _savedStatus);
+        _sessions.VerifyNoOtherCalls();
+    }
+
     [Theory]
-    [InlineData(UserStatuses.Active)]
     [InlineData(UserStatuses.Locked)]
     [InlineData(UserStatuses.Deactivated)]
     public async Task Handle_DeactivatedUser_ReturnsDeactivatedAndChangesNothing(string status)

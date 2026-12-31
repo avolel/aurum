@@ -18,7 +18,7 @@ namespace Aurum.Api.Controllers;
 /// <summary>Accounts: register, the user list, the current user, passwords and status.</summary>
 /// <remarks>
 /// Ids, the session hash and the caller's role come from claims, never the body. Log rows never carry
-/// a password. Lock, unlock, deactivate and password changes log a success row like any action.
+/// a password. Lock, unlock, deactivate, reactivate and password changes log a success row like any action.
 /// </remarks>
 [ApiController]
 [Authorize]
@@ -144,7 +144,7 @@ public sealed class UsersController(IMediator mediator, IAppLogService<UsersCont
         long id, [FromBody] SetUserPasswordRequest request, CancellationToken ct = default) =>
         SendAsync(nameof(SetPassword), () => new SetUserPasswordCommand(id, request.NewPassword), $"id={id}", ct);
 
-    /// <summary>An Admin locks, unlocks or deactivates a user. Anything but Active ends their sessions.</summary>
+    /// <summary>An Admin locks, unlocks, deactivates or reactivates a user. Anything but Active ends their sessions.</summary>
     [HttpPut("{id:long}/status")]
     [Authorize(Policy = AuthConstants.AdminPolicy)]
     public Task<ActionResult<ApiResponse<bool>>> SetStatus(

@@ -23,7 +23,7 @@ public enum UserCommandOutcome
     /// <summary>Locking or deactivating the only active Admin, which would leave nobody to unlock anyone.</summary>
     LastActiveAdmin,
 
-    /// <summary>A status change on a deactivated user. Deactivation is final.</summary>
+    /// <summary>Any status change on a deactivated user except back to Active.</summary>
     Deactivated,
 }
 

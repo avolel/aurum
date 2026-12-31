@@ -16,5 +16,5 @@ public static class UserErrorMessages
     public const string LastActiveAdminMessage =
         "This is the only active Admin. Make another user an Admin before locking or deactivating this one.";
 
-    public const string UserDeactivatedMessage = "The user is deactivated, and deactivation is final.";
+    public const string UserDeactivatedMessage = "The user is deactivated. Reactivate the account first.";
 }

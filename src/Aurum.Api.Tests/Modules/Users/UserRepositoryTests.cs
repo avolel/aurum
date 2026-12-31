@@ -264,6 +264,20 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SetStatusAsync_DeactivatedUser_ClearsDeactivatedAt()
+    {
+        var id = await SeedAsync("alice");
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+        await users.DeactivateAsync(id, _clock.GetUtcNow(), Ct);
+
+        await users.SetStatusAsync(id, UserStatuses.Active, 0, null, Ct);
+
+        var row = await RowAsync(id);
+        Assert.Equal((UserStatuses.Active, null), (row.Status, row.DeactivatedAt));
+    }
+
+    [Fact]
     public async Task AnyAsync_EmptyThenOneUser_FalseThenTrue()
     {
         await using (var db = fixture.CreateDbContext())

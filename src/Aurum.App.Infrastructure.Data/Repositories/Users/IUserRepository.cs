@@ -55,11 +55,14 @@ public interface IUserRepository
 
     Task SetPasswordHashAsync(long id, string passwordHash, CancellationToken ct = default);
 
-    /// <summary>The status and the two fields that go with a lock. Sign-in and status changes use it.</summary>
+    /// <summary>
+    /// The status and the two fields that go with a lock. Also clears <c>DeactivatedAt</c>, so use
+    /// <see cref="DeactivateAsync"/> to deactivate. Sign-in and status changes use it.
+    /// </summary>
     Task SetStatusAsync(long id, string status, int failedLoginCount, DateTimeOffset? lockedUntil,
         CancellationToken ct = default);
 
-    /// <summary>Deactivated for good: also clears any lock end time.</summary>
+    /// <summary>Also clears any lock end time.</summary>
     Task DeactivateAsync(long id, DateTimeOffset deactivatedAt, CancellationToken ct = default);
 }
 
@@ -147,6 +150,7 @@ public sealed class UserRepository(AurumDbContext db, TimeProvider clock) : IUse
             .SetProperty(u => u.Status, status)
             .SetProperty(u => u.FailedLoginCount, failedLoginCount)
             .SetProperty(u => u.LockedUntil, lockedUntil)
+            .SetProperty(u => u.DeactivatedAt, (DateTimeOffset?)null)
             .SetProperty(u => u.UpdatedAt, now), ct);
     }
 
