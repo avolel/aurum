@@ -1,6 +1,7 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +62,21 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 
         Assert.Equal(("Alice", "ALICE", UserRoles.Admin, UserStatuses.Active, _clock.GetUtcNow()),
             (user.UserName, user.NormalizedUserName, user.Role, user.Status, user.CreatedAt));
+    }
+
+    [Fact]
+    public async Task DeleteUser_WithProfile_DeletesTheProfileToo()
+    {
+        // Test cleanup relies on this: it deletes from users alone.
+        var id = await SeedAsync("alice");
+        await using var db = fixture.CreateDbContext(_clock);
+        db.UserProfiles.Add(new UserProfile { UserId = id, FirstName = "Alice", LastName = "Smith" });
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal("Alice", (await db.Users.AsNoTracking().Include(u => u.Profile).SingleAsync(Ct)).Profile!.FirstName);
+
+        await db.Users.ExecuteDeleteAsync(Ct);
+
+        Assert.False(await db.UserProfiles.AnyAsync(Ct));
     }
 
     [Fact]

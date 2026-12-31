@@ -26,6 +26,7 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
     public DbSet<AppLog> AppLogs => Set<AppLog>();
     public DbSet<NewsArticle> NewsArticles => Set<NewsArticle>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserProfile> UserProfiles => Set<UserProfile>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -241,6 +242,20 @@ public class AurumDbContext(DbContextOptions<AurumDbContext> options, TimeProvid
             // The duplicate check, and the sign-in lookup. A register that loses a race gets a
             // unique violation here, not a second account.
             e.HasIndex(x => x.NormalizedUserName).IsUnique();
+        });
+
+        b.Entity<UserProfile>(e =>
+        {
+            e.ToTable("user_profiles");
+            e.HasKey(x => x.UserId);
+            e.Property(x => x.FirstName).HasMaxLength(UserConstants.MaxProfileNameLength).IsRequired();
+            e.Property(x => x.LastName).HasMaxLength(UserConstants.MaxProfileNameLength).IsRequired();
+            e.Property(x => x.DisplayName).HasMaxLength(UserConstants.MaxProfileNameLength);
+            e.Property(x => x.Email).HasMaxLength(UserConstants.MaxEmailLength);
+            e.HasOne<User>()
+                .WithOne(x => x.Profile)
+                .HasForeignKey<UserProfile>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 
