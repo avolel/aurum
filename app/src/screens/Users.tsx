@@ -57,7 +57,7 @@ export default function Users() {
           />
           <TextInput
             style={styles.input}
-            placeholder="Password, at least 12 characters"
+            placeholder="Temporary password, at least 12 characters"
             value={newUserPassword}
             onChangeText={setNewUserPassword}
             secureTextEntry
@@ -78,7 +78,7 @@ export default function Users() {
             disabled={isCreating}
             onPress={async () => {
               const result = await createUser({ userName: newUserName, password: newUserPassword, role: newUserRole });
-              show(result, `${newUserName.trim()} is created as ${newUserRole === 'Admin' ? 'an Admin' : 'a User'}.`);
+              show(result, `${newUserName.trim()} is created as ${newUserRole === 'Admin' ? 'an Admin' : 'a User'}. They choose their own password when they first sign in.`);
               if (!result.error) {
                 setNewUserName('');
                 setNewUserPassword('');
@@ -112,11 +112,17 @@ export default function Users() {
             </Text>
             <Text style={user.status === 'Active' ? styles.muted : styles.failed}>{user.status}</Text>
           </View>
+          {user.profile && (
+            <Text>
+              {user.profile.firstName} {user.profile.lastName}
+              {user.profile.email && ` · ${user.profile.email}`}
+            </Text>
+          )}
           <Text style={styles.muted}>Since {new Date(user.createdAt).toLocaleDateString()}</Text>
 
           {user.id === me?.data?.id && <Text style={styles.muted}>This is you.</Text>}
 
-          {user.id !== me?.data?.id && user.status !== 'Deactivated' && (
+          {user.id !== me?.data?.id && (
             <View style={styles.actions}>
               {user.status === 'Active' && (
                 <Pressable
@@ -138,6 +144,19 @@ export default function Users() {
                   <Text>Unlock</Text>
                 </Pressable>
               )}
+              {user.status === 'Deactivated' && (
+                <Pressable
+                  style={styles.button}
+                  onPress={async () =>
+                    show(
+                      await setStatus({ id: user.id, status: 'Active' }),
+                      `${user.userName} is reactivated. Their password is unchanged.`,
+                    )
+                  }
+                >
+                  <Text>Reactivate</Text>
+                </Pressable>
+              )}
               <Pressable
                 style={styles.button}
                 onPress={() => {
@@ -147,9 +166,11 @@ export default function Users() {
               >
                 <Text>Change password</Text>
               </Pressable>
-              <Pressable style={styles.button} onPress={() => setDeactivateFor(user.id)}>
-                <Text style={styles.failed}>Deactivate</Text>
-              </Pressable>
+              {user.status !== 'Deactivated' && (
+                <Pressable style={styles.button} onPress={() => setDeactivateFor(user.id)}>
+                  <Text style={styles.failed}>Deactivate</Text>
+                </Pressable>
+              )}
             </View>
           )}
 
@@ -157,7 +178,7 @@ export default function Users() {
             <View style={styles.actions}>
               <TextInput
                 style={styles.input}
-                placeholder="New password, at least 12 characters"
+                placeholder="Temporary password, at least 12 characters"
                 value={newPassword}
                 onChangeText={setNewPassword}
                 secureTextEntry
@@ -166,7 +187,7 @@ export default function Users() {
                 style={styles.button}
                 onPress={async () => {
                   const result = await setPassword({ id: user.id, newPassword });
-                  show(result, `${user.userName}'s password is changed, and their sessions are ended.`);
+                  show(result, `${user.userName}'s password is changed, and their sessions are ended. They choose a new one when they next sign in.`);
                   if (!result.error) {
                     setPasswordFor(null);
                     setNewPassword('');
@@ -180,7 +201,7 @@ export default function Users() {
 
           {deactivateFor === user.id && (
             <View style={styles.confirm}>
-              <Text>Deactivate {user.userName}? This can't be undone.</Text>
+              <Text>Deactivate {user.userName}? They can't sign in until an Admin reactivates them.</Text>
               <View style={styles.actions}>
                 <Pressable
                   style={styles.button}

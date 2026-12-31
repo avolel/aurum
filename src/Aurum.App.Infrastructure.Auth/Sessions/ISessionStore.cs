@@ -7,10 +7,17 @@ namespace Aurum.App.Infrastructure.Auth.Sessions;
 public interface ISessionStore
 {
     /// <summary>Starts a session. The returned token is the only copy; it is never stored.</summary>
-    Task<CreatedSession> CreateAsync(long userId, string role, CancellationToken ct = default);
+    /// <param name="setupPending">The user must finish first-login setup before using anything else.</param>
+    Task<CreatedSession> CreateAsync(long userId, string role, bool setupPending, CancellationToken ct = default);
 
     /// <summary>The token's session with its idle timer restarted, or null if it has none.</summary>
     Task<ActiveSession?> GetAndSlideAsync(string token, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the session's setup as finished, so the same token works everywhere. Does nothing if the
+    /// session has ended: it never brings one back.
+    /// </summary>
+    Task FinishSetupAsync(string sessionHash, CancellationToken ct = default);
 
     /// <summary>Ends one session (sign out). Ending one that has already gone does nothing.</summary>
     Task RevokeAsync(long userId, string sessionHash, CancellationToken ct = default);
@@ -26,4 +33,4 @@ public interface ISessionStore
 /// <param name="SessionHash">What Redis and the session claim hold in place of the token.</param>
 public sealed record CreatedSession(string Token, string SessionHash, DateTimeOffset ExpiresAt);
 
-public sealed record ActiveSession(long UserId, string Role, string SessionHash);
+public sealed record ActiveSession(long UserId, string Role, string SessionHash, bool SetupPending);

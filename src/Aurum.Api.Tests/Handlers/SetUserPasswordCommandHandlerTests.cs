@@ -23,15 +23,15 @@ public class SetUserPasswordCommandHandlerTests
             .Handle(new SetUserPasswordCommand(userId, New), CancellationToken.None);
 
     [Fact]
-    public async Task Handle_ExistingUser_SetsPasswordAndEndsEverySession()
+    public async Task Handle_ExistingUser_SetsPasswordToBeChangedAndEndsEverySession()
     {
         _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserCredentials(UserId, UserRoles.User, UserStatuses.Active, "old", 0, null));
+            .ReturnsAsync(new UserCredentials(UserId, UserRoles.User, UserStatuses.Active, "old", 0, null, false));
 
         Assert.Equal(UserCommandOutcome.Done, await SetAsync());
 
         _users.Verify(u => u.SetPasswordHashAsync(
-            UserId, It.Is<string>(hash => _passwords.Verify(hash, New)), It.IsAny<CancellationToken>()), Times.Once);
+            UserId, It.Is<string>(hash => _passwords.Verify(hash, New)), true, It.IsAny<CancellationToken>()), Times.Once);
         _sessions.Verify(s => s.RevokeAllAsync(UserId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -40,8 +40,8 @@ public class SetUserPasswordCommandHandlerTests
     {
         Assert.Equal(UserCommandOutcome.NotFound, await SetAsync(userId: 99));
 
-        _users.Verify(u => u.SetPasswordHashAsync(It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _users.Verify(u => u.SetPasswordHashAsync(
+            It.IsAny<long>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         _sessions.VerifyNoOtherCalls();
     }
 }

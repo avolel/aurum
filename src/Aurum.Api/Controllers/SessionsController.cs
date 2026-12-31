@@ -60,6 +60,7 @@ public sealed class SessionsController(IMediator mediator, IAppLogService<Sessio
 
     /// <summary>Signs out of this session only; the user's other sessions stay.</summary>
     [HttpDelete("current")]
+    [AllowDuringSetup]
     public async Task<ActionResult<ApiResponse<bool>>> DeleteCurrent(CancellationToken ct = default)
     {
         const string action = nameof(DeleteCurrent);

@@ -1,6 +1,7 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.DTOs.Users;
 using Aurum.App.Infrastructure.Data;
+using Aurum.App.Infrastructure.Data.Entities.Users;
 using Aurum.App.Infrastructure.Data.Repositories.Users;
 using Aurum.App.SharedKernel.Constants;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +32,7 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     {
         await using var db = fixture.CreateDbContext(_clock);
         var users = Repository(db);
-        users.Add(new NewUser(userName, "not-a-real-hash", role));
+        users.Add(new NewUser(userName, "not-a-real-hash", role, MustChangePassword: true));
         await db.SaveChangesAsync(Ct);
 
         var id = (await users.FindByUserNameAsync(userName, Ct))!.Id;
@@ -64,6 +65,21 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DeleteUser_WithProfile_DeletesTheProfileToo()
+    {
+        // Test cleanup relies on this: it deletes from users alone.
+        var id = await SeedAsync("alice");
+        await using var db = fixture.CreateDbContext(_clock);
+        db.UserProfiles.Add(new UserProfile { UserId = id, FirstName = "Alice", LastName = "Smith" });
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal("Alice", (await db.Users.AsNoTracking().Include(u => u.Profile).SingleAsync(Ct)).Profile!.FirstName);
+
+        await db.Users.ExecuteDeleteAsync(Ct);
+
+        Assert.False(await db.UserProfiles.AnyAsync(Ct));
+    }
+
+    [Fact]
     public async Task GetByUserNameForUpdateAsync_DifferentCaseAndSpaces_FindsUser()
     {
         var id = await SeedAsync("Admin");
@@ -71,7 +87,7 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 
         var user = await Repository(db).GetByUserNameForUpdateAsync("  aDMIN ", Ct);
 
-        Assert.Equal(new UserCredentials(id, UserRoles.User, UserStatuses.Active, "not-a-real-hash", 0, null), user);
+        Assert.Equal(new UserCredentials(id, UserRoles.User, UserStatuses.Active, "not-a-real-hash", 0, null, true), user);
     }
 
     [Fact]
@@ -124,7 +140,7 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
 
         var user = await users.GetByIdForUpdateAsync(id, Ct);
 
-        Assert.Equal(new UserCredentials(id, UserRoles.Admin, UserStatuses.Locked, "not-a-real-hash", 5, until), user);
+        Assert.Equal(new UserCredentials(id, UserRoles.Admin, UserStatuses.Locked, "not-a-real-hash", 5, until, true), user);
     }
 
     [Fact]
@@ -214,22 +230,23 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
         await using var db = fixture.CreateDbContext();
         var users = Repository(db);
 
-        Assert.Equal(new UserDto(id, "alice", UserRoles.User, UserStatuses.Active, _clock.GetUtcNow()),
+        Assert.Equal(new UserDto(id, "alice", UserRoles.User, UserStatuses.Active, _clock.GetUtcNow(), true, null),
             await users.FindByUserNameAsync("ALICE", Ct));
         Assert.Null(await users.FindByUserNameAsync("bob", Ct));
     }
 
     [Fact]
-    public async Task SetPasswordHashAsync_ExistingUser_WritesHashAndUpdatedAt()
+    public async Task SetPasswordHashAsync_ExistingUser_WritesHashFlagAndUpdatedAt()
     {
         var id = await SeedAsync("alice");
         _clock.Advance(TimeSpan.FromHours(1));
         await using var db = fixture.CreateDbContext();
 
-        await Repository(db).SetPasswordHashAsync(id, "new-hash", Ct);
+        await Repository(db).SetPasswordHashAsync(id, "new-hash", mustChangePassword: false, Ct);
 
         var row = await RowAsync(id);
         Assert.Equal(("new-hash", _clock.GetUtcNow()), (row.Hash, row.UpdatedAt));
+        Assert.False((await Repository(db).FindByIdAsync(id, Ct))!.MustChangePassword);
     }
 
     [Fact]
@@ -261,6 +278,53 @@ public class UserRepositoryTests(PostgresFixture fixture) : IAsyncLifetime
         var row = await RowAsync(id);
         Assert.Equal((UserStatuses.Deactivated, 5, null, at, _clock.GetUtcNow()),
             (row.Status, row.Failed, row.Until, row.DeactivatedAt, row.UpdatedAt));
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_DeactivatedUser_ClearsDeactivatedAt()
+    {
+        var id = await SeedAsync("alice");
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+        await users.DeactivateAsync(id, _clock.GetUtcNow(), Ct);
+
+        await users.SetStatusAsync(id, UserStatuses.Active, 0, null, Ct);
+
+        var row = await RowAsync(id);
+        Assert.Equal((UserStatuses.Active, null), (row.Status, row.DeactivatedAt));
+    }
+
+    [Fact]
+    public async Task SaveProfileAsync_Twice_AddsThenReplacesAndKeepsCreatedAt()
+    {
+        var id = await SeedAsync("alice");
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+        var createdAt = _clock.GetUtcNow();
+
+        await users.SaveProfileAsync(id, new UserProfileDto(" Alice ", " Smith ", " Al ", " alice@example.com "), Ct);
+        Assert.Equal(new UserProfileDto("Alice", "Smith", "Al", "alice@example.com"), (await users.FindByIdAsync(id, Ct))!.Profile);
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        await users.SaveProfileAsync(id, new UserProfileDto("Alicia", "Jones", " ", ""), Ct);
+
+        Assert.Equal(new UserProfileDto("Alicia", "Jones", null, null), (await users.FindByIdAsync(id, Ct))!.Profile);
+        var row = await db.UserProfiles.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal((createdAt, _clock.GetUtcNow()), (row.CreatedAt, row.UpdatedAt));
+    }
+
+    [Fact]
+    public async Task SaveProfileAsync_TwoUsersSameEmail_BothSaved()
+    {
+        var alice = await SeedAsync("alice");
+        var bob = await SeedAsync("bob");
+        await using var db = fixture.CreateDbContext();
+        var users = Repository(db);
+
+        await users.SaveProfileAsync(alice, new UserProfileDto("Alice", "Smith", null, "home@example.com"), Ct);
+        await users.SaveProfileAsync(bob, new UserProfileDto("Bob", "Smith", null, "home@example.com"), Ct);
+
+        Assert.Equal(["Alice", "Bob"], (await users.ListAsync(Ct)).Select(u => u.Profile!.FirstName));
     }
 
     [Fact]

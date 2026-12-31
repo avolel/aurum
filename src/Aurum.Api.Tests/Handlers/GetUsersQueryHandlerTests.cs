@@ -25,9 +25,9 @@ public class GetUsersQueryHandlerTests(PostgresFixture fixture) : IAsyncLifetime
         {
             var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
             var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-            users.Add(new NewUser("Alice", "hash", UserRoles.Admin));
+            users.Add(new NewUser("Alice", "hash", UserRoles.Admin, false));
             await unitOfWork.SaveChangesAsync(Ct);
-            users.Add(new NewUser("Bob", "hash", UserRoles.User));
+            users.Add(new NewUser("Bob", "hash", UserRoles.User, false));
             await unitOfWork.SaveChangesAsync(Ct);
         }
 

@@ -33,6 +33,12 @@ public class User : AuditableEntity
 
     public DateTimeOffset? DeactivatedAt { get; set; }
 
+    /// <summary>True while the password is one an Admin chose, so the user must pick their own.</summary>
+    public bool MustChangePassword { get; set; }
+
+    /// <summary>Null until the user fills it in, and whenever the query didn't load it.</summary>
+    public UserProfile? Profile { get; set; }
+
     /// <summary>The spelling stored in <see cref="NormalizedUserName"/>, the same rule ASP.NET Identity uses.</summary>
     public static string NormalizeUserName(string userName) => userName.Trim().ToUpperInvariant();
 }

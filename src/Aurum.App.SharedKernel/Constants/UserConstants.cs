@@ -11,4 +11,10 @@ public static class UserConstants
 
     public const int MaxRoleLength = 16;
     public const int MaxStatusLength = 16;
+
+    // First, last and display name.
+    public const int MaxProfileNameLength = 64;
+
+    // The longest address email can deliver to.
+    public const int MaxEmailLength = 254;
 }

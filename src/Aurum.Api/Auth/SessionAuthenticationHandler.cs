@@ -31,6 +31,12 @@ internal sealed class SessionAuthenticationHandler(
     /// <summary>The session's hash, never the token. Sign-out revokes by it.</summary>
     public const string SessionHashClaim = "sid";
 
+    /// <summary>
+    /// Present while the user hasn't finished first-login setup. The access rules then refuse every
+    /// endpoint not marked <see cref="AllowDuringSetupAttribute"/>.
+    /// </summary>
+    public const string SetupPendingClaim = "setup_pending";
+
     private const string HubPathPrefix = "/hubs";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -54,8 +60,10 @@ internal sealed class SessionAuthenticationHandler(
         ClaimsIdentity identity = new(
             [
                 new(ClaimTypes.NameIdentifier, session.UserId.ToString(CultureInfo.InvariantCulture)),
-                new(ClaimTypes.Role, session.Role),
                 new(SessionHashClaim, session.SessionHash),
+                // No role during setup: POST /users is open to anonymous callers, so it skips the
+                // access rules and trusts the role claim alone.
+                session.SetupPending ? new(SetupPendingClaim, "true") : new(ClaimTypes.Role, session.Role),
             ],
             SchemeName);
 

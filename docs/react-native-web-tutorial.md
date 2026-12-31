@@ -124,7 +124,7 @@ app/
 │       ├── explanations/                  /explanations and /explanations/<id> (item 7)
 │       ├── macro.tsx                      /macro, the economic figures (item 8)
 │       ├── users.tsx                      /users, Admins only (item 9)
-│       └── account.tsx                    /account, your own password (item 9)
+│       └── account.tsx                    /account, your own profile and password (item 9)
 │
 └── src/
     ├── screens/                     what each screen draws
@@ -134,7 +134,8 @@ app/
     │   ├── Explanation.tsx                one explanation (item 7)
     │   ├── Macro.tsx                      the economic figures (item 8)
     │   ├── Users.tsx                      the Admin's user screen (item 9)
-    │   └── Account.tsx                    change your own password (item 9)
+    │   ├── Account.tsx                    edit your profile, change your own password (item 9)
+    │   └── Setup.tsx                      the first-login form, shown by the layout (section 24)
     ├── store/aurumStore.ts          NEW   the Redux store
     ├── features/auth/authSlice.ts   NEW   the sign-in token
     ├── features/auth/authApi.ts     ITEM 3   the sign-in, sign-out and "who am I" calls
@@ -153,7 +154,7 @@ app/
         ├── explanations/ ExplanationListItemDto, ExplanationDto, ExplanationReady (item 4)
         ├── macro/       MacroFigureDto
         ├── sessions/    SessionDto (item 3)
-        └── users/       UserDto
+        └── users/       UserDto, UserProfileDto
 ```
 
 One thing that trips people up: there are **two folders called `app`**. The outer `app/` is the
@@ -1010,6 +1011,7 @@ export const authApi = apiSlice.injectEndpoints({
     }),
     getCurrentUser: build.query<ApiResponse<UserDto>, void>({
       query: () => '/users/me',                                            // GET /api/v1/users/me
+      providesTags: ['User'],                                              // reloaded after setup or a profile change
     }),
   }),
 });
@@ -1040,7 +1042,7 @@ body and sets the `Content-Type: application/json` header itself.
 |---|---|---|
 | `POST /sessions` | 201, `data` is `{ token, expiresAt }` | 401 for every refusal (wrong name, wrong password, locked account), so the reply never says which. 400 if a field is empty. |
 | `DELETE /sessions/current` | 200, `data` is `true` | 401 if the session has already ended |
-| `GET /users/me` | 200, `data` is the `UserDto`: id, name, role, status | 401 if the session has ended |
+| `GET /users/me` | 200, `data` is the `UserDto`: id, name, role, status, creation time, `mustChangePassword` and `profile` | 401 if the session has ended |
 
 Item 3 also added a model file for the sign-in answer, `SessionDto`:
 
@@ -1267,16 +1269,20 @@ import { useGetCurrentUserQuery, useSignOutMutation } from '../../src/features/a
 import { signedOut } from '../../src/features/auth/authSlice';
 import { useAppDispatch } from '../../src/hooks/useAppDispatch';
 import { useAppSelector } from '../../src/hooks/useAppSelector';
+import Setup from '../../src/screens/Setup';
 
 export default function SignedInLayout() {
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.token);
-  const { data } = useGetCurrentUserQuery(undefined, { skip: !token });   // GET /users/me
+  const { data, isError, refetch } = useGetCurrentUserQuery(undefined, { skip: !token });   // GET /users/me
   const [signOut] = useSignOutMutation();
 
   if (!token) return <Redirect href="/sign-in" />;      // the same check as before
 
   const user = data?.data;                              // undefined until the answer arrives
+  const profile = user?.profile;
+  const name = profile ? profile.displayName || `${profile.firstName} ${profile.lastName}` : user?.userName;
+  const ready = user && !user.mustChangePassword;       // false during first-login setup
 
   const onSignOut = async () => {
     await signOut();                                    // DELETE /sessions/current
@@ -1287,24 +1293,42 @@ export default function SignedInLayout() {
     <View style={styles.root}>
       <View style={styles.header}>
         <View style={styles.nav}>
-          <Link href="/dashboard" style={styles.navLink}>Dashboard</Link>
-          <Link href="/explanations" style={styles.navLink}>Explanations</Link>
-          <Link href="/macro" style={styles.navLink}>Economic figures</Link>
-          <Link href="/account" style={styles.navLink}>Account</Link>
-          {user?.role === 'Admin' && (                  // Admins only
-            <Link href="/users" style={styles.navLink}>Users</Link>
+          {ready && (
+            <>
+              <Link href="/dashboard" style={styles.navLink}>Dashboard</Link>
+              <Link href="/explanations" style={styles.navLink}>Explanations</Link>
+              <Link href="/macro" style={styles.navLink}>Economic figures</Link>
+              <Link href="/account" style={styles.navLink}>Account</Link>
+              {user?.role === 'Admin' && (              // Admins only
+                <Link href="/users" style={styles.navLink}>Users</Link>
+              )}
+            </>
           )}
         </View>
-        <Text>{user ? `${user.userName} · ${user.role}` : ''}</Text>
+        <Text>{user ? `${name} · ${user.role}` : ''}</Text>
         <Pressable onPress={onSignOut}>
           <Text style={styles.signOut}>Sign out</Text>
         </Pressable>
       </View>
-      <Slot />
+      {ready && <Slot />}
+      {user?.mustChangePassword && <Setup profile={user.profile} />}
+      {!user && !isError && <Text style={styles.message}>Loading your account…</Text>}
+      {!user && isError && (
+        <View style={styles.message}>
+          <Text>Couldn't load your account.</Text>
+          <Pressable onPress={refetch}>
+            <Text style={styles.signOut}>Try again</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
 ```
+
+**No screen shows until `/users/me` answers.** `ready` is true only when the user is known and has
+finished first-login setup (section 24). Until then there are no links and no `<Slot />`, so the
+dashboard doesn't flash up first. "Sign out" is always there.
 
 **Where `/users/me` is called.** The todo list says "sign in, then get `/users/me` for the name and
 role". It's called here, not on the sign-in screen, because this layout draws after a sign-in *and*
@@ -1321,7 +1345,8 @@ to be called on every draw (hooks can't sit behind an `if`), so `skip` is how it
 Without it, a signed-out draw would ask for `/users/me` with no token and get a 401 for nothing.
 
 **`user ? … : ''`** shows nothing while the answer is on its way, then the name and role, for example
-`admin · Admin`.
+`admin · Admin`. The name is the display name, then the first and last name, then the user name,
+whichever comes first. An account with no profile shows the user name.
 
 **Signing out is two steps.**
 
@@ -2101,8 +2126,10 @@ Items 8 and 9 added three screens.
 | Address | Screen | Shows | Who sees it |
 |---|---|---|---|
 | `/macro` | `src/screens/Macro.tsx` | The newest value of each economic figure, such as inflation, and how old it is | Everyone signed in |
-| `/users` | `src/screens/Users.tsx` | Every account, with buttons to lock, unlock, deactivate or change a password, a "New user" form, and "Sign out everyone else" | Admins only |
-| `/account` | `src/screens/Account.tsx` | A form to change your own password | Everyone signed in |
+| `/users` | `src/screens/Users.tsx` | Every account, with buttons to lock, unlock, deactivate, reactivate or change a password, a "New user" form, and "Sign out everyone else" | Admins only |
+| `/account` | `src/screens/Account.tsx` | A form for your profile, and one to change your own password | Everyone signed in |
+
+A fourth screen, `src/screens/Setup.tsx`, came later and has no address ("First-login setup" below).
 
 The header links to all three. The "Users" link only shows for an Admin:
 
@@ -2166,7 +2193,7 @@ signOutEveryoneElse: build.mutation<ApiResponse<boolean>, void>({
 ```
 
 This is the first time the app uses `invalidatesTags`. Until now, only the live connection marked a
-tag out of date (section 20). Here a mutation does it: after a lock, unlock or deactivate, every query
+tag out of date (section 20). Here a mutation does it: after a lock, unlock, deactivate or reactivate, every query
 tagged `User` fetches again, so the row shows its new status without the screen keeping its own copy.
 A password change and signing everyone out don't change anything the list shows, so they mark
 nothing out of date. `'User'` was added to `tagTypes` in `services/api.ts`.
@@ -2177,9 +2204,16 @@ nothing out of date. `'User'` was added to `tagTypes` in `services/api.ts`.
 |---|---|---|---|
 | Lock | The user is `Active` | `PUT /users/{id}/status` with `Locked` | The user can't sign in, and every session of theirs ends |
 | Unlock | The user is `Locked` | `PUT /users/{id}/status` with `Active` | The user can sign in again. This also clears a lock from too many wrong passwords. |
-| Change password | The user isn't deactivated | `PUT /users/{id}/password` | The password changes, and every session of theirs ends |
-| Deactivate | The user isn't deactivated | `PUT /users/{id}/status` with `Deactivated` | Final: the account can never sign in again. The screen asks first, saying it can't be undone. |
+| Reactivate | The user is `Deactivated` | `PUT /users/{id}/status` with `Active` | The user can sign in again with the same password |
+| Change password | Always | `PUT /users/{id}/password` | The new password is temporary: every session of theirs ends, and they choose their own at the next sign-in |
+| Deactivate | The user isn't deactivated | `PUT /users/{id}/status` with `Deactivated` | The user can't sign in until an Admin reactivates them, and every session of theirs ends. The screen asks first. |
 | Sign out everyone else | Always | `DELETE /sessions` | Every session of every user ends, except this one (D-38) |
+
+**"Change password" also shows for a deactivated user.** Reactivating brings the old password back. If
+the account was broken into, change its password first, then reactivate it. The screen doesn't enforce
+that order.
+
+A user with a profile also shows their first and last name, and their email if they gave one.
 
 **Your own row has no buttons.** Locking, deactivating or changing your own password here would end
 your own session, and the next request would sign you out. Your own password is changed with
@@ -2209,7 +2243,7 @@ body is kept in `error.data`. Here that's the same `ApiResponse` a success would
 
 ### Creating a user
 
-The top of `/users` has a "New user" form: a name, a password, and `User` or `Admin` (`User` is
+The top of `/users` has a "New user" form: a name, a temporary password, and `User` or `Admin` (`User` is
 picked to start with). "Create" sends `POST /api/v1/users`:
 
 ```ts
@@ -2227,10 +2261,60 @@ Each refusal is shown by the same `show` function as the other buttons. On succe
 The very first account still can't be made here, because the screen needs a signed-in Admin. It's
 made once with curl (section 17).
 
-### `/account`: changing your own password
+### First-login setup: a screen with no address
+
+A password an Admin chose is temporary. The user has to replace it, and say who they are, before
+anything else works (D-44). `src/screens/Setup.tsx` is that form: the new password twice, first and
+last name, and an optional display name and email.
+
+It has no route file. The `(signed-in)` layout draws it in place of every screen (section 19), so
+typing another address can't skip it:
+
+```tsx
+// app/app/(signed-in)/_layout.tsx (part)
+{ready && <Slot />}
+{user?.mustChangePassword && <Setup profile={user.profile} />}
+```
+
+```ts
+// app/src/features/users/usersApi.ts (part)
+completeSetup: build.mutation<ApiResponse<boolean>, { newPassword: string; profile: UserProfileDto }>({
+  query: (body) => ({ url: '/users/me/setup', method: 'PUT', body }),
+  invalidatesTags: ['User'],                         // /users/me fetches again, and the app opens
+}),
+```
+
+**Nothing tells the app to open.** `getCurrentUser` carries the `User` tag, so saving makes it fetch
+again. The new answer has `mustChangePassword: false`, and the layout draws the screen for the address
+the user first asked for.
+
+**The server refuses everything else too**, with a 403, so this isn't only a matter of what's drawn.
+That includes the live price connection. It tries again every 10 seconds, so prices start by
+themselves soon after setup. Each failed try also reloads `/users/me`. The form stays on screen while
+that happens, so nothing typed is lost.
+
+When an Admin sets the password of someone who already has a profile, the form starts filled in.
+
+### `/account`: your profile
 
 Every signed-in user, Admin or User, has an "Account" link in the header. It opens
-`src/screens/Account.tsx`: the current password, the new one, and the new one again.
+`src/screens/Account.tsx`, which has two forms. The first is your profile, with the same four fields
+as setup:
+
+```ts
+// app/src/features/users/usersApi.ts (part)
+saveOwnProfile: build.mutation<ApiResponse<boolean>, UserProfileDto>({
+  query: (body) => ({ url: '/users/me/profile', method: 'PUT', body }),
+  invalidatesTags: ['User'],                         // the header's name updates
+}),
+```
+
+The fields are filled in once, when the page opens. An account that existed before profiles did starts
+with an empty form.
+
+### `/account`: changing your own password
+
+The second form has the current password, the new one, and the new one again.
 
 ```ts
 // app/src/features/users/usersApi.ts (part)
@@ -2249,14 +2333,16 @@ unable to sign in until an Admin sets a new password for you. It marks no tag ou
 
 - **No screen for the very first account.** It's made once with curl (section 17).
 - **No role change, and no delete.** The server has no endpoint to change a role, and it never
-  deletes a user: deactivation is final.
+  deletes a user. A deactivated account stays in the list and can be reactivated.
+- **An Admin can't edit someone else's profile**, only read it.
 - **A lock's end time isn't shown.** Too many wrong passwords lock an account. A User stays locked
   until an Admin unlocks them, but an Admin's own lock ends by itself after a set time. `UserDto`
   doesn't carry that end time, so the screen shows both as `Locked`.
 - **Signing everyone else out doesn't close their live connections.** They find out at their next
   request (finding 9 in `ops/phase-4-todo.md`).
 - **No tests for the screens.** `usersApi.test.ts` checks that a status change and a new user each
-  fetch the list again, and where the password, own-password and sign-out requests go. The macro call has no test: it's one address with
+  fetch the list again, that setup and a saved profile each fetch `/users/me` again, and where the
+  password, own-password and sign-out requests go. The macro call has no test: it's one address with
   no options.
 
 ---
@@ -2300,7 +2386,8 @@ Sign-in form: user name, password, Enter
    │ 3. The screen redraws, finds a token, <Redirect href="/dashboard" />
    ▼
 SignedInLayout
-   │ 4. GET /api/v1/users/me              → the name and role in the header
+   │ 4. GET /api/v1/users/me              → the name and role in the header, and whether
+   │    setup is pending. If it is, only the setup form shows (section 24)
    │ 5. Draws the dashboard in <Slot />: the price from state.live,
    │    GET /api/v1/events for the recent moves, and
    │    GET /api/v1/price/history page after page for the chart, and,

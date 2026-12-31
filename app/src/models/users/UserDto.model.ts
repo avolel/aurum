@@ -1,3 +1,5 @@
+import type { UserProfileDto } from './UserProfileDto.model';
+
 /** Matches Aurum.App.SharedKernel.Constants.UserRoles */
 export type UserRole = 'Admin' | 'User';
 
@@ -11,4 +13,6 @@ export interface UserDto {
   role: UserRole;
   status: UserStatus;
   createdAt: string;
+  mustChangePassword: boolean;
+  profile: UserProfileDto | null;
 }

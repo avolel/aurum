@@ -31,7 +31,7 @@ public class RegisterCommandHandlerTests
         // The name is free until the save, then reads back as the user just added.
         _users.Setup(u => u.FindByUserNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _saved
-                ? new UserDto(1, _added!.UserName, _added.Role, UserStatuses.Active, DateTimeOffset.UnixEpoch)
+                ? new UserDto(1, _added!.UserName, _added.Role, UserStatuses.Active, DateTimeOffset.UnixEpoch, false, null)
                 : null);
         UsersExist(false);
     }
@@ -58,6 +58,7 @@ public class RegisterCommandHandlerTests
         Assert.NotNull(_added);
         Assert.Equal(("Alice", UserRoles.Admin), (_added.UserName, _added.Role));
         Assert.True(_passwords.Verify(_added.PasswordHash, Password));
+        Assert.False(_added.MustChangePassword);
         Assert.Equal(("Alice", UserRoles.Admin), (result.User!.UserName, result.User.Role));
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -88,7 +89,7 @@ public class RegisterCommandHandlerTests
     [InlineData(null, UserRoles.User)]
     [InlineData(UserRoles.User, UserRoles.User)]
     [InlineData(UserRoles.Admin, UserRoles.Admin)]
-    public async Task Handle_UsersExistAndCallerIsAdmin_CreatesTheAskedRole(string? asked, string expected)
+    public async Task Handle_UsersExistAndCallerIsAdmin_CreatesTheAskedRoleWithAPasswordToChange(string? asked, string expected)
     {
         UsersExist(true);
 
@@ -96,6 +97,7 @@ public class RegisterCommandHandlerTests
 
         Assert.Equal(UserCommandOutcome.Done, result.Outcome);
         Assert.Equal(expected, _added!.Role);
+        Assert.True(_added.MustChangePassword);
     }
 
     [Fact]
@@ -103,7 +105,7 @@ public class RegisterCommandHandlerTests
     {
         UsersExist(true);
         _users.Setup(u => u.FindByUserNameAsync("alice", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserDto(1, "alice", UserRoles.User, UserStatuses.Active, DateTimeOffset.UnixEpoch));
+            .ReturnsAsync(new UserDto(1, "alice", UserRoles.User, UserStatuses.Active, DateTimeOffset.UnixEpoch, false, null));
 
         var result = await RegisterAsync(callerRole: UserRoles.Admin);
 

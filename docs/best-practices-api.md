@@ -217,6 +217,8 @@ Request → Controller → IMediator.Send() → Behaviors → Handler → Reposi
   401 (D-31).
 - An action only an Admin may use also has `[Authorize(Policy = AuthConstants.AdminPolicy)]`. A
   signed-in caller who isn't an Admin gets 403.
+- `[AllowDuringSetup]` only on what a user needs before finishing first-login setup. Every other
+  endpoint answers 403 until then, and `EndpointAuthorizationTests` lists the marked ones (D-44).
 - `[AllowAnonymous]` (anyone may call it) only where that is the point, such as signing in. The app
   requires sign-in everywhere else even if a controller forgets `[Authorize]`, and
   `EndpointAuthorizationTests` fails when a new open endpoint appears, so the open list is changed on
@@ -246,8 +248,8 @@ produces two rows. That's on purpose. **Keep the explicit `appLogService.LogAsyn
 for success and error in every action.**
 
 The one exception is actions that change security settings: those log **failures only**. Don't add
-a success log to one. No test checks this yet, so it is up to review. Lock, unlock, deactivate and
-password changes don't count as security settings: they log success too (D-31).
+a success log to one. No test checks this yet, so it is up to review. Lock, unlock, deactivate,
+reactivate and password changes don't count as security settings: they log success too (D-31).
 
 ### What a controller does NOT do
 

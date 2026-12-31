@@ -25,7 +25,8 @@ public sealed class SetUserStatusCommandHandler(IUserRepository users, ISessionS
             return UserCommandOutcome.NotFound;
         }
 
-        if (user.Status == UserStatuses.Deactivated)
+        // Reactivating is the only way out of Deactivated.
+        if (user.Status == UserStatuses.Deactivated && command.Status != UserStatuses.Active)
         {
             return UserCommandOutcome.Deactivated;
         }

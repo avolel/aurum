@@ -6,6 +6,6 @@ public static class UserStatuses
     public const string Active = "Active";
     public const string Locked = "Locked";
 
-    /// <summary>Users are never deleted; this is the end state.</summary>
+    /// <summary>Users are never deleted, only deactivated. An Admin can set one back to Active.</summary>
     public const string Deactivated = "Deactivated";
 }
