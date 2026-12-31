@@ -1,3 +1,5 @@
+using Aurum.App.DTOs.Users;
+
 namespace Aurum.App.Application.Users.Requests;
 
 // The request bodies. Each holds only what the client may choose; user ids, the session hash and the
@@ -13,6 +15,11 @@ public sealed record RegisterRequest(string UserName, string Password, string? R
 public sealed record ChangeOwnPasswordRequest(string CurrentPassword, string NewPassword)
 {
     public override string ToString() => nameof(ChangeOwnPasswordRequest);
+}
+
+public sealed record CompleteSetupRequest(string NewPassword, UserProfileDto Profile)
+{
+    public override string ToString() => nameof(CompleteSetupRequest);
 }
 
 public sealed record SetUserPasswordRequest(string NewPassword)

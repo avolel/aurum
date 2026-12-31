@@ -33,18 +33,18 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task GetAndSlideAsync_NewSession_ReturnsUserRoleAndHash()
     {
-        var created = await _store.CreateAsync(Alice, UserRoles.Admin);
+        var created = await _store.CreateAsync(Alice, UserRoles.Admin, setupPending: false);
 
         var session = await _store.GetAndSlideAsync(created.Token);
 
-        Assert.Equal(new ActiveSession(Alice, UserRoles.Admin, created.SessionHash), session);
+        Assert.Equal(new ActiveSession(Alice, UserRoles.Admin, created.SessionHash, SetupPending: false), session);
     }
 
     [Fact]
     public async Task CreateAsync_Token_Is32RandomBytesInBase64Url()
     {
-        var first = await _store.CreateAsync(Alice, UserRoles.User);
-        var second = await _store.CreateAsync(Alice, UserRoles.User);
+        var first = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
+        var second = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
 
         Assert.Equal(32, Base64Url.DecodeFromChars(first.Token).Length);
         Assert.NotEqual(first.Token, second.Token);
@@ -53,7 +53,7 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task CreateAsync_AnySession_RedisHoldsTheHashNeverTheToken()
     {
-        var created = await _store.CreateAsync(Alice, UserRoles.User);
+        var created = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
 
         Assert.Equal(RedisSessionStore.HashToken(created.Token), created.SessionHash);
         Assert.True(await Db.KeyExistsAsync(RedisSessionStore.SessionKey(created.SessionHash)));
@@ -72,7 +72,7 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task CreateAsync_AnySession_ExpiresAtIsClockPlusIdleTimeout()
     {
-        var created = await _store.CreateAsync(Alice, UserRoles.User);
+        var created = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
 
         Assert.Equal(_clock.GetUtcNow() + AuthConstants.SessionIdleTimeout, created.ExpiresAt);
     }
@@ -80,7 +80,7 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task CreateAsync_AnySession_SessionKeyExpiresButUserSetDoesNot()
     {
-        var created = await _store.CreateAsync(Alice, UserRoles.User);
+        var created = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
 
         var ttl = await Db.KeyTimeToLiveAsync(RedisSessionStore.SessionKey(created.SessionHash));
         Assert.InRange(ttl!.Value, AuthConstants.SessionIdleTimeout - TimeSpan.FromMinutes(1), AuthConstants.SessionIdleTimeout);
@@ -98,7 +98,7 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task GetAndSlideAsync_SessionNearExpiry_RestartsIdleTimer()
     {
-        var created = await _store.CreateAsync(Alice, UserRoles.User);
+        var created = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
         var key = RedisSessionStore.SessionKey(created.SessionHash);
         await Db.KeyExpireAsync(key, TimeSpan.FromMinutes(1));
 
@@ -109,10 +109,45 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task FinishSetupAsync_PendingSession_ClearsTheMarkAndKeepsTheTokenRoleAndExpiry()
+    {
+        var created = await _store.CreateAsync(Alice, UserRoles.Admin, setupPending: true);
+        Assert.True((await _store.GetAndSlideAsync(created.Token))!.SetupPending);
+        var key = RedisSessionStore.SessionKey(created.SessionHash);
+        await Db.KeyExpireAsync(key, TimeSpan.FromMinutes(5));
+
+        await _store.FinishSetupAsync(created.SessionHash);
+
+        Assert.InRange((await Db.KeyTimeToLiveAsync(key))!.Value, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
+        Assert.Equal(new ActiveSession(Alice, UserRoles.Admin, created.SessionHash, SetupPending: false),
+            await _store.GetAndSlideAsync(created.Token));
+    }
+
+    [Fact]
+    public async Task FinishSetupAsync_EndedSession_IsNotBroughtBack()
+    {
+        var created = await _store.CreateAsync(Alice, UserRoles.User, setupPending: true);
+        await _store.RevokeAsync(Alice, created.SessionHash);
+
+        await _store.FinishSetupAsync(created.SessionHash);
+
+        Assert.Null(await _store.GetAndSlideAsync(created.Token));
+    }
+
+    [Fact]
+    public async Task GetAndSlideAsync_SessionStoredBeforeTheMarkExisted_CountsAsFinished()
+    {
+        const string token = "from-an-older-version";
+        await Db.StringSetAsync(RedisSessionStore.SessionKey(RedisSessionStore.HashToken(token)), """{"UserId":1,"Role":"User"}""");
+
+        Assert.False((await _store.GetAndSlideAsync(token))!.SetupPending);
+    }
+
+    [Fact]
     public async Task RevokeAsync_OneOfTwoSessions_EndsOnlyThatOne()
     {
-        var signedOut = await _store.CreateAsync(Alice, UserRoles.User);
-        var kept = await _store.CreateAsync(Alice, UserRoles.User);
+        var signedOut = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
+        var kept = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
 
         await _store.RevokeAsync(Alice, signedOut.SessionHash);
 
@@ -124,9 +159,9 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task RevokeAllAsync_UserWithTwoSessions_EndsBothAndLeavesOtherUsers()
     {
-        var first = await _store.CreateAsync(Alice, UserRoles.User);
-        var second = await _store.CreateAsync(Alice, UserRoles.User);
-        var bobs = await _store.CreateAsync(Bob, UserRoles.User);
+        var first = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
+        var second = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
+        var bobs = await _store.CreateAsync(Bob, UserRoles.User, setupPending: false);
 
         await _store.RevokeAllAsync(Alice);
 
@@ -139,10 +174,10 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task RevokeOthersAsync_ThreeSessions_KeepsOnlyTheNamedOne()
     {
-        var kept = await _store.CreateAsync(Alice, UserRoles.User);
-        var other = await _store.CreateAsync(Alice, UserRoles.User);
-        var another = await _store.CreateAsync(Alice, UserRoles.User);
-        var bobs = await _store.CreateAsync(Bob, UserRoles.User);
+        var kept = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
+        var other = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
+        var another = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
+        var bobs = await _store.CreateAsync(Bob, UserRoles.User, setupPending: false);
 
         await _store.RevokeOthersAsync(Alice, kept.SessionHash);
 
@@ -164,11 +199,11 @@ public sealed class RedisSessionStoreTests(RedisFixture redisFixture) : IAsyncLi
     [Fact]
     public async Task CreateAsync_ExpiredSessionInUserSet_RemovesItsEntry()
     {
-        var expired = await _store.CreateAsync(Alice, UserRoles.User);
+        var expired = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
         // What Redis does when the idle timeout passes.
         await Db.KeyDeleteAsync(RedisSessionStore.SessionKey(expired.SessionHash));
 
-        var current = await _store.CreateAsync(Alice, UserRoles.User);
+        var current = await _store.CreateAsync(Alice, UserRoles.User, setupPending: false);
 
         var members = await Db.SetMembersAsync(RedisSessionStore.UserSessionsKey(Alice));
         Assert.Equal([current.SessionHash], members.Select(h => h.ToString()));

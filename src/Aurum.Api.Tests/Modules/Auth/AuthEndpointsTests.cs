@@ -65,6 +65,31 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
         return client;
     }
 
+    private static async Task FinishSetupAsync(HttpClient client) =>
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/v1/users/me/setup",
+            new { newPassword = "a password of my own", profile = new { firstName = "Alice", lastName = "Smith" } })).StatusCode);
+
+    [Fact]
+    public async Task SetupPendingAdmin_CannotCreateUsersUntilSetupIsDoneThenTheSameTokenCan()
+    {
+        // POST /users skips the access rules, so only the missing role claim stops this one.
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        await ClientFor(await SignInAsync("admin")).PostAsJsonAsync("/api/v1/users",
+            new { userName = "admin2", password = Password, role = UserRoles.Admin });
+        var newAdmin = ClientFor(await SignInAsync("admin2"));
+
+        Task<HttpResponseMessage> CreateUserAsync() =>
+            newAdmin.PostAsJsonAsync("/api/v1/users", new { userName = "mallory", password = Password });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await CreateUserAsync()).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await newAdmin.GetAsync("/api/v1/price/sources")).StatusCode);
+
+        await FinishSetupAsync(newAdmin);
+
+        Assert.Equal(HttpStatusCode.Created, (await CreateUserAsync()).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await newAdmin.GetAsync("/api/v1/price/sources")).StatusCode);
+    }
+
     [Fact]
     public async Task SignOutEveryone_ByAnAdmin_KeepsOnlyTheCallingSession()
     {
@@ -88,12 +113,61 @@ public sealed class AuthEndpointsTests(PostgresFixture postgres, RedisFixture re
     }
 
     [Fact]
+    public async Task SaveOwnProfile_SignedIn_IsReturnedByMeAndTheUserList()
+    {
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        var client = ClientFor(await SignInAsync("admin"));
+        Assert.Equal(JsonValueKind.Null, (await DataAsync(await client.GetAsync("/api/v1/users/me"))).GetProperty("profile").ValueKind);
+
+        var saved = await client.PutAsJsonAsync("/api/v1/users/me/profile", new { firstName = "Alice", lastName = "Smith" });
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var me = await DataAsync(await client.GetAsync("/api/v1/users/me"));
+        var listed = Assert.Single((await DataAsync(await client.GetAsync("/api/v1/users"))).EnumerateArray());
+        Assert.All([me, listed], user => Assert.Equal("Smith", user.GetProperty("profile").GetProperty("lastName").GetString()));
+        Assert.False(me.GetProperty("mustChangePassword").GetBoolean());
+    }
+
+    [Fact]
+    public async Task CompleteSetup_NewUser_ReplacesTheTemporaryPasswordAndSavesTheProfileOnce()
+    {
+        const string ownPassword = "a password of my own";
+        await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
+        await ClientFor(await SignInAsync("admin")).PostAsJsonAsync("/api/v1/users", new { userName = "alice", password = Password });
+        var alice = ClientFor(await SignInAsync("alice"));
+        var otherDevice = ClientFor(await SignInAsync("alice"));
+        Assert.True((await DataAsync(await alice.GetAsync("/api/v1/users/me"))).GetProperty("mustChangePassword").GetBoolean());
+
+        Task<HttpResponseMessage> SetUpAsync(string newPassword) => alice.PutAsJsonAsync("/api/v1/users/me/setup",
+            new { newPassword, profile = new { firstName = "Alice", lastName = "Smith" } });
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await alice.PutAsJsonAsync("/api/v1/users/me/setup", new { newPassword = ownPassword })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetUpAsync(Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SetUpAsync(ownPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await SetUpAsync("yet another password")).StatusCode);
+
+        var me = await DataAsync(await alice.GetAsync("/api/v1/users/me"));
+        Assert.False(me.GetProperty("mustChangePassword").GetBoolean());
+        Assert.Equal("Alice", me.GetProperty("profile").GetProperty("firstName").GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherDevice.GetAsync("/api/v1/users/me")).StatusCode);
+
+        var client = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/sessions", new { userName = "alice", password = Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,
+            (await client.PostAsJsonAsync("/api/v1/sessions", new { userName = "alice", password = ownPassword })).StatusCode);
+    }
+
+    [Fact]
     public async Task SignOutEveryone_ByAUser_Returns403()
     {
         await _factory.CreateClient().PostAsJsonAsync("/api/v1/users", new { userName = "admin", password = Password });
         await ClientFor(await SignInAsync("admin"))
             .PostAsJsonAsync("/api/v1/users", new { userName = "alice", password = Password });
         var user = ClientFor(await SignInAsync("alice"));
+        // Otherwise the 403 below would come from the unfinished setup, not from the role.
+        await FinishSetupAsync(user);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await user.DeleteAsync("/api/v1/sessions")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await user.GetAsync("/api/v1/users/me")).StatusCode);

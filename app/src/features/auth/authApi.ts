@@ -13,6 +13,7 @@ export const authApi = apiSlice.injectEndpoints({
     }),
     getCurrentUser: build.query<ApiResponse<UserDto>, void>({
       query: () => '/users/me',
+      providesTags: ['User'],
     }),
   }),
 });

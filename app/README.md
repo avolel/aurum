@@ -2,8 +2,8 @@
 
 The Aurum web app, built with Expo (a toolkit for building one app that runs on the web, iPhone and
 Android). It runs in a browser today. You sign in, then see the live gold price and its chart, the
-big moves and their explanations, and the economic figures. Anyone can change their own password,
-and an Admin also gets a screen to create and manage users.
+big moves and their explanations, and the economic figures. Anyone can edit their own profile and
+password, and an Admin also gets a screen to create and manage users.
 
 - `app/`: the web addresses. Each route file is one line pointing to a screen.
 - `src/screens/`: the screens themselves.

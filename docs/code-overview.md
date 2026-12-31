@@ -47,6 +47,7 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
   - [What happens on sign-in](#what-happens-on-sign-in)
   - [What happens on every other request](#what-happens-on-every-other-request)
   - [Lock, unlock, deactivate and password changes](#lock-unlock-deactivate-and-password-changes)
+  - [First-login setup and profiles (D-44)](#first-login-setup-and-profiles-d-44)
   - [Why the commands lock rows first](#why-the-commands-lock-rows-first)
   - [Keeping passwords and tokens out of the logs](#keeping-passwords-and-tokens-out-of-the-logs)
   - [What sign-in does not handle](#what-sign-in-does-not-handle)
@@ -293,7 +294,7 @@ and the session store themselves. Its classes are `internal` (hidden outside the
 | `Constants/AppLogColumnLengths.cs` | The size of each `app_logs` text column. The table setup and `AppLogService` both read it, and the service cuts every field to fit, because one value that is too long fails the whole batch. |
 | `Constants/UserRoles.cs`, `Constants/UserStatuses.cs` | The values stored in `users.Role` (`Admin`, `User`) and `users.Status` (`Active`, `Locked`, `Deactivated`). |
 | `Constants/AuthConstants.cs` | The sign-in rules: the `Admin` policy name, passwords of 12 to 128 characters, 5 failed sign-ins before a lock, 15 minutes for an Admin's automatic lock, and 8 hours with no request before a session ends. |
-| `Constants/UserConstants.cs` | The size of each `users` text column: name 64, password hash 256, role and status 16. The table setup and the validators both read it, so a name that is too long gets a 400, not a database error. |
+| `Constants/UserConstants.cs` | The size of each `users` and `user_profiles` text column: user name 64, password hash 256, role and status 16, each profile name 64, email 254. The table setup and the validators both read it, so a name that is too long gets a 400, not a database error. |
 | `Constants/UserErrorMessages.cs` | The messages the sign-in and user endpoints send back. Every refused sign-in gets the same one. |
 | `Entities/AuditableEntity.cs` | Base class that gives every table `CreatedAt` and `UpdatedAt`. |
 
@@ -313,11 +314,12 @@ through its repositories and `IUnitOfWork`, and gets DTOs back. `DbContextBounda
 | `Entities/News/NewsArticle.cs` | One saved news article: feed, headline, link, extract, publish time (`AddNewsArticles`). `NewsImporter` writes it, called by `NewsPollingService`. |
 | `Entities/Logging/AppLog.cs` | One row of the app's own durable log. |
 | `Entities/Users/User.cs` | One account (`AddUsers`). Never deleted. `User.NormalizeUserName` trims a name and puts it in capitals, so "Admin" and " admin" are one account. |
+| `Entities/Users/UserProfile.cs` | One user's name and optional email (`AddUserProfiles`, D-44). At most one per user. |
 | `Repositories/IUnitOfWork.cs` | `IUnitOfWork` and `UnitOfWork`: save changes, or run work inside one database transaction. |
 | `Repositories/Users/IUserRepository.cs` | `IUserRepository` and `UserRepository`: the reads and writes the sign-in and user commands need, including the two that lock a user's row and the one that takes the user-administration lock (section 13). |
 | `Repositories/Prices/` | `IPriceTickRepository`, `IPriceEventRepository` (including the one-statement "save unless too recent", D-18), `IPriceMoveRepository`, `IPriceSourceRepository`. |
 | `Repositories/Explanations/`, `Quota/`, `Macro/`, `News/`, `PastMoves/`, `Logging/` | One repository each: `IExplanationRepository` (the queue: read the waiting rows, count an attempt, save a result, mark failed), `IQuotaWindowRepository` (the counter's raw SQL, D-7), `IMacroRepository`, `INewsArticleRepository`, `IMoveEmbeddingRepository` (the `move_embeddings` SQL, D-33), `IAppLogRepository`. |
-| `Migrations/` | Thirteen migrations: initial schema, extra price-service rows, app logs, price events, dropping the unused `price_sources.IsEnabled` and `price_sources.Priority` columns (one each), the log level column, the release calendar, news articles, users, price moves with their waiting explanations, the store of past moves (written by hand, D-33), and the explanation results (D-36). |
+| `Migrations/` | Fourteen migrations: initial schema, extra price-service rows, app logs, price events, dropping the unused `price_sources.IsEnabled` and `price_sources.Priority` columns (one each), the log level column, the release calendar, news articles, users, price moves with their waiting explanations, the store of past moves (written by hand, D-33), the explanation results (D-36), and user profiles with `MustChangePassword` (D-44). |
 
 Each repository file holds the interface and its class. Reads return DTOs, writes take input
 records, and the fields are copied by hand. A write that a method doesn't save itself is saved by
@@ -437,7 +439,7 @@ section 12).
 | File | What it is |
 |---|---|
 | `Passwords/IPasswordService.cs`, `PasswordService.cs` | `Hash` and `Verify`, using ASP.NET's `PasswordHasher<object>`: the type is never part of the hash, so hashes stored before D-35 still verify. It uses PBKDF2, a hash made slow on purpose and mixed with a random salt (extra random bytes), so two users with one password get different hashes. `Verify` counts "right password, but the hash uses older settings" as right. |
-| `Sessions/ISessionStore.cs`, `RedisSessionStore.cs` | Sessions in Redis: `CreateAsync` (sign in), `GetAndSlideAsync` (check a token and restart its 8 hours), `RevokeAsync` (sign out one session), `RevokeAllAsync` (end all of a user's sessions) and `RevokeOthersAsync` (end all but the caller's). Only the token's hash is stored, never the token. |
+| `Sessions/ISessionStore.cs`, `RedisSessionStore.cs` | Sessions in Redis: `CreateAsync` (sign in), `GetAndSlideAsync` (check a token and restart its 8 hours), `FinishSetupAsync` (first-login setup is done, D-44), `RevokeAsync` (sign out one session), `RevokeAllAsync` (end all of a user's sessions) and `RevokeOthersAsync` (end all but the caller's). Only the token's hash is stored, never the token. |
 
 **`Aurum.App.Application`** — the logic behind the endpoints, and the steps every request passes
 through.
@@ -447,7 +449,7 @@ through.
 | `Prices/` | Four queries, their handlers and input checks (validators) (section 12). The records they return are in `Aurum.App.DTOs`. |
 | `Macro/` | One query, the economic-figures snapshot, with its handler and input check (section 12, D-27). |
 | `Sessions/` | Three commands, `SignInCommand`, `SignOutCommand` and `SignOutEveryoneCommand`, with their handlers and validators. The `SessionDto` reply is in `Aurum.App.DTOs` (section 13). |
-| `Users/` | Four commands (`RegisterCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), two queries (`GetCurrentUserQuery`, and `GetUsersQuery` for the Admin's list, which has no input and so no validator), their handlers and validators, and the request bodies, which stay here because they carry a raw password (D-35). The `UserCommandOutcome` list of results is in `Aurum.App.DTOs` (section 13). |
+| `Users/` | Six commands (`RegisterCommand`, `CompleteSetupCommand`, `SaveOwnProfileCommand`, `ChangeOwnPasswordCommand`, `SetUserPasswordCommand`, `SetUserStatusCommand`), two queries (`GetCurrentUserQuery`, and `GetUsersQuery` for the Admin's list, which has no input and so no validator), their handlers and validators, and the request bodies, which stay here because they carry a raw password (D-35). The `UserCommandOutcome` list of results is in `Aurum.App.DTOs` (section 13). |
 | `PastMoves/` | The store of past moves: the text a move is described with, and the one-off seed from a daily price file (section 8, D-33). The SQL for `move_embeddings` is in `IMoveEmbeddingRepository`, in Data. |
 | `Explanations/` | The explanation pipeline: the worker, one attempt at one move, the background given to the model, and the rules its answer must follow (section 8, D-36). |
 | `Validation/ValidationErrors.cs` | Turns a failed input check into the `Errors` list of an `ApiResponse`. |
@@ -1630,7 +1632,8 @@ Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3)
 | `macro_series`, `macro_observations` | Economic data series and their values. A release figure's `ReleasedAt` is its release's New York time (08:30 for all three today) on its publish date; a daily market figure's is empty. On release morning BLS writes the month's row and FRED's value replaces it later (D-23). | `FredImporter`, called by `MacroPollingService` | `FredImporter`, to compare before it writes; `MacroPollingService`, for each series' newest date; `/api/v1/macro/snapshot` |
 | `macro_releases` | One CPI, jobs or PCE release at its publish time, or one Fed rate decision (`fomc`, 14:00 New York), in UTC. Unique on `(ReleaseCode, ScheduledAt)`. Never deleted, so a date FRED or the Fed later moves stays behind. | `FredImporter.SaveReleaseDatesAsync` and `SaveReleaseTimesAsync`, called by `MacroPollingService` | `MacroPollingService`, to decide when to wake; it skips `fomc` rows (D-26, D-28) |
 | `news_articles` | One gold-related article: `Source` (the feed's code), headline, link, extract (at most 300 characters; null when the feed has none), `PublishedAt` in UTC. **Unique on `Url`, the only duplicate check**, across all feeds. `PublishedAt` is indexed for item 6's time-range search. Rows are never updated or deleted yet. | `NewsImporter`, called by `NewsPollingService` | `NewsImporter`, to find links already saved; `ExplanationPipeline`, for the news around a move (D-29); `/api/v1/explanations/{id}`, for Admins only (D-37) |
-| `users` | One account: `UserName` as typed, `NormalizedUserName` (trimmed, in capitals; **unique**, so "Admin" and "admin" are one account), `PasswordHash`, `Role` (`Admin` or `User`), `Status` (`Active`, `Locked` or `Deactivated`), `FailedLoginCount` (wrong passwords in a row), `LockedUntil` (set only for an Admin's automatic lock) and `DeactivatedAt`. **Never deleted**: deactivation is the end state and can't be undone. | `RegisterCommandHandler`, and the sign-in, password and status handlers through `UserRepository` | `UserRepository`, `GetCurrentUserQueryHandler`, `GetUsersQueryHandler` (section 13) |
+| `users` | One account: `UserName` as typed, `NormalizedUserName` (trimmed, in capitals; **unique**, so "Admin" and "admin" are one account), `PasswordHash`, `Role` (`Admin` or `User`), `Status` (`Active`, `Locked` or `Deactivated`), `FailedLoginCount` (wrong passwords in a row), `LockedUntil` (set only for an Admin's automatic lock), `DeactivatedAt` (empty again after a reactivation) and `MustChangePassword` (true while the password is one an Admin chose, D-44). **Never deleted.** | `RegisterCommandHandler`, and the sign-in, password and status handlers through `UserRepository` | `UserRepository`, `GetCurrentUserQueryHandler`, `GetUsersQueryHandler` (section 13) |
+| `user_profiles` | One user's profile: `FirstName`, `LastName`, and optional `DisplayName` and `Email`. `UserId` is both the key and the link to `users`, so a user has at most one. Emails are not unique. Deleted with its user, which only the tests do (D-44). | `UserRepository.SaveProfileAsync`, called by the setup and profile handlers | `UserRepository`, with the user it belongs to (section 13) |
 
 Sign-in sessions are not in Postgres. They are in Redis, which keeps them in memory only, so
 restarting the Redis container signs everyone out (section 13).
@@ -1697,7 +1700,8 @@ Web request
   → Serilog request log             one console line per request, written when the reply leaves
   → UseCors                         Development only: lets Expo's development server call the API
   → UseAuthentication               reads the token, finds its session in Redis (section 13)
-  → UseAuthorization                no sign-in → 401; Admin-only and not an Admin → 403
+  → UseAuthorization                no sign-in → 401; Admin-only and not an Admin → 403;
+                                    first-login setup not done → 403 (D-44)
   → Controller                      thin: builds a command or query, calls _mediator.Send()
   → LoggingBehavior                 times it, writes a row to app_logs (Warning if over 500ms)
   → ValidationBehavior              runs the FluentValidation rules; throws if any fail
@@ -1865,18 +1869,19 @@ or changing a password ends their sessions at once.
 | Piece | Where | What it does |
 |---|---|---|
 | Accounts | `users` table, `User` entity, `UserRepository` | One row per account. Never deleted (section 11). |
+| Profiles | `user_profiles` table, `UserProfile` entity, `UserRepository` | The person behind the account: names and an optional email (D-44). |
 | Password hashing | `Infrastructure.Auth/Passwords/PasswordService.cs` | ASP.NET's `PasswordHasher<object>`: PBKDF2, a slow hash with a random salt. |
 | Sessions | `Infrastructure.Auth/Sessions/RedisSessionStore.cs` | Creates, checks, extends and ends sessions in Redis. |
 | Checking each request | `Aurum.Api/Auth/SessionAuthenticationHandler.cs` | Reads the token and marks the request as its user. |
-| The rules | `Program.AddSessionAuthentication` | Sign-in needed everywhere by default; the `Admin` policy for Admin-only actions. |
+| The rules | `Program.AddSessionAuthentication` | Sign-in and finished setup needed everywhere by default; the `Admin` policy for Admin-only actions. |
 | The endpoints | `SessionsController`, `UsersController` | Thin, like every controller. The logic is in `Application/Sessions/` and `Application/Users/`. |
 
 What Redis holds, for one user with two sessions:
 
 ```
-aurum:session:{sha256 of token A}   → {"UserId":7,"Role":"User"}   expires 8 h after the last request
-aurum:session:{sha256 of token B}   → {"UserId":7,"Role":"User"}   expires 8 h after the last request
-aurum:user-sessions:7               → set { hash A, hash B }        never expires
+aurum:session:{sha256 of token A}   → {"UserId":7,"Role":"User","SetupPending":false}   expires 8 h after the last request
+aurum:session:{sha256 of token B}   → {"UserId":7,"Role":"User","SetupPending":false}   expires 8 h after the last request
+aurum:user-sessions:7               → set { hash A, hash B }                              never expires
 ```
 
 - **Only the token's SHA-256 hash is stored**, as hex. SHA-256 is a one-way fingerprint, so
@@ -1895,25 +1900,27 @@ from the request body, so a caller can't act as someone else by sending another 
 | Address | Who may call | Answer |
 |---|---|---|
 | `POST /api/v1/sessions` | Anyone | Body `userName`, `password`. **201** with the token and `expiresAt`. **401** for every refusal, with one message, so the reply never says whether the name exists or why it failed. |
-| `DELETE /api/v1/sessions/current` | Signed in | Ends this session only; the user's others stay. **200**. |
+| `DELETE /api/v1/sessions/current` | Signed in, also during setup | Ends this session only; the user's others stay. **200**. |
 | `DELETE /api/v1/sessions` | Admin | Ends every session of every user, other Admins and the caller's other devices included, but keeps the one that sent the request (D-38). **200**. Writes an `AllSessionsEnded` warning row. |
-| `POST /api/v1/users` | Anyone while there are no users; an Admin after that | Body `userName`, `password`, `role` (optional; `User` if left out). **201** with the new user. The first account becomes Admin whatever role it asks for, so someone can manage the rest. After that: **401** with no sign-in, **403** signed in but not an Admin, **409** name already in use (ignoring case). |
-| `GET /api/v1/users` | Admin | **200** with every user (id, name, role, status, creation time), oldest first. Not paged: there are a handful of accounts. |
-| `GET /api/v1/users/me` | Signed in | **200** with id, name, role, status and creation time. |
+| `POST /api/v1/users` | Anyone while there are no users; an Admin after that | Body `userName`, `password`, `role` (optional; `User` if left out). **201** with the new user. The first account becomes Admin whatever role it asks for, so someone can manage the rest. After that: **401** with no sign-in, **403** signed in but not an Admin, **409** name already in use (ignoring case). The password is temporary for every account but the first (D-44). |
+| `GET /api/v1/users` | Admin | **200** with every user, oldest first, each with the same fields as `/users/me`. Not paged: there are a handful of accounts. |
+| `GET /api/v1/users/me` | Signed in, also during setup | **200** with id, name, role, status, creation time, `mustChangePassword`, and `profile` (null until it's filled in). |
+| `PUT /api/v1/users/me/setup` | Signed in, only while setup is pending | Body `newPassword`, `profile`. **200**, and every other session of the user ends. **400** when the new password is the temporary one. **409** when the account is already set up. |
+| `PUT /api/v1/users/me/profile` | Signed in | Body `firstName`, `lastName`, and optional `displayName` and `email`. Creates or replaces the profile. **200**. |
 | `PUT /api/v1/users/me/password` | Signed in | Body `currentPassword`, `newPassword`. **200**, and every other session of the user ends. **400** when the current password is wrong. |
-| `PUT /api/v1/users/{id}/password` | Admin | Body `newPassword`. **200**, and every session of that user ends. **404** for no such user. |
-| `PUT /api/v1/users/{id}/status` | Admin | Body `status`: `Active`, `Locked` or `Deactivated`. **200**. **404** for no such user. **409** when it would lock or deactivate the only active Admin, or the user is already deactivated. |
+| `PUT /api/v1/users/{id}/password` | Admin | Body `newPassword`, a temporary password. **200**, and every session of that user ends. **404** for no such user. |
+| `PUT /api/v1/users/{id}/status` | Admin | Body `status`: `Active`, `Locked` or `Deactivated`. **200**. **404** for no such user. **409** when it would lock or deactivate the only active Admin, or lock or deactivate a user who is already deactivated. `Active` brings a deactivated user back. |
 
-Any of them can also answer **400** when an input check fails: a missing name, or a new password
-shorter than 12 or longer than 128 characters. Register can't use `[Authorize]` for its
+Any of them can also answer **400** when an input check fails: a missing name, an email that isn't
+one, or a new password shorter than 12 or longer than 128 characters. Register can't use `[Authorize]` for its
 "Admin after the first user" rule, because the rule depends on whether the table is empty, so its
 handler decides and returns `Forbidden`. The controller turns that into 401 or 403. A 401 or 403
 from the sign-in rules themselves comes from ASP.NET, with no `ApiResponse` body; a 401 carries
 `WWW-Authenticate: Bearer` to say which kind of sign-in is expected.
 
 Every user command returns a `UserCommandOutcome` (`Done`, `NotFound`, `Forbidden`, `NameTaken`,
-`WrongPassword`, `LastActiveAdmin`, `Deactivated`), and register wraps it in `RegisterResult`
-with the new user. A refusal is a result, not an exception, so the controller picks the status
+`WrongPassword`, `LastActiveAdmin`, `Deactivated`, `SetupNotNeeded`, `SamePassword`), and register
+wraps it in `RegisterResult` with the new user. A refusal is a result, not an exception, so the controller picks the status
 code and the transaction still commits.
 
 ### What happens on sign-in
@@ -1934,7 +1941,7 @@ code and the transaction still commits.
    Anyone else's lasts until an Admin unlocks it. Locking also ends every session the user has and
    writes an `AccountAutoLocked` warning row.
 7. **Right password:** set the failure count to 0, create the session in Redis, and return the
-   token.
+   token. The session also records whether first-login setup is pending.
 
 The handler returns `null` for every refusal, not an exception. An exception would roll back the
 transaction, and with it the failure count, so the five-failure lock would never happen.
@@ -1959,7 +1966,8 @@ own after 8 hours.
 5. **A session:** the request is marked as that user, with three claims (facts attached to the
    signed-in request): `NameIdentifier`, the user id; `Role`; and `sid`, the session's hash, never
    the token. `SessionClaims` reads them back for the controllers. Sign-out uses `sid` to end only
-   this session.
+   this session. While setup is pending, the request gets a `setup_pending` claim instead of `Role`
+   (below).
 
 The role is copied into the session at sign-in, so the `Admin` policy needs no database read.
 Changing a user's role would not reach sessions already open, but no endpoint changes roles yet.
@@ -1969,14 +1977,42 @@ Changing a user's role would not reach sessions already open, but no endpoint ch
 | Command | What changes | Sessions ended |
 |---|---|---|
 | `SetUserStatusCommand` to `Locked` | Status, `LockedUntil` cleared (a lock set by hand never runs out) | All of the user's |
-| `SetUserStatusCommand` to `Deactivated` | Status, `DeactivatedAt` set. Final: any later status change gets 409 | All of the user's |
-| `SetUserStatusCommand` to `Active` | Status, `LockedUntil` cleared, failure count 0 | None (an unlocked user has none) |
-| `SetUserPasswordCommand` (Admin) | New hash | All of the user's, so whoever knew the old password is signed out everywhere |
+| `SetUserStatusCommand` to `Deactivated` | Status, `DeactivatedAt` set. After this only `Active` is accepted; `Locked` and `Deactivated` get 409 | All of the user's |
+| `SetUserStatusCommand` to `Active` | Unlocks or reactivates. Status, `LockedUntil` and `DeactivatedAt` cleared, failure count 0. The password stays the same | None (a locked or deactivated user has none) |
+| `SetUserPasswordCommand` (Admin) | New hash, `MustChangePassword` true. Works on a deactivated user too | All of the user's, so whoever knew the old password is signed out everywhere |
 | `ChangeOwnPasswordCommand` | New hash, after the current password is checked | All but the caller's own session |
+| `CompleteSetupCommand` | New hash, `MustChangePassword` false, and the profile | All but the caller's own session |
 | `SignOutEveryoneCommand` (Admin) | Nothing in `users`; it locks every row | Every user's, but the caller's own session |
 
 **The last active Admin can't be locked or deactivated**, or nobody would be left to unlock anyone.
 The handler counts active Admins before changing anything.
+
+### First-login setup and profiles (D-44)
+
+A password an Admin chose is temporary. `users.MustChangePassword` is true after an Admin creates the
+account or sets its password. It goes back to false when the user finishes setup.
+
+1. **Sign-in** copies the flag into the session in Redis, as `SetupPending`.
+2. **`SessionAuthenticationHandler`** gives each request from that session a `setup_pending` claim and
+   no role.
+3. **The rules in `Program.AddSessionAuthentication`** refuse a request with that claim with a 403.
+   The exceptions are the three endpoints marked `[AllowDuringSetup]`: `GET /users/me`,
+   `PUT /users/me/setup` and `DELETE /sessions/current`.
+4. **`CompleteSetupCommandHandler`** locks the user's row, checks the flag, saves the new password and
+   the profile, and ends the user's other sessions. Last, `FinishSetupAsync` clears `SetupPending`, so
+   the same token now works everywhere.
+
+- **The check is in the default rule, the fallback rule and the `Admin` policy.** `[Authorize]` uses
+  the default rule, so a check in the fallback alone would block nothing.
+- **There is no role during setup** because `POST /users` is open and trusts the role claim alone.
+- **`FinishSetupAsync` writes only if the session still exists**, so it can't bring back one that has
+  just been signed out.
+- **Setup never asks for the current password**, so it must refuse an account that isn't waiting for
+  it (409). Otherwise anyone holding a session could change that account's password.
+
+`SaveProfileAsync` adds or replaces the profile in one SQL statement, so two first saves at once can't
+clash. Names are trimmed, and a blank display name or email is saved as empty. Setup and
+`PUT /users/me/profile` share one validator, `UserProfileValidator`.
 
 ### Why the commands lock rows first
 
@@ -2015,9 +2051,9 @@ The raw token exists in two places only: the sign-in reply and the request that 
 - Lock, unlock, deactivate and password changes each write an ordinary success row with the user id
   and outcome.
 - `TokenNeverLoggedTests` registers, tries a wrong password, fails an input check, signs in, calls a
-  protected endpoint, connects to the hub with `?access_token=`, changes the password, signs out and
-  tries the hub again with the ended token. Then it checks that no `app_logs` row holds the token or
-  any of the four passwords. The last hub attempt matters: a good hub connection writes no log row,
+  protected endpoint, connects to the hub with `?access_token=`, saves a profile, takes a second user
+  through setup, changes the password, signs out and tries the hub again with the ended token. Then
+  it checks that no `app_logs` row holds the token, any of the six passwords or either email. The last hub attempt matters: a good hub connection writes no log row,
   so only the refused one can show a token leaking from the address into the log.
 - **Keep Serilog's `Microsoft.AspNetCore` level at `Warning` or above.** At `Information` the
   framework's own request lines print full addresses to the console, hub tokens included.
@@ -2026,8 +2062,8 @@ The raw token exists in two places only: the sign-in reply and the request that 
 
 - **Limits by address.** Anyone who knows a user name can lock that account with five wrong
   passwords, which also signs its owner out.
-- Refresh tokens (a second token for getting new ones), multi-factor sign-in, email, resetting a
-  forgotten password, and tenants (separate groups of users).
+- Refresh tokens (a second token for getting new ones), multi-factor sign-in, sending or checking
+  email, resetting a forgotten password without an Admin, and tenants (separate groups of users).
 - Wrong current passwords on `PUT /users/me/password` aren't counted toward a lock.
 - A body with a missing field gets ASP.NET's own 400 format, not `ApiResponse`.
 - **If Redis is down, any request that carries a token gets a 500**, and so does a sign-in with the
@@ -2153,9 +2189,11 @@ The sign-in tests, from smallest to largest:
 - `EndpointAuthorizationTests` lists every endpoint that is open without a sign-in and checks the
   list is exactly sign-in, register, the two health checks and the endpoint description. A new
   `[AllowAnonymous]` anywhere fails it, so opening an endpoint has to be done on purpose. It also
-  checks that protected endpoints answer 401 with no token.
+  checks that protected endpoints answer 401 with no token, and 403 while setup is pending, except the
+  three marked `[AllowDuringSetup]`. Another test lists those three, so a fourth has to be added on
+  purpose too (D-44).
 - `TokenNeverLoggedTests` runs a whole session and searches every column of every `app_logs` row for
-  the token and the four passwords it used (section 13).
+  the token, the six passwords and the two emails it used (section 13).
 
 `RssClientTests` reads one real answer from each news feed, saved on 2026-11-21 in
 `Modules/News/`. Investing.com's file has no extracts and writes dates in its own format.
@@ -2256,14 +2294,16 @@ runs in a browser today. Every screen but sign-in needs a signed-in user.
 | `/explanations` | `Explanations.tsx` | Every explanation, with a status filter in the address (`?status=`) |
 | `/explanations/<id>` | `Explanation.tsx` | One explanation in full. Sources for Admins only (D-29). |
 | `/macro` | `Macro.tsx` | The economic-figures snapshot, each figure with its age in days |
-| `/users` | `Users.tsx` | Admins only: every account, with lock, unlock, deactivate, change password, a form to create a user, and sign out everyone else |
-| `/account` | `Account.tsx` | Changing your own password, for everyone. Your other sessions end; this one stays. |
+| `/users` | `Users.tsx` | Admins only: every account with its name and email, with lock, unlock, deactivate, reactivate, change password, a form to create a user, and sign out everyone else |
+| `/account` | `Account.tsx` | Your profile, and changing your own password, for everyone. A new password ends your other sessions; this one stays. |
+| No address of its own | `Setup.tsx` | The first-login form. The `(signed-in)` layout shows it in place of every screen above while `mustChangePassword` is true (D-44). |
 
 ### Where the code lives
 
 - `app/app/` holds the addresses. Each route file is one line pointing to a screen. `/` sends you to
   `/dashboard`, and the `(signed-in)` layout sends you to `/sign-in` if you aren't signed in. That
-  layout also draws the header: the links, the signed-in name and role, and "Sign out". The "Users"
+  layout waits for `/users/me` before it shows a screen, and shows only `Setup.tsx` until setup is
+  done. It also draws the header: the links, the signed-in name and role, and "Sign out". The "Users"
   link shows for Admins only; "Account" shows for everyone. The server refuses those calls from a User anyway (section 13).
 - `app/src/store/aurumStore.ts` is the Redux store, the one place shared data is kept.
 - `app/src/services/api.ts` is the one place that calls the server. Every call sends the token, and
@@ -2284,8 +2324,9 @@ runs in a browser today. Every screen but sign-in needs a signed-in user.
   the list's first page.
 - `app/src/features/macro/macroApi.ts` reads `/api/v1/macro/snapshot` (section 12).
 - `app/src/features/users/usersApi.ts` reads `GET /api/v1/users`, sends the Admin's changes and new
-  users, and your own password change (section 13). A status change or a new user marks the `User`
-  tag out of date, so the list fetches again.
+  users, and your own setup, profile and password change (section 13). A status change, a new user,
+  setup or a saved profile marks the `User` tag out of date, so the list and the signed-in user are
+  fetched again.
 - `app/src/models/` holds TypeScript copies of the server's DTOs. Each names its C# class.
 
 `docs/react-native-web-tutorial.md` walks through every file. `cd app && npm test` runs the app's
@@ -2368,6 +2409,8 @@ address it looked up when it started.
 | Create the first account | `POST /api/v1/users` with a name and a password of 12 or more characters, before anyone else registers. It becomes the Admin. |
 | Try the endpoints in Swagger | Run in Development, sign in with `POST /api/v1/sessions`, copy the `token`, and paste it into the Authorize button. |
 | Unlock an account | As an Admin, press "Unlock" on the `/users` screen, or call `PUT /api/v1/users/{id}/status` with `{"status":"Active"}`. An Admin's automatic lock also lifts itself after 15 minutes. |
+| Bring back a deactivated account | As an Admin, press "Reactivate" on the `/users` screen, or make the same call as for unlocking. The old password works again, so if the account was broken into, change the password first (D-44). |
+| Let an endpoint work before first-login setup | Mark it `[AllowDuringSetup]` and add it to the list in `EndpointAuthorizationTests`. Everything else is refused until setup is done (D-44). |
 | See failed and locked sign-ins | `SELECT "Action", "Details", "CreatedAt" FROM app_logs WHERE "LogType" = 'SecurityLog' ORDER BY "CreatedAt" DESC;` (`AccountAutoLocked`, `InvalidSession`, `AllSessionsEnded`), and `SELECT "UserName", "Status", "FailedLoginCount", "LockedUntil" FROM users;`. |
 | Sign everyone else out | As an Admin, use the button on the `/users` screen, or call `DELETE /api/v1/sessions`. Every session ends but the one that sent it, your own other devices included (D-38). |
 | Sign everyone out, yourself included | `docker compose exec redis redis-cli eval "for _, key in ipairs(redis.call('keys', 'aurum:session:*')) do redis.call('unlink', key) end" 0`. It deletes only the sessions and leaves anything else in Redis alone. |
@@ -2385,7 +2428,7 @@ come from another project, and their names do not exist here. The main gaps:
 | The docs describe | In this repository |
 |---|---|
 | Controllers | Six: four serving seven read endpoints (section 12), and two for sign-in and users (section 13). |
-| Commands, feature repositories, the generic repository | Six feature folders in Application. `Sessions` and `Users` have seven commands between them, each with a validator. Eleven repositories, one per group of tables (section 2). There is no generic repository. |
+| Commands, feature repositories, the generic repository | Six feature folders in Application. `Sessions` and `Users` have nine commands between them, each with a validator. Eleven repositories, one per group of tables (section 2). There is no generic repository. |
 | A store split into `index.ts`, `rootReducer.ts` and `middleware.ts`; a `components/` folder; selector and thunk files; tests in `__tests__/` folders | Redux Toolkit, RTK Query and Expo Router are in use (section 15), in a smaller layout. The store is one file, `store/aurumStore.ts`. There is no `components/` folder and there are no selector or thunk files. Tests sit beside the code they test. |
 | Mapping between database rows and DTOs (the plain classes the API sends) | Done by hand in each repository, in the Data project (D-35). AutoMapper is not used, because every version has an unfixed security advisory. |
 

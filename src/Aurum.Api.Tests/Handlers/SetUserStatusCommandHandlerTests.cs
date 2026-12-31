@@ -42,7 +42,7 @@ public class SetUserStatusCommandHandlerTests
         int failedLogins = 0, DateTimeOffset? lockedUntil = null) =>
         _users.Setup(u => u.GetByIdForUpdateAsync(UserId, It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("row"))
-            .ReturnsAsync(new UserCredentials(UserId, role, status, "hash", failedLogins, lockedUntil));
+            .ReturnsAsync(new UserCredentials(UserId, role, status, "hash", failedLogins, lockedUntil, false));
 
     private Task<UserCommandOutcome> SetAsync(string status, long userId = UserId) =>
         new SetUserStatusCommandHandler(_users.Object, _sessions.Object, _clock)
@@ -102,8 +102,18 @@ public class SetUserStatusCommandHandlerTests
         VerifySessionsEnded();
     }
 
+    [Fact]
+    public async Task Handle_Reactivate_SetsActiveAndClearsFailuresWithoutEndingSessions()
+    {
+        Existing(status: UserStatuses.Deactivated, failedLogins: 3);
+
+        Assert.Equal(UserCommandOutcome.Done, await SetAsync(UserStatuses.Active));
+
+        Assert.Equal((UserStatuses.Active, 0, null), _savedStatus);
+        _sessions.VerifyNoOtherCalls();
+    }
+
     [Theory]
-    [InlineData(UserStatuses.Active)]
     [InlineData(UserStatuses.Locked)]
     [InlineData(UserStatuses.Deactivated)]
     public async Task Handle_DeactivatedUser_ReturnsDeactivatedAndChangesNothing(string status)

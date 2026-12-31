@@ -18,7 +18,8 @@ public sealed class RegisterCommandHandler(IUserRepository users, IPasswordServi
         await users.LockUserAdministrationAsync(ct);
 
         string role;
-        if (!await users.AnyAsync(ct))
+        var isFirstAccount = !await users.AnyAsync(ct);
+        if (isFirstAccount)
         {
             // The first account must be able to manage the rest, whatever role was asked for.
             role = UserRoles.Admin;
@@ -38,7 +39,8 @@ public sealed class RegisterCommandHandler(IUserRepository users, IPasswordServi
         }
 
         var userName = command.UserName.Trim();
-        users.Add(new NewUser(userName, passwords.Hash(command.Password), role));
+        // The first account chose its own password; an Admin chose every other one.
+        users.Add(new NewUser(userName, passwords.Hash(command.Password), role, MustChangePassword: !isFirstAccount));
 
         // Saved here, inside the transaction, because the reply needs the new Id and CreatedAt.
         await unitOfWork.SaveChangesAsync(ct);

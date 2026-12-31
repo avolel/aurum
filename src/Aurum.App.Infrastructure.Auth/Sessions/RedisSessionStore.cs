@@ -8,8 +8,8 @@ using StackExchange.Redis;
 namespace Aurum.App.Infrastructure.Auth.Sessions;
 
 /// <summary>
-/// Two kinds of key: <c>aurum:session:{hash}</c> holds the user id and role, with the idle timeout
-/// as its expiry; <c>aurum:user-sessions:{userId}</c> is the set of that user's hashes, so every
+/// Two kinds of key: <c>aurum:session:{hash}</c> holds the user id, role and whether setup is
+/// pending, with the idle timeout as its expiry; <c>aurum:user-sessions:{userId}</c> is the set of that user's hashes, so every
 /// session can be ended at once.
 /// </summary>
 /// <remarks>
@@ -22,7 +22,7 @@ internal sealed class RedisSessionStore(IConnectionMultiplexer redis, TimeProvid
 
     internal static RedisKey UserSessionsKey(long userId) => $"aurum:user-sessions:{userId}";
 
-    public async Task<CreatedSession> CreateAsync(long userId, string role, CancellationToken ct = default)
+    public async Task<CreatedSession> CreateAsync(long userId, string role, bool setupPending, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -37,7 +37,9 @@ internal sealed class RedisSessionStore(IConnectionMultiplexer redis, TimeProvid
         // the entry, RevokeAllAsync would miss it.
         var transaction = db.CreateTransaction();
         _ = transaction.StringSetAsync(
-            SessionKey(hash), JsonSerializer.Serialize(new StoredSession(userId, role)), AuthConstants.SessionIdleTimeout);
+            SessionKey(hash),
+            JsonSerializer.Serialize(new StoredSession(userId, role, setupPending)),
+            AuthConstants.SessionIdleTimeout);
         _ = transaction.SetAddAsync(userSessions, hash);
         await transaction.ExecuteAsync();
 
@@ -58,7 +60,29 @@ internal sealed class RedisSessionStore(IConnectionMultiplexer redis, TimeProvid
         }
 
         var stored = JsonSerializer.Deserialize<StoredSession>(value.ToString())!;
-        return new ActiveSession(stored.UserId, stored.Role, hash);
+        return new ActiveSession(stored.UserId, stored.Role, hash, stored.SetupPending);
+    }
+
+    public async Task FinishSetupAsync(string sessionHash, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var db = redis.GetDatabase();
+        var value = await db.StringGetAsync(SessionKey(sessionHash));
+        if (value.IsNull)
+        {
+            return;
+        }
+
+        var stored = JsonSerializer.Deserialize<StoredSession>(value.ToString())!;
+
+        // When.Exists: a sign-out since the read above must not be undone by this write.
+        await db.StringSetAsync(
+            SessionKey(sessionHash),
+            JsonSerializer.Serialize(stored with { SetupPending = false }),
+            expiry: null,
+            keepTtl: true,
+            when: When.Exists);
     }
 
     public async Task RevokeAsync(long userId, string sessionHash, CancellationToken ct = default)
@@ -113,5 +137,6 @@ internal sealed class RedisSessionStore(IConnectionMultiplexer redis, TimeProvid
         }
     }
 
-    private sealed record StoredSession(long UserId, string Role);
+    // A session stored before SetupPending existed has no such value, and reads as false.
+    private sealed record StoredSession(long UserId, string Role, bool SetupPending);
 }

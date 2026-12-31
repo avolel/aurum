@@ -726,6 +726,9 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                     b.Property<DateTimeOffset?>("LockedUntil")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("NormalizedUserName")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -760,6 +763,40 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Users.UserProfile", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_profiles", (string)null);
                 });
 
             modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Explanations.Explanation", b =>
@@ -837,9 +874,23 @@ namespace Aurum.App.Infrastructure.Data.Migrations
                     b.Navigation("Source");
                 });
 
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Users.UserProfile", b =>
+                {
+                    b.HasOne("Aurum.App.Infrastructure.Data.Entities.Users.User", null)
+                        .WithOne("Profile")
+                        .HasForeignKey("Aurum.App.Infrastructure.Data.Entities.Users.UserProfile", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Macro.MacroSeries", b =>
                 {
                     b.Navigation("Observations");
+                });
+
+            modelBuilder.Entity("Aurum.App.Infrastructure.Data.Entities.Users.User", b =>
+                {
+                    b.Navigation("Profile");
                 });
 #pragma warning restore 612, 618
         }
