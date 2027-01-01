@@ -30,7 +30,8 @@ public sealed class AppLogDrainService(
         {
             while (await queue.WaitToReadAsync(stoppingToken))
             {
-                await DrainAsync(batch, stoppingToken);
+                // Not stoppingToken: a save cut off by shutdown would drop its batch and all still queued.
+                await DrainAsync(batch);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -38,29 +39,28 @@ public sealed class AppLogDrainService(
             // Shutdown: fall through and write what is still queued.
         }
 
-        // The shutdown token is already cancelled and would cancel these last writes.
-        await DrainAsync(batch, CancellationToken.None);
+        await DrainAsync(batch);
     }
 
     /// <summary>
     /// Writes everything queued right now, in batches. The last batch is written even when short:
     /// waiting for a full one would hold a quiet API's rows in memory indefinitely.
     /// </summary>
-    private async Task DrainAsync(List<NewAppLog> batch, CancellationToken ct)
+    private async Task DrainAsync(List<NewAppLog> batch)
     {
         while (queue.TryRead(out var entry))
         {
             batch.Add(entry);
             if (batch.Count >= MaxBatchSize)
             {
-                await FlushAsync(batch, ct);
+                await FlushAsync(batch);
             }
         }
 
-        await FlushAsync(batch, ct);
+        await FlushAsync(batch);
     }
 
-    private async Task FlushAsync(List<NewAppLog> batch, CancellationToken ct)
+    private async Task FlushAsync(List<NewAppLog> batch)
     {
         if (batch.Count == 0)
         {
@@ -71,7 +71,7 @@ public sealed class AppLogDrainService(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<IAppLogRepository>().AddRange(batch);
-            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken.None);
         }
         catch (Exception ex)
         {

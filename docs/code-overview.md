@@ -1862,6 +1862,8 @@ AppLogQueue (holds up to 10,000) ──► AppLogDrainService
 - **Nothing reaches the console**, so `docker logs` doesn't show the poller. Look in `app_logs`.
 - **While Postgres is down, rows are lost.** The background writer can't save the batch, and only its
   console line about the loss remains. Nothing deletes old rows yet either.
+- **Stopping the app saves the queued rows first.** A save already running is allowed to finish. If
+  the database hangs, Docker stops the app after 10 seconds and the unsaved rows are lost.
 - `AppLogService` cuts every text field to its column size from `AppLogColumnLengths`. One value
   that is too long would fail the whole batch, and every row in it would be lost.
 
@@ -2135,7 +2137,7 @@ Aurum.Api.Tests/
 | `PriceMoveGroupingDatabaseTests` (which move an event lands in, one waiting explanation per move, the open move found after a restart, the rollback) | `PriceMoveGroupingTests` (the joining rule: nested windows, exactly at and past the gap and the length limit, a 1-day event after a gap, a fall after a rise) |
 | `LatestQuoteCacheWarmupTests`, `DeltaEngineWarmupTests` | `PriceQuoteTests`, `SignificanceClassifierTests`, the `*OptionsTests` classes |
 | `FredImporterTests`, `NewsImporterTests` | `FredImporterReleasedAtTests` (a series takes its release's time), `FredReleaseTests` (08:30 New York in winter and summer; each release series in exactly one release), `FomcCalendarTests` (14:00 New York; every date a Wednesday; not a FRED release; when the stale warning starts) |
-| `AppLogDrainServiceTests` | `AppLogServiceTests` (each field cut to its column size) |
+| `AppLogDrainServiceTests` | `AppLogServiceTests` (each field cut to its column size), `AppLogQueueTests` (a full queue reports the row it drops) |
 | `GetPriceHistory…`, `GetPriceEvents…`, `GetPriceSourcesQueryHandlerTests`, `GetMacroSnapshotQueryHandlerTests` | `PricesControllerTests`, `PriceEventsControllerTests`, `MacroControllerTests`, `GetLivePriceQueryHandlerTests`, the `Validators/` classes, and the `Common/` classes except `CorsTests` |
 | `UserRepositoryTests`, `GetCurrentUserQueryHandlerTests`, `GetUsersQueryHandlerTests` (Postgres) | `PasswordServiceTests`, and the handler tests for every sign-in and user command (the repository and session store are faked) |
 | `RedisSessionStoreTests`, `SessionAuthenticationHandlerTests` (Redis) | `SessionsControllerTests`, `UsersControllerTests`, and the validator tests for every command |

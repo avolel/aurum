@@ -1,16 +1,17 @@
 using Aurum.Api.Tests.Infrastructure;
 using Aurum.App.Logging;
 using Aurum.App.DTOs.Logging;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Aurum.Api.Tests.Modules.AppLogs;
 
 /// <summary>
-/// The drain's write timing: rows reach <c>app_logs</c> while the app runs, not only at shutdown.
+/// The drain's write timing: rows reach <c>app_logs</c> while the app runs, and a shutdown loses none.
 /// </summary>
 /// <remarks>
-/// Every test queues fewer rows than a full batch: at exactly a full batch, a drain that only
-/// writes full batches looks correct.
+/// No test queues an exact multiple of a full batch: there, a drain that only writes full batches
+/// looks correct.
 /// </remarks>
 [Collection(PostgresCollection.Name)]
 public class AppLogDrainServiceTests(PostgresFixture fixture) : IAsyncLifetime
@@ -26,10 +27,10 @@ public class AppLogDrainServiceTests(PostgresFixture fixture) : IAsyncLifetime
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private (AppLogDrainService Drain, AppLogQueue Queue) Build()
+    private (AppLogDrainService Drain, AppLogQueue Queue) Build(IInterceptor? interceptor = null)
     {
         // The drain opens a scope per batch, with its own repository and unit of work.
-        var scopes = fixture.CreateScopeFactory();
+        var scopes = fixture.CreateScopeFactory(interceptor: interceptor);
 
         var queue = new AppLogQueue(NullLogger<AppLogQueue>.Instance);
         var drain = new AppLogDrainService(queue, scopes, NullLogger<AppLogDrainService>.Instance);
@@ -157,6 +158,40 @@ public class AppLogDrainServiceTests(PostgresFixture fixture) : IAsyncLifetime
         finally
         {
             await drain.StopAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task StopAsync_DuringASave_WritesEveryRow()
+    {
+        var gate = new SaveGate();
+        var (drain, queue) = Build(gate);
+        Enqueue(queue, 250, "shutdown");
+        await drain.StartAsync(Ct);
+
+        // Stop only once a save is running: any earlier, the final drain writes every row anyway.
+        await gate.Reached.Task.WaitAsync(WaitTimeout);
+        var stopping = drain.StopAsync(Ct);
+        gate.Open.SetResult();
+        await stopping.WaitAsync(WaitTimeout);
+
+        var saved = (await fixture.AppLogsAsTextAsync()).Count(row => row.Contains("shutdown"));
+        Assert.Equal(250, saved);
+    }
+
+    /// <summary>Holds every save until opened, or until the save's own token is cancelled.</summary>
+    private sealed class SaveGate : SaveChangesInterceptor
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Open { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Reached.TrySetResult();
+            await Open.Task.WaitAsync(cancellationToken);
+            return result;
         }
     }
 }

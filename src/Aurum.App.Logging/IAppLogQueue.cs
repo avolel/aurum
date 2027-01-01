@@ -35,7 +35,8 @@ public sealed class AppLogQueue(ILogger<AppLogQueue> logger) : IAppLogQueue
     private readonly Channel<NewAppLog> _channel = Channel.CreateBounded<NewAppLog>(
         new BoundedChannelOptions(Capacity)
         {
-            FullMode = BoundedChannelFullMode.DropWrite,
+            // Not DropWrite: there TryWrite returns true for a dropped row. TryWrite never waits, even in this mode.
+            FullMode = BoundedChannelFullMode.Wait,
             SingleReader = true,
         });
 
