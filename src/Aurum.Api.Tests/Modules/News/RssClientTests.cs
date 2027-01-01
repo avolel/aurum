@@ -118,6 +118,9 @@ public class RssClientTests
     [InlineData("<title>Gold</title><link>https://x.test/a</link>")]                             // no date
     [InlineData("<title>Gold</title><link>https://x.test/a</link><pubDate>yesterday</pubDate>")] // unreadable date
     [InlineData("<title>Gold</title><link>https://x.test/a</link><pubDate>Nov 20, 2026 19:26</pubDate>")] // no zone
+    [InlineData("<title>Gold</title><link>javascript:alert(1)</link>" + GoodDate)]               // would run script
+    [InlineData("<title>Gold</title><link>data:text/html,x</link>" + GoodDate)]                  // not a web page
+    [InlineData("<title>Gold</title><link>/news/gold</link>" + GoodDate)]                        // relative
     public void Parse_UnusableItem_IsSkipped(string item)
     {
         // A good item beside it proves the skip is per item, not the whole feed.

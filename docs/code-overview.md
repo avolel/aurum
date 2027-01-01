@@ -389,7 +389,7 @@ Aurum.App.Infrastructure.Pricing/
 │   └── BlsOptions.cs                   ← `Macro:Bls` settings: web address and key
 ├── News/                               ← gold news; NewsPollingService reads and saves it (D-29)
 │   ├── NewsFeed.cs                     ← the three feeds and their codes, stored as each article's source
-│   ├── RssClient.cs                    ← reads one feed: three exact date formats, HTML removed, cut to fit
+│   ├── RssClient.cs                    ← reads one feed: three exact date formats, http(s) links only, HTML removed, cut to fit
 │   ├── RssRead.cs                      ← one read: the usable articles, how many the feed had, and "none usable"
 │   ├── RssItem.cs                      ← one usable article: headline, link, extract, publish time in UTC
 │   ├── GoldNews.cs                     ← the whole-word keyword check for "gold-related"

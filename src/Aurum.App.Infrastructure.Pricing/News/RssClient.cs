@@ -9,7 +9,8 @@ namespace Aurum.App.Infrastructure.Pricing.News;
 
 /// <summary>
 /// Reads one RSS 2.0 feed and returns its usable items, in feed order, with how many items it held.
-/// Fetch only; the caller filters and saves. An item with no title, no link, a link too long to store, or no readable date is skipped.
+/// Fetch only; the caller filters and saves. An item with no title, no link, a link that
+/// isn't an absolute http(s) address or is too long to store, or no readable date is skipped.
 /// </summary>
 /// <remarks>
 /// <c>System.Xml.Linq</c>, not <c>System.ServiceModel.Syndication</c>: four fields from RSS 2.0 don't
@@ -60,7 +61,9 @@ public partial class RssClient(HttpClient http)
 
             // A cut link is a broken link the unique index would treat as a real one, so skip instead.
             // Real links are ~130 characters (checked 2026-11-21).
+            // Only http(s): a "javascript:" link would run script in any screen that made it clickable.
             if (title.Length == 0 || string.IsNullOrEmpty(link) || link.Length > NewsArticleConstants.MaxUrlLength
+                || !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
                 || !TryParseDate((string?)item.Element("pubDate"), out var publishedAt))
             {
                 continue;
