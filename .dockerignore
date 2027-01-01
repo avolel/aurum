@@ -13,6 +13,8 @@
 
 ops/
 plans/
+app/
+src/Aurum.Api.Tests/
 README.md
 docker-compose.yml
 **/*.md

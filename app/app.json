@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "app",
-    "slug": "app",
+    "name": "Aurum",
+    "slug": "aurum",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
