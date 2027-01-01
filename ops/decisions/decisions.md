@@ -74,6 +74,7 @@ When you add a decision, add a line for it here too.
 - [D-42 — The web app's live connection belongs to the store, not to a screen](#d-42--the-web-apps-live-connection-belongs-to-the-store-not-to-a-screen)
 - [D-43 — The chart breaks its line where there are no prices, not by a market calendar](#d-43--the-chart-breaks-its-line-where-there-are-no-prices-not-by-a-market-calendar)
 - [D-44 — New users replace their temporary password and add a profile first; deactivated accounts can come back](#d-44--new-users-replace-their-temporary-password-and-add-a-profile-first-deactivated-accounts-can-come-back)
+- [D-45 — HTTPS waits until the app leaves this machine](#d-45--https-waits-until-the-app-leaves-this-machine)
 
 ## The machine these decisions were made on
 
@@ -3989,3 +3990,37 @@ Turned down:
   checking a request reads Redis only.
 - **Making every existing user go through setup.** They already chose their passwords, or have used
   them for a while. They can add a profile on the Account page.
+
+## D-45 — HTTPS waits until the app leaves this machine
+
+**DECIDED (2027-01-01).** From GitHub issue #49. No code changes.
+
+**The app runs on plain HTTP for now.** Docker Compose opens every port on `127.0.0.1` only, so other
+machines can't connect, and passwords and sign-in tokens never cross a network.
+
+**Before any port opens wider than `127.0.0.1`:**
+
+- **The outermost proxy handles HTTPS.** A proxy is a server that passes requests on, as nginx does
+  in the `web` container. This one also redirects HTTP to HTTPS and sends HSTS (HTTP Strict
+  Transport Security, a header that tells browsers to use HTTPS only). The API stays on HTTP inside
+  the compose network.
+- **Only that proxy is reachable from the network.** The API, Postgres, Redis and Ollama are not.
+- **nginx refuses host names it doesn't know.** The API can't do this check: nginx calls it as `api`,
+  so it never sees the name the browser used. If the API's `AllowedHosts` setting is narrowed too, it
+  must keep `api` and `localhost`. Without `localhost` the container's health check fails, and `web`
+  never starts.
+- **If `app_logs` needs the browser's address**, every proxy passes it on, and `UseForwardedHeaders`
+  trusts only those proxies. That would replace the part of D-41 that turned it down.
+
+**Known limit: any host name is accepted today.** A harmful site could point its own name at
+`127.0.0.1`, so that my browser treats the app as part of that site (called DNS rebinding). It still
+couldn't read my sign-in token, because the browser keeps `localStorage` separate for each address.
+It could call the endpoints that need no sign-in: sign-in itself, the health checks, and
+`POST /users`, which creates the first Admin while there are no users.
+
+Turned down:
+
+- **`UseHsts` in the API now.** It sends its header only when the API itself sees HTTPS. Behind a
+  proxy the API sees HTTP, so it would do nothing.
+- **`UseHttpsRedirection` in the API.** The proxy does this job. Behind a proxy the API can't tell
+  that the browser already used HTTPS, so it could redirect the same request forever.
