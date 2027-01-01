@@ -322,30 +322,34 @@ project. Create the files and they work.
 before calling the handler and commits it after the handler returns. So any call to an outside web
 service inside a command handler happens while a database transaction is open.
 
+This section is for services a web request may call, such as an email service. Price services and
+`IOllamaClient` are not among them: see "Controllers never call an outside system directly" below.
+
 Put the outside call **before** the database writes. A service that's slow to answer then holds the
 transaction open without also holding any rows locked by writes:
 
 ```csharp
-public async Task<PriceSourceDto> Handle(RefreshPriceSourceCommand request, CancellationToken cancellationToken)
+public async Task<Unit> Handle(SendVerificationEmailCommand request, CancellationToken cancellationToken)
 {
     // 1. Call the outside service first. The transaction is open, but nothing is written yet.
-    var status = await _providerClient.GetAccountStatusAsync(request.SourceCode, cancellationToken);
+    await _emailClient.SendVerificationAsync(request.UserId, cancellationToken);
 
-    // 2. Then change the database. TransactionBehavior saves and commits after the handler returns.
-    var entity = await _repository.GetByCodeAsync(request.SourceCode, cancellationToken);
-    entity!.LastSuccessAt = status.CheckedAt;
+    // 2. Then change the database, through a named repository method (D-35).
+    //    TransactionBehavior commits after the handler returns.
+    await _users.SetVerificationSentAtAsync(request.UserId, _clock.GetUtcNow(), cancellationToken);
 
-    return new PriceSourceDto(entity.Code, entity.LastSuccessAt, entity.LastFailureAt);
+    return Unit.Value;
 }
 ```
 
-`RefreshPriceSourceCommand` and `_providerClient` are made up for the example.
+`SendVerificationEmailCommand`, `_emailClient` and `SetVerificationSentAtAsync` are made up for the
+example. The app sends no email today.
 
 **If database retries are ever switched on, this changes.** `UnitOfWork` runs the transaction inside
 Entity Framework's retry wrapper (its "execution strategy"). Today that wrapper doesn't retry, because
 `DataRegistration.cs` doesn't switch retries on (`EnableRetryOnFailure`). If someone switches them on, a failed
-commit would re-run the *whole handler*, outside call included. Against a service with a small monthly
-request allowance, that's requests spent twice.
+commit would re-run the *whole handler*, outside call included. In this example, the user would get the
+same email twice.
 
 ### Work that only goes into a queue
 
@@ -374,26 +378,12 @@ another page exists. If it does, `NextCursor` is the last row of the page being 
 into a `Cursor` and encoded. On the last page it is null. `GetPriceHistoryQueryHandler` is the example to copy.
 `CursorPage<T>` and `Cursor` are in `src/Aurum.App.SharedKernel/Common/CursorPage.cs`.
 
-### Exception: a controller calling an outside-system client directly
+### Controllers never call an outside system directly
 
-> **Don't use this exception in Aurum.** `docs/best-practices-api.md` says a controller must never go
-> around MediatR to reach Infrastructure code, and that rule wins. This section came from the application
-> these guides were first written for.
-
-As originally written, a controller could use an Infrastructure client directly when all of these
-were true:
-
-- The client is in an `Aurum.App.Infrastructure.*` project and wraps an outside system (an AI model,
-  file storage, email, text messages, another company's API).
-- The controller action only passes the request straight through to that client, with no business rules
-  that would belong in a handler.
-- The client is still received through the constructor (not looked up by hand), and every other
-  controller rule is met: the four attributes, `IAppLogService<T>` for success and error, a
-  `CancellationToken`, and `try`/`catch` returning safe error messages.
-
-It stops applying as soon as logic gathers around the call: checking beyond basic shape, saving to the
-database, coordinating several kinds of entity, or business rules. Then move it into a command and
-handler, and send it through `IMediator` like any other feature.
+A controller only calls `IMediator`. Moving the call into a handler is not enough for a price service
+or `IOllamaClient`: no web request may reach either one. GoldAPI allows about 100 requests a month,
+and one Ollama call can take about 6 minutes (D-30). Do that work in a background job, save the result,
+and have the endpoint read what was saved.
 
 ---
 
