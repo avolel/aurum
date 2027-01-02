@@ -607,6 +607,13 @@ step" nature *is* the protection against two requests slipping through at once, 
 line. The extra read happens once per episode, not once per check, because the timer stops after the
 first refusal.
 
+*Since D-11:* the "once per episode" claims above hold only when every service is out of allowance.
+The timer then catches `AllSourcesFailedException`, logs one error, and waits for the earliest reset.
+If a later service can still answer, the timer keeps going. Each poll that reaches the used-up
+service does the extra read and writes one more row: `BudgetExhausted`, or `ProviderRejected` if the
+service turned the app away. That's about 96 rows a day at the 15-minute interval. I accept that,
+because the read is small and the rows are at the Information level.
+
 The catch: that read happens outside the counting statement. If the service turns the app away, or
 the month rolls over, between the two, the message can be out of date. That's fine for a log line.
 It would be wrong for anything that makes a decision, and the code says so where the read happens.
