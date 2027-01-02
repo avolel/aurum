@@ -196,6 +196,19 @@ public class GetPriceHistoryQueryHandlerTests(PostgresFixture fixture) : IAsyncL
     }
 
     [Fact]
+    public async Task Handle_CursorWithANonZeroOffset_ContinuesFromTheSameMoment()
+    {
+        await fixture.SeedTicksAsync(
+            (SupportedSymbol.Gold, From.AddMinutes(10), 101m, GoldApi),
+            (SupportedSymbol.Gold, From.AddMinutes(20), 102m, GoldApi));
+        var cursor = new Cursor(From.AddMinutes(10).ToOffset(TimeSpan.FromHours(2)), long.MaxValue).Encode();
+
+        var page = await HandleAsync(cursor: cursor);
+
+        Assert.Equal([102m], page.Items.Select(t => t.Mid));
+    }
+
+    [Fact]
     public async Task Handle_WithNoTo_StopsAtTheInjectedClock()
     {
         // Ahead of the fake clock. Visible if the handler reads the wall clock instead, or no bound.

@@ -33,8 +33,9 @@ public readonly record struct Cursor(DateTimeOffset Time, long Id)
         }
 
         var parts = text.Split('|');
+        // To UTC: Npgsql refuses a non-zero offset for timestamptz.
         if (parts.Length != 2
-            || !DateTimeOffset.TryParseExact(parts[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            || !DateTimeOffset.TryParseExact(parts[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var time)
             || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id))
         {
             return false;

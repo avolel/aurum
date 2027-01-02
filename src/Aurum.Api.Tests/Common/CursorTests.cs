@@ -15,6 +15,17 @@ public class CursorTests
     }
 
     [Fact]
+    public void TryDecode_WithANonZeroOffset_ReturnsTheSameMomentInUtc()
+    {
+        var time = new DateTimeOffset(2026, 10, 12, 9, 30, 15, TimeSpan.Zero);
+
+        Assert.True(Cursor.TryDecode(new Cursor(time.ToOffset(TimeSpan.FromHours(2)), 7).Encode(), out var decoded));
+        Assert.Equal(time, decoded.Time);
+        // DateTimeOffset equality ignores the offset, so check it separately.
+        Assert.Equal(TimeSpan.Zero, decoded.Time.Offset);
+    }
+
+    [Fact]
     public void Encode_UsesOnlyQueryStringSafeCharacters()
     {
         var encoded = new Cursor(DateTimeOffset.UnixEpoch, long.MaxValue).Encode();
