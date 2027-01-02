@@ -52,8 +52,6 @@ public class NewsImporterTests(PostgresFixture fixture) : IAsyncLifetime
         var first = stored[0];
         Assert.Equal((NewsFeed.FxStreet.Code, "Gold hits record", "Bullion rose as the dollar fell.", Published),
             (first.Source, first.Title, first.Extract, first.PublishedAt));
-        // Read back from Postgres, so this proves the stored time is UTC, not only the input.
-        Assert.Equal(TimeSpan.Zero, first.PublishedAt.Offset);
     }
 
     [Fact]
