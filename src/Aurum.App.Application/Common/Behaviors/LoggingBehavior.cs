@@ -35,8 +35,9 @@ public sealed class LoggingBehavior<TRequest, TResponse>(
             var elapsed = Stopwatch.GetElapsedTime(started);
 
             // One row either way: DurationMs already says how slow, so a second row would repeat it.
+            // No status: the controller picks it after this returns, and it may not be 200.
             await appLog.LogAsync(
-                LogType.ActionLog, action, details: null, statusCode: 200,
+                LogType.ActionLog, action, details: null, statusCode: null,
                 durationMs: (long)elapsed.TotalMilliseconds,
                 level: elapsed > SlowRequestThreshold ? LogLevel.Warning : LogLevel.Information,
                 ct: cancellationToken);

@@ -38,7 +38,7 @@ public class PipelineBehaviorTests
         new(appLog.Object);
 
     [Fact]
-    public async Task LoggingBehavior_OnSuccess_LogsActionWith200()
+    public async Task LoggingBehavior_OnSuccess_LogsActionWithoutStatus()
     {
         var appLog = new Mock<IAppLogService<TestQuery>>();
         var next = new Next<int>(7);
@@ -47,7 +47,7 @@ public class PipelineBehaviorTests
 
         Assert.Equal(7, result);
         appLog.Verify(l => l.LogAsync(
-            LogType.ActionLog, nameof(TestQuery), null, 200, It.IsAny<long?>(), LogLevel.Information, It.IsAny<CancellationToken>()),
+            LogType.ActionLog, nameof(TestQuery), null, null, It.IsAny<long?>(), LogLevel.Information, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -65,7 +65,7 @@ public class PipelineBehaviorTests
         }, Ct);
 
         appLog.Verify(l => l.LogAsync(
-            LogType.ActionLog, nameof(TestQuery), null, 200, It.Is<long?>(ms => ms >= 500), LogLevel.Warning,
+            LogType.ActionLog, nameof(TestQuery), null, null, It.Is<long?>(ms => ms >= 500), LogLevel.Warning,
             It.IsAny<CancellationToken>()),
             Times.Once);
         appLog.VerifyNoOtherCalls();
