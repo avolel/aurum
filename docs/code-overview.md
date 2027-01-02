@@ -2127,7 +2127,7 @@ Aurum.Api.Tests/
 ├── Modules/AppLogs/           ← the log service's field cutting, and the background writer
 ├── Modules/Auth/              ← PasswordServiceTests, RedisSessionStoreTests, SessionAuthenticationHandlerTests, AuthEndpointsTests, EndpointAuthorizationTests, TokenNeverLoggedTests
 ├── Modules/Users/             ← UserRepositoryTests, including the tests that a second writer waits for each lock
-├── Controllers/               ← one file per controller; the mediator is faked
+├── Controllers/               ← one file per controller, plus CancelledRequestTests for all of them; the mediator is faked
 ├── Handlers/                  ← one file per command or query handler
 ├── Validators/                ← one file per input check
 └── Common/                    ← the paging bookmark, the page-size rules, the pipeline steps, CorsTests, and the
@@ -2152,6 +2152,7 @@ Aurum.Api.Tests/
 | `ExplanationPipelineTests` (`FakeOllamaClient` and a fake clock: each status and reason, attempts and `Failed`, a failed save leaves the row `Waiting` with no causes, the live embedding and the ready message, and what a failure after the save leaves) | `ExplanationWorkerHealthCheckTests` |
 | `ExplanationWorkerTests` (rows waiting at startup are explained, a failing row doesn't hold up the next, a failed save isn't written by the next row, a bug stops the worker and leaves the rows waiting) | |
 | | `PriceHubTests` (a real SignalR client against an in-memory server; under a second) |
+| | `CancelledRequestTests` (every controller: a caller who hangs up is not logged as an error, but a timeout inside the app is a 500. A new action with no row in its table fails a test) |
 | | `FredClientTests` (a fake network; no request reaches FRED) |
 | | `BlsClientTests` (a fake network; no request reaches BLS) |
 | | `MacroPollingServiceTests` (where each refresh starts reading from, which fetches a calendar row gives, which BLS months are new; not the loop itself) |

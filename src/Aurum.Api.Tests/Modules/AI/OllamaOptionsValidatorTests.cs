@@ -1,4 +1,5 @@
 using Aurum.App.Infrastructure.AI.Ollama;
+using Aurum.App.ServiceRegistration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -6,8 +7,8 @@ using Microsoft.Extensions.Options;
 namespace Aurum.Api.Tests.Modules.AI;
 
 /// <summary>
-/// The Ollama settings, bound and checked the way AddAurumOllama does it, so a broken setting fails
-/// at startup and not on item 6's first request.
+/// The Ollama settings, bound and checked by AddAurumOllama itself, so a broken setting fails at
+/// startup and not on item 6's first request.
 /// </summary>
 public class OllamaOptionsValidatorTests
 {
@@ -56,16 +57,26 @@ public class OllamaOptionsValidatorTests
         Assert.Contains("Ollama:Jobs:Embed:ContextWindow must be positive", ex.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("RequestTimeout", "00:00:00", "must be a positive interval")]
+    [InlineData("MaxAttempts", "1", "must be at least 2")]
+    [InlineData("Temperature", "-0.1", "must not be negative")]
+    public void Validate_SettingOutOfRange_Fails(string setting, string value, string message)
+    {
+        var values = Valid();
+        values[$"Ollama:{setting}"] = value;
+
+        var ex = Assert.Throws<OptionsValidationException>(() => Resolve(values));
+        Assert.Contains($"Ollama:{setting} {message}", ex.Message, StringComparison.Ordinal);
+    }
+
     private static OllamaOptions Resolve(Dictionary<string, string?> values)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(config);
-        services.AddOptions<OllamaOptions>()
-            .BindConfiguration(OllamaOptions.SectionName)
-            .ValidateDataAnnotations();
-        services.AddSingleton<IValidateOptions<OllamaOptions>, OllamaOptionsValidator>();
+        services.AddAurumOllama();
 
         using var provider = services.BuildServiceProvider();
         return provider.GetRequiredService<IOptions<OllamaOptions>>().Value;

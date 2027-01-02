@@ -1,4 +1,8 @@
 using Aurum.App.Infrastructure.Pricing;
+using Aurum.App.ServiceRegistration;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Aurum.Api.Tests.Modules.Pricing;
 
@@ -25,5 +29,26 @@ public class PricePollingOptionsTests
         };
 
         Assert.Equal(valid, PricePollingOptions.StaleAfterExceedsPollInterval(options));
+    }
+
+    /// <summary>
+    /// The only guard against a negative interval: the budget check works out a negative number of
+    /// polls and lets it through.
+    /// </summary>
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("-00:15:00")]
+    public void A_non_positive_poll_interval_is_refused(string interval)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection([new("PricePolling:PollInterval", interval)]).Build());
+        services.AddAurumPricing();
+        using var provider = services.BuildServiceProvider();
+
+        var ex = Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredService<IOptions<PricePollingOptions>>().Value);
+
+        Assert.Contains("PricePolling:PollInterval must be set to a positive interval", ex.Message, StringComparison.Ordinal);
     }
 }

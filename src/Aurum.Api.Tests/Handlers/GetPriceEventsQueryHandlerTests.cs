@@ -145,6 +145,29 @@ public class GetPriceEventsQueryHandlerTests(PostgresFixture fixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task Handle_NoEvents_ReturnsAnEmptyPageWithNoCursor()
+    {
+        var page = await HandleAsync(limit: 2);
+
+        Assert.Empty(page.Items);
+        Assert.Null(page.NextCursor);
+    }
+
+    [Fact]
+    public async Task Handle_NoLimit_UsesTheDefaultPageSize()
+    {
+        for (var i = 1; i <= PaginationHelper.DefaultPageSize + 1; i++)
+        {
+            await SeedAsync(T0.AddMinutes(i), 0.31m);
+        }
+
+        var page = await HandleAsync(limit: null);
+
+        Assert.Equal(PaginationHelper.DefaultPageSize, page.Items.Count);
+        Assert.NotNull(page.NextCursor);
+    }
+
+    [Fact]
     public async Task Handle_FiltersBySymbolIgnoringCase()
     {
         await SeedAsync(T0.AddMinutes(10), 0.31m);
