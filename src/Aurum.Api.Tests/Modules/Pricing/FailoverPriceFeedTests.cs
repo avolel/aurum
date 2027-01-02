@@ -350,7 +350,7 @@ public class FailoverPriceFeedTests
         var thrown = await Assert.ThrowsAsync<AllSourcesFailedException>(
             () => feed.GetLatestQuoteAsync(SupportedSymbol.Gold, CancellationToken.None));
 
-        // price_sources.LastFailureReason is nvarchar(512). An unbounded provider message throws
+        // price_sources.LastFailureReason is varchar(512). An unbounded provider message throws
         // 22001 out of SaveChangesAsync and loses the tick fetched in the same unit of work.
         Assert.Equal(512, thrown.Attempts.Single().FailureReason!.Length);
         Assert.Equal(512, circuits.For(Primary).Snapshot().LastFailureReason!.Length);

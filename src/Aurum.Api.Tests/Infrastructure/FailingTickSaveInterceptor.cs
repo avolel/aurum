@@ -14,7 +14,7 @@ public sealed class FailingTickSaveInterceptor(DateTimeOffset failAt) : SaveChan
     // before the throw below has happened.
     private readonly TaskCompletionSource _tripped = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Completes when the failing save is reached, which is the poll's last step.</summary>
+    /// <summary>Completes when the failing save is reached. The throw ends the poll: no publish, no events.</summary>
     public Task Tripped => _tripped.Task;
 
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(

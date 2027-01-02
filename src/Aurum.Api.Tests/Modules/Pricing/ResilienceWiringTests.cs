@@ -105,7 +105,7 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
     [InlineData(1)]
     public async Task Each_retry_attempt_spends_its_own_lease(int maxAttempts)
     {
-        // 500 is retryable, so the pipeline makes all three attempts and gives up.
+        // 500 is retryable, so the pipeline makes every allowed attempt and gives up.
         var transport = new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
 
         await using var provider = BuildProvider(transport, maxAttempts: maxAttempts);
@@ -117,8 +117,8 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
         using var response = await source.FetchAsync(Ct);
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
 
-        // MaxRetryAttempts = 2, so three calls leave the process. Each one is a request the
-        // provider bills, so each one must be a lease.
+        // maxAttempts counts the first call too, so that many leave the process. Each one is a
+        // request the provider bills, so each one must be a lease.
         Assert.Equal(maxAttempts, transport.CallCount);
 
         var (used, _) = await LedgerAsync();

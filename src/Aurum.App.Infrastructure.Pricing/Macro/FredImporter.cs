@@ -12,7 +12,7 @@ namespace Aurum.App.Infrastructure.Pricing.Macro;
 /// <remarks>
 /// Loads, compares in C# and then upserts only the new and changed rows, rather than one raw upsert,
 /// because a changed release value has to be logged with its old value (D-23). Safe only with one writer, which holds while the
-/// app is single-instance and FRED is its only macro writer.
+/// app is single-instance and only <c>MacroPollingService</c>'s one loop calls this, BLS rows included.
 /// </remarks>
 internal sealed class FredImporter(IMacroRepository macro, IUnitOfWork unitOfWork, IAppLogService<FredImporter> logger)
 {

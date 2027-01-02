@@ -67,7 +67,7 @@ public class LatestQuoteCacheTests
     }
 
     /// <summary>
-    /// Decision 3 as a test. What Age is measured from is a one-line choice; without this,
+    /// D-16 as a test. What Age is measured from is a one-line choice; without this,
     /// flipping it to ReceivedAt passes everything and blinds the endpoint to a frozen provider.
     /// </summary>
     [Fact]

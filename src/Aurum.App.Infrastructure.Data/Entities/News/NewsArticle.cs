@@ -19,7 +19,7 @@ public class NewsArticle : AuditableEntity
     /// <summary>The article's link. Unique: the only duplicate check, across all feeds.</summary>
     public string Url { get; set; } = null!;
 
-    /// <summary>Plain text, HTML removed, at most <see cref="MaxExtractLength"/>. Null when the feed has none.</summary>
+    /// <summary>Plain text, HTML removed, at most <see cref="NewsArticleConstants.MaxExtractLength"/>. Null when the feed has none.</summary>
     public string? Extract { get; set; }
 
     /// <summary>The feed's publish time, in UTC.</summary>

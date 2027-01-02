@@ -95,8 +95,8 @@ public class SourceCircuitTests
         // The refinement: expiry leaves the count at FailureThreshold - 1, so the next ordinary
         // attempt IS the probe and one failure is enough to re-open. Resetting the count to zero
         // instead would call a permanently dead provider three times every break — at this
-        // threshold and a 5-minute cadence, every single poll, which is the un-broken behaviour
-        // the circuit exists to stop.
+        // threshold, with the shipped 15-minute poll and 45-minute break, every single poll, which
+        // is the un-broken behaviour the circuit exists to stop.
         circuit.RecordFailure("still down");
         Assert.True(circuit.IsOpen());
 

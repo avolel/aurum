@@ -164,7 +164,7 @@ namespace Aurum.App.Infrastructure.Data.Migrations
             // Hand-written because EF has no model concept for hypertables, and it belongs in
             // the FIRST migration on purpose: create_hypertable on a populated table is a data
             // migration, on an empty one it is a DDL statement. Daily chunks and 30-day hot
-            // retention per §11.
+            // retention.
             //
             // EF's model snapshot knows nothing about any of this, so a later Add-Migration will
             // not try to revert it — but the integration tests must assert it is still in place.

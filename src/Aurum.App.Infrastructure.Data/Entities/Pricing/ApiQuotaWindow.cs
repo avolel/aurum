@@ -10,7 +10,7 @@ public class ApiQuotaWindow : AuditableEntity
 {
     public int Id { get; set; }
 
-    /// <summary>Matches <see cref="Entities.PriceSource.Code"/>, or a news/macro provider code later.</summary>
+    /// <summary>Matches <see cref="PriceSource.Code"/>, or a news/macro provider code later.</summary>
     public string SourceCode { get; set; } = null!;
 
     /// <summary>

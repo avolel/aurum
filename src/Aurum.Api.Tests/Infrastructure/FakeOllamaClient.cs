@@ -4,8 +4,8 @@ using Aurum.App.Infrastructure.AI.Ollama;
 namespace Aurum.Api.Tests.Infrastructure;
 
 /// <summary>
-/// An <see cref="IOllamaClient"/> that answers what a test set up and records every call, so no
-/// test reaches a real Ollama (finding 8). The real client's wire is <c>OllamaClientTests</c>' subject.
+/// An <see cref="IOllamaClient"/> that answers what a test set up and records every call except
+/// <see cref="GetModelInfoAsync"/>, so no test reaches a real Ollama. The real client's wire is <c>OllamaClientTests</c>' subject.
 /// </summary>
 /// <remarks>
 /// A set-up answer is given on every call until it's replaced. A call with nothing set up throws,

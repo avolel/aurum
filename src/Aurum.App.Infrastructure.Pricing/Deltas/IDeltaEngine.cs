@@ -8,8 +8,8 @@ namespace Aurum.App.Infrastructure.Pricing.Deltas;
 /// </summary>
 /// <remarks>
 /// A window's move comes from two real prices spaced close enough to its length, or it is null.
-/// Null means "unknown" and must never be shown as zero (D-17). Public because Application reads
-/// it (D-20).
+/// Null means "unknown" and must never be shown as zero (D-17). Public because the price hub
+/// and its broadcaster in <c>Aurum.Api</c> read it.
 /// </remarks>
 public interface IDeltaEngine
 {

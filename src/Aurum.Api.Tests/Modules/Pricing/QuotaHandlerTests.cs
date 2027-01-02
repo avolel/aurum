@@ -14,7 +14,7 @@ namespace Aurum.Api.Tests.Modules.Pricing;
 /// </summary>
 /// <remarks>
 /// Driven through a real <see cref="HttpClient"/>, which does its own exception handling, to prove
-/// <see cref="QuotaExhaustedException"/> actually reaches the poller's catch clause.
+/// <see cref="QuotaExhaustedException"/> actually reaches <c>FailoverPriceFeed</c>'s catch clause.
 /// </remarks>
 [Collection(PostgresCollection.Name)]
 public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime

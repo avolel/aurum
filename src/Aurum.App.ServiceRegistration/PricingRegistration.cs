@@ -156,7 +156,7 @@ public static class PricingRegistration
             // Outermost: caps the whole retry sequence.
             pipeline.AddTimeout(options.TotalTimeout);
 
-            //Polly refuses zero retries, so one attempt means no retry step (D-15)
+            // Polly refuses zero retries (D-30), so one attempt means no retry step.
             if (resilience.MaxAttempts > 1)
             {
                 pipeline.AddRetry(new HttpRetryStrategyOptions

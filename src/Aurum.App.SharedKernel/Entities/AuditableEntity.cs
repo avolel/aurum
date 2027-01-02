@@ -1,7 +1,7 @@
 namespace Aurum.App.SharedKernel.Entities;
 
 /// <summary>
-/// Audit fields required on every persisted entity (§9.1). <see cref="AurumDbContext"/>
+/// Audit fields required on every persisted entity. <c>AurumDbContext</c>
 /// maintains both timestamps in SaveChanges; callers must not set them.
 /// </summary>
 public abstract class AuditableEntity

@@ -3,7 +3,7 @@ using Aurum.App.Infrastructure.Pricing.Sources;
 namespace Aurum.App.Infrastructure.Pricing.Cache;
 
 /// <summary>
-/// The newest known price per symbol, held in process so <c>/v1/price/live</c> can answer without
+/// The newest known price per symbol, held in process so <c>/api/v1/price/live</c> can answer without
 /// a database read (D-16).
 /// </summary>
 /// <remarks>
