@@ -25,8 +25,6 @@ internal sealed class TickRingBuffer
         _items = new Sample[capacity];
     }
 
-    public int Capacity => _items.Length;
-
     public int Count => _count;
 
     /// <summary>The sample at logical position <paramref name="index"/>; 0 is the oldest.</summary>

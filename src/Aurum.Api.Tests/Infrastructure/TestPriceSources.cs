@@ -11,9 +11,7 @@ internal static class TestPriceSources
 {
     public static IOptions<PriceSourcesOptions> For(
         string sourceCode,
-        int monthlyRequestLimit = 100,
-        QuotaPeriodKind quotaPeriod = QuotaPeriodKind.CalendarMonthUtc,
-        DateTimeOffset? periodAnchor = null)
+        int monthlyRequestLimit = 100)
     {
         var options = new PriceSourcesOptions();
         options.Sources[sourceCode] = new PriceSourceOptions
@@ -22,8 +20,6 @@ internal static class TestPriceSources
             ApiKey = "test-key",
             BaseUrl = new Uri("https://example.invalid/"),
             MonthlyRequestLimit = monthlyRequestLimit,
-            QuotaPeriod = quotaPeriod,
-            PeriodAnchor = periodAnchor,
         };
 
         return Options.Create(options);

@@ -31,14 +31,9 @@ internal sealed class ScriptedPriceSource(string code, Func<PriceQuote> behaviou
         }
     }
 
-    public static ScriptedPriceSource Succeeding(
-        string code, decimal mid = 4_000m, DateTimeOffset? at = null)
-    {
-        var observedAt = at ?? DateTimeOffset.UnixEpoch;
-
-        return new ScriptedPriceSource(code, () => PriceQuote.Normalize(
-            SupportedSymbol.Gold, observedAt, observedAt, null, null, mid, code));
-    }
+    public static ScriptedPriceSource Succeeding(string code, decimal mid = 4_000m) =>
+        new(code, () => PriceQuote.Normalize(
+            SupportedSymbol.Gold, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, null, mid, code));
 
     public static ScriptedPriceSource Throwing(string code, Func<Exception> error) =>
         new(code, () => throw error());

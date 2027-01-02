@@ -57,10 +57,7 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
         // AddLogging for the framework's resilience handler; ListAppLog for QuotaHandler and the sources.
         services.AddLogging(b => b.AddProvider(NullLoggerProvider.Instance));
         services.AddSingleton(typeof(IAppLogService<>), typeof(ListAppLog<>));
-        services.AddSingleton(TestPriceSources.For(
-            SourceCode,
-            monthlyRequestLimit,
-            QuotaPeriodKind.CalendarMonthUtc));
+        services.AddSingleton(TestPriceSources.For(SourceCode, monthlyRequestLimit));
 
         services.AddOptions<PriceFeedResilienceOptions>().Configure(o =>
         {

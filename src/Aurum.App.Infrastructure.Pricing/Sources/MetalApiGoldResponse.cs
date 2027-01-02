@@ -7,9 +7,6 @@ public sealed record MetalApiGoldResponse
     [JsonPropertyName("success")]
     public bool Success { get; init; }
 
-    [JsonPropertyName("base")]
-    public string? Base { get; init; }
-
     // Unix seconds.
     [JsonPropertyName("timestamp")]
     public long? Timestamp { get; init; }
