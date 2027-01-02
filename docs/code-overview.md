@@ -464,6 +464,7 @@ through.
 |---|---|
 | `DataRegistration.cs` | `AddAurumData`: `AurumDbContext`, `IUnitOfWork` and the eleven repositories. The one file outside Data allowed to name the context (D-34). |
 | `ReplyLimits.cs` | `AddReplyLimits`: how long the news, FRED and BLS clients wait for a reply, and the largest reply they accept (D-13). |
+| `TimerInterval.cs` | The startup check on how often each background job runs: more than zero and at most 49 days. .NET timers refuse waits longer than about 49.7 days. |
 | `RedisRegistration.cs` | `AddAurumRedis`: the one `IConnectionMultiplexer`. |
 | `AuthRegistration.cs` | `AddAurumAuthServices`: `PasswordService` and `RedisSessionStore`. |
 | `CqrsRegistration.cs` | `AddAurumCqrs`: MediatR, the validators and the three pipeline steps, in order. |

@@ -35,8 +35,8 @@ public static class PricingRegistration
         services.AddOptions<PricePollingOptions>()
             .BindConfiguration(PricePollingOptions.SectionName)
             .Validate(
-                o => o.PollInterval > TimeSpan.Zero,
-                $"{PricePollingOptions.SectionName}:PollInterval must be set to a positive interval.")
+                o => TimerInterval.IsValid(o.PollInterval),
+                $"{PricePollingOptions.SectionName}:PollInterval {TimerInterval.Rule}")
             .Validate(
                 PricePollingOptions.StaleAfterExceedsPollInterval,
                 $"{PricePollingOptions.SectionName}:StaleAfter must be unset or longer than PollInterval; "

@@ -21,8 +21,8 @@ public static class MacroRegistration
         services.AddOptions<MacroPollingOptions>()
             .BindConfiguration(MacroPollingOptions.SectionName)
             .Validate(
-                o => o.RefreshInterval > TimeSpan.Zero,
-                $"{MacroPollingOptions.SectionName}:RefreshInterval must be set to a positive interval.")
+                o => TimerInterval.IsValid(o.RefreshInterval),
+                $"{MacroPollingOptions.SectionName}:RefreshInterval {TimerInterval.Rule}")
             .Validate<TimeProvider>(
                 (o, clock) => o.HistoryStart < DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime),
                 $"{MacroPollingOptions.SectionName}:HistoryStart must be set to a past date.")

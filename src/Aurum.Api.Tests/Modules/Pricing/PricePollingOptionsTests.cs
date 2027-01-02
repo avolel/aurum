@@ -49,6 +49,6 @@ public class PricePollingOptionsTests
         var ex = Assert.Throws<OptionsValidationException>(
             () => provider.GetRequiredService<IOptions<PricePollingOptions>>().Value);
 
-        Assert.Contains("PricePolling:PollInterval must be set to a positive interval", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("PricePolling:PollInterval must be more than zero and at most 49 days", ex.Message, StringComparison.Ordinal);
     }
 }

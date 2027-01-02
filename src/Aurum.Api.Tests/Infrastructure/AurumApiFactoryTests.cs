@@ -70,6 +70,20 @@ public sealed class AurumApiFactoryTests(PostgresFixture postgres, RedisFixture 
         Assert.Contains("News:Polling:Interval", ex.Message);
     }
 
+    [Theory]
+    [InlineData("PricePolling:PollInterval")]
+    [InlineData("Macro:Polling:RefreshInterval")]
+    [InlineData("News:Polling:Interval")]
+    [InlineData("Explanations:PollInterval")]
+    public void An_interval_too_long_for_a_timer_stops_the_app(string setting)
+    {
+        using var factory = _factory.WithWebHostBuilder(b => b.UseSetting(setting, "60.00:00:00"));
+
+        // Any: a long price interval breaks other settings' checks too, and those arrive as one AggregateException.
+        var ex = Assert.ThrowsAny<Exception>(() => factory.Services);
+        Assert.Contains($"{setting} must be more than zero and at most 49 days.", ex.Message);
+    }
+
     [Fact]
     public async Task Live_price_is_503_until_a_quote_is_held_then_serves_it()
     {

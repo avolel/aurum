@@ -12,8 +12,8 @@ public static class NewsRegistration
         services.AddOptions<NewsPollingOptions>()
             .BindConfiguration(NewsPollingOptions.SectionName)
             .Validate(
-                o => o.Interval > TimeSpan.Zero,
-                $"{NewsPollingOptions.SectionName}:Interval must be set to a positive interval.")
+                o => TimerInterval.IsValid(o.Interval),
+                $"{NewsPollingOptions.SectionName}:Interval {TimerInterval.Rule}")
             .ValidateOnStart();
 
         // Standard retries only, no QuotaHandler: the feeds have no allowance. The feed's absolute URL is

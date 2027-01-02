@@ -12,8 +12,8 @@ public static class ExplanationsRegistration
             .BindConfiguration(ExplanationOptions.SectionName)
             .ValidateDataAnnotations()
             .Validate(
-                o => o.PollInterval > TimeSpan.Zero,
-                $"{ExplanationOptions.SectionName}:PollInterval must be set to a positive interval.")
+                o => TimerInterval.IsValid(o.PollInterval),
+                $"{ExplanationOptions.SectionName}:PollInterval {TimerInterval.Rule}")
             .ValidateOnStart();
 
         // Scoped, and the worker opens a new scope per row: a failed save leaves tracked rows behind.
