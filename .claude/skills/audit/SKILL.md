@@ -124,8 +124,9 @@ Read the rules first, so the code is judged against what the repository says abo
 4. `ops/decisions/decisions.md`, then the rest of `ops/`
 5. Configuration: `docker-compose.yml`, `.env.example`, `appsettings*.json`, `.csproj` files, the
    `Dockerfile`
-6. Backend code, project by project: `SharedKernel`, `Infrastructure.Data` (migrations included),
-   `Logging`, `Infrastructure.Pricing`, `Application`, `Api`
+6. Backend code, project by project: `SharedKernel`, `DTOs`, `Infrastructure.Data` (migrations
+   included), `Logging`, `Infrastructure.Pricing`, `Infrastructure.AI`, `Infrastructure.Auth`,
+   `Application`, `ServiceRegistration`, `Api`
 7. Tests, `src/Aurum.Api.Tests/`
 8. Frontend, everything under `app/` on the list
 
