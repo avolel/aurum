@@ -23,7 +23,7 @@ namespace Aurum.Api.Tests.Infrastructure;
 /// </summary>
 public class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("timescale/timescaledb-ha:pg17")
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("timescale/timescaledb-ha:pg17.10-ts2.29.1@sha256:dec91a38dbd004764365e8a94e4d5a23e590518b798e9ec4fbe834eaeefcc8e3")
         .WithDatabase("aurum_test")
         .WithUsername("aurum")
         .WithPassword("aurum")

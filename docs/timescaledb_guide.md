@@ -4,7 +4,8 @@ TimescaleDB is an add-on for Postgres. It changes how one table, `price_ticks`, 
 Queries against that table are ordinary SQL, and the app reads and writes it through
 Entity Framework (EF) Core, the .NET library that turns C# queries into SQL, like any other table.
 
-The database image is `timescale/timescaledb-ha:pg17` (decision D-3). It ships with TimescaleDB and
+The database image is `timescale/timescaledb-ha`, with Postgres 17. `docker-compose.yml` pins the exact
+build (decision D-3). It ships with TimescaleDB and
 with pgvector, a second add-on kept for the AI search planned in Phase 2.
 
 ## What it does for `price_ticks`

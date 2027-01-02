@@ -1,5 +1,5 @@
 # Build context is the repo root so the solution's project references resolve.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /src
 
 # Restore against the project files alone, so a source-only edit reuses the cached layer.
@@ -35,7 +35,7 @@ COPY src/Aurum.App.SharedKernel/ src/Aurum.App.SharedKernel/
 COPY ops/prompts/ ops/prompts/
 RUN dotnet publish src/Aurum.Api/Aurum.Api.csproj -c Release -o /app/publish --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb AS final
 WORKDIR /app
 # wget backs the compose healthcheck; the aspnet image ships neither it nor curl.
 RUN apt-get update \

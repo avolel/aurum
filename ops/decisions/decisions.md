@@ -211,6 +211,20 @@ ran the "create if it isn't there" statements as a non-admin user on the `pg17` 
 skipped when the add-on exists, and pgvector is refused when it doesn't. The full set of change
 scripts has not been run as a limited user.
 
+**Changed 2027-01-01: every image is now pinned to one exact build.** The `pg17` tag moves when a new
+version is published. By this date it pointed to Postgres 17.12 with TimescaleDB 2.32.3, while my
+machine still ran 17.10 with 2.29.1. A new machine would have got a different database from mine.
+
+Postgres, Redis, both .NET images, Node and nginx now name a version and a digest, which is a
+fingerprint of the image's contents. The version alone isn't enough, because publishers rebuild
+images under the same version. Docker uses the digest; the version is there for people to read.
+Ollama is pinned by version only.
+
+- Postgres and Redis stay on the builds I was already running, so my data didn't move to a new version.
+- The tests name the Postgres and Redis images themselves. Change `PostgresFixture.cs` and
+  `RedisFixture.cs` together with `docker-compose.yml`.
+- The cost: security fixes arrive only when I update a pin by hand.
+
 ## D-4 — A symbol on every price
 
 **DONE.** Every price row has a `Symbol` (default `XAUUSD`, meaning gold priced in US dollars, from
@@ -3820,6 +3834,13 @@ header at all.
 container, so `HttpRequestContextAccessor` sees nginx. Only `app_logs` uses the address. I accept
 that: there's one user, and every port is open on `127.0.0.1` only, so the address tells me nothing.
 The comment in `HttpRequestContextAccessor` says so.
+
+**Added 2027-01-01: nginx no longer logs the sign-in token.** The live price connection carries the
+token in its address (D-31), and nginx was writing the full address to the `web` container's log.
+
+- The access log, one line per request, now leaves out everything after the `?`, for every address.
+- nginx's error lines always hold the full address, and their format can't be changed. So errors under
+  `/hubs/` are not logged at all. A failed connection still shows in the access log as a 502 or 504.
 
 **Not handled:**
 

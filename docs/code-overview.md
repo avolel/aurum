@@ -1625,7 +1625,8 @@ pass. The backups are allowed to run out during a long outage; the counter stops
 
 ## 11. The database
 
-Postgres 17 with two add-ons, in the `timescale/timescaledb-ha:pg17` image (D-3):
+Postgres 17 with two add-ons, in the `timescale/timescaledb-ha` image. `docker-compose.yml` pins the exact
+build, and `PostgresFixture.cs` uses the same one for the tests (D-3):
 
 - **TimescaleDB** stores `price_ticks` split by time behind the scenes, and deletes rows older than
   30 days by dropping whole chunks at once.
@@ -2384,6 +2385,9 @@ healthy, because nginx looks up the name `api` when it starts and won't start wi
 | `/api/…` | `http://api:8080`, unchanged | Never falls back to `index.html`, so an unknown API path is still the API's own 404 in JSON |
 | `/hubs/…` | `http://api:8080`, with the `Upgrade` and `Connection` headers passed on | SignalR's live connection is a WebSocket. Without those headers nginx would drop the switch from HTTP to WebSocket. |
 | Anything else | The file, if one exists, or else `index.html` | Screen addresses such as `/explanations/12` aren't files. `index.html` loads, and the router reads the address and draws the screen, so a reload works on any screen. |
+
+nginx's access log leaves out everything after the `?` in an address, because `/hubs/` carries the
+sign-in token there. Errors under `/hubs/` aren't logged, for the same reason (D-41).
 
 Because every request reaches the API through nginx, `app_logs` records nginx's address, not the
 browser's (D-41). If the `api` container is recreated on its own, restart `web` too: nginx keeps the
