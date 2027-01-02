@@ -738,9 +738,16 @@ setting, because that would change the one statement D-7 says to leave alone, an
 recording what the period started with. To change the current period too, update its row by hand:
 
 ```sql
-UPDATE api_quota_windows SET "RequestLimit" = 10000
+UPDATE api_quota_windows SET "RequestLimit" = 10000, "ProviderRejectedAt" = NULL
 WHERE "SourceCode" = 'goldapi.io' AND "PeriodKey" = '2026-10';
 ```
+
+Clearing `ProviderRejectedAt` matters if GoldAPI already refused a request this period. Until it is
+cleared, the app won't call GoldAPI, whatever the limit says.
+
+Update the row first, then run `docker compose up -d --force-recreate api` and
+`docker compose restart web`. If every source had run out, the price timer is asleep until the
+earliest reset, and only a restart wakes it. Restarting before the update sends it back to sleep.
 
 *Updated by D-9:* "no code depends on the number 100" wasn't true when this was first written. The
 counter had a built-in default of 100 that any service without its own case fell back to. It's true
