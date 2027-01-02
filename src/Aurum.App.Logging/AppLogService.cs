@@ -64,7 +64,7 @@ public sealed class AppLogService<T>(
             Truncate(action, AppLogColumnLengths.MaxActionLength),
             // Stamped now, not at save: the drain writes it later.
             LoggedAt: clock.GetUtcNow(),
-            Source: typeof(T).Name,
+            Source: Truncate(typeof(T).Name, AppLogColumnLengths.MaxSourceLength),
             UserId: Truncate(current.UserId, AppLogColumnLengths.MaxUserIdLength),
             TenantId: Truncate(current.TenantId, AppLogColumnLengths.MaxTenantIdLength),
             IpAddress: Truncate(current.IpAddress, AppLogColumnLengths.MaxIpAddressLength),
