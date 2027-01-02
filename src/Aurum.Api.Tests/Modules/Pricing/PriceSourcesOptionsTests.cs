@@ -445,8 +445,8 @@ public class PriceSourcesOptionsTests
     [Theory]
     [InlineData(10, 3, 2, 36)]  // shipped settings: 30s of attempts + 2s + 4s — why 35s was rejected
     [InlineData(10, 1, 2, 10)]  // no retries, so no backoff at all: the MaxAttempts - 1 edge
-    [InlineData(10, 2, 2, 22)]  // one delay only: linear agrees here, which is why 3 attempts is also needed
-    [InlineData(10, 5, 1, 65)]  // 1 + 2 + 4 + 8 = 15s of backoff: catches a wrong multiplier
+    [InlineData(10, 2, 2, 22)]  // one delay only: constant and linear agree here, so longer rows are needed
+    [InlineData(10, 5, 1, 65)]  // 1 + 2 + 4 + 8 = 15s of backoff: the only row that catches linear (10s)
     [InlineData(10, 3, 0, 30)]  // zero base must neither throw nor go negative
     public void MinimumTotalTimeout_sums_an_exponential_schedule(
         int requestTimeoutSeconds, int maxAttempts, int backoffBaseSeconds, int expectedSeconds)

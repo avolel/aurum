@@ -222,8 +222,8 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
     /// </remarks>
     [Theory]
     [InlineData(200, 3)]  // the original case: two delays, ~600ms
-    [InlineData(100, 4)]  // three delays, ~700ms: a wrong multiplier cannot match all three
-    [InlineData(300, 2)]  // one delay, ~300ms: the edge where linear and exponential agree
+    [InlineData(100, 4)]  // three delays, ~700ms: the only row that catches linear (100, 200, 300)
+    [InlineData(300, 2)]  // one delay, ~300ms: the fewest attempts that still wait
     public async Task Backoff_schedule_matches_what_MinimumTotalTimeout_models(int backoffBaseMs, int maxAttempts)
     {
         var backoffBase = TimeSpan.FromMilliseconds(backoffBaseMs);
@@ -240,8 +240,8 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
         var stamps = transport.Timestamps;
         Assert.Equal(maxAttempts, stamps.Count);
 
-        // Per-gap rather than the total only, so a failure names which delay diverged — and so a
-        // linear backoff, whose first gap is right and second is half, cannot hide inside a total.
+        // Per-gap rather than the total only, so a failure names which delay diverged. Constant
+        // backoff differs from the second gap on, linear only from the third.
         for (var i = 0; i < maxAttempts - 1; i++)
         {
             var observed = Stopwatch.GetElapsedTime(stamps[i], stamps[i + 1]);
