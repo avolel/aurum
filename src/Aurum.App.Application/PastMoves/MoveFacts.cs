@@ -41,8 +41,8 @@ public sealed record MoveFacts(
     }
 
     /// <summary>
-    /// A live move. The size is its biggest event; the time is <c>StartedAt</c>, because the price
-    /// services run about 15 minutes behind (finding 4).
+    /// A live move. The size is its biggest event; the time is <c>StartedAt</c>, because the move
+    /// began before the app noticed it.
     /// </summary>
     public static MoveFacts FromLiveMove(
         PriceMoveDto move, IReadOnlyList<PriceEventDto> events, IReadOnlyList<MacroFigureDto> figures) =>

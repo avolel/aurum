@@ -8,7 +8,7 @@ import { useAppSelector } from '../hooks/useAppSelector';
 import type { WindowCode } from '../models/prices/PriceUpdate.model';
 
 const WINDOWS: WindowCode[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
-const STALE_AFTER_SECONDS = 30 * 60;
+const STALE_AFTER_SECONDS = 2 * 60;
 const RANGES = [
   { code: '1d', label: '1 day', hours: 24 },
   { code: '1w', label: '1 week', hours: 7 * 24 },

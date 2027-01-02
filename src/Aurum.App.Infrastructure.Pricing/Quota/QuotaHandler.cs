@@ -16,6 +16,7 @@ namespace Aurum.App.Infrastructure.Pricing.Quota;
 public class QuotaHandler(
     IServiceScopeFactory scopeFactory,
     string sourceCode,
+    bool tooManyRequestsEndsMonth,
     IAppLogService<QuotaHandler> logger) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -34,7 +35,9 @@ public class QuotaHandler(
 
         var response = await base.SendAsync(request, ct);
 
-        if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.PaymentRequired)
+        // Otherwise a 429 goes back as a failed reply: the source throws, and the circuit counts it (D-48).
+        if (response.StatusCode is HttpStatusCode.PaymentRequired
+            || (response.StatusCode is HttpStatusCode.TooManyRequests && tooManyRequestsEndsMonth))
         {
             response.Dispose();
 

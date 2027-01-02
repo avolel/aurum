@@ -16,14 +16,14 @@ public sealed class PromptTemplateTests : IDisposable
         File.WriteAllText(Path.Combine(_folder.FullName, fileName), text);
 
     [Theory]
-    [InlineData("explain")]
-    [InlineData("check")]
-    public void Load_ShippedPrompt_ReturnsTextAndVersionFromFileName(string name)
+    [InlineData("explain", "v2")]
+    [InlineData("check", "v1")]
+    public void Load_ShippedPrompt_ReturnsTextAndVersionFromFileName(string name, string expectedVersion)
     {
         var (text, version) = PromptTemplate.Load(name);
 
-        Assert.Equal("v1", version);
-        Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "prompts", $"{name}.v1.md")), text);
+        Assert.Equal(expectedVersion, version);
+        Assert.Equal(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "prompts", $"{name}.{expectedVersion}.md")), text);
     }
 
     [Fact]

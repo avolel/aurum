@@ -76,6 +76,8 @@ When you add a decision, add a line for it here too.
 - [D-44 — New users replace their temporary password and add a profile first; deactivated accounts can come back](#d-44--new-users-replace-their-temporary-password-and-add-a-profile-first-deactivated-accounts-can-come-back)
 - [D-45 — HTTPS waits until the app leaves this machine](#d-45--https-waits-until-the-app-leaves-this-machine)
 - [D-46 — The web app installs its packages with pnpm](#d-46--the-web-app-installs-its-packages-with-pnpm)
+- [D-47 — GoldAPI Pro is the only price service, checked every minute](#d-47--goldapi-pro-is-the-only-price-service-checked-every-minute)
+- [D-48 — Each price service says whether "too many requests" ends its month](#d-48--each-price-service-says-whether-too-many-requests-ends-its-month)
 
 ## The machine these decisions were made on
 
@@ -546,6 +548,8 @@ health checks answering OK.
 
 ## D-7 — The request counter
 
+*Updated by D-48:* HTTP 429 marks the month as refused only for services whose plan has a monthly limit.
+
 **DONE.** `PostgresQuotaGovernor` (in `src/Aurum.App.Infrastructure.Pricing/Quota/`) is the request
 counter. The code calls it the "quota governor". `QuotaGovernorTests` and `QuotaHandlerTests` pass.
 
@@ -714,6 +718,8 @@ it gets a "too many requests" answer.
 ---
 
 ## D-8 — Free or paid GoldAPI plan
+
+*Updated by D-47:* I bought GoldAPI's Pro plan, and its limit is now 150,000.
 
 **DECIDED: stay on the free plan during development. Buy the paid plan as a condition of Phase 1 going
 live, before anything customers see ships.**
@@ -891,6 +897,8 @@ about forty lines.
 
 ## D-10 — Where the check interval lives, and whose allowance has to pay for it
 
+*Updated by D-47:* GoldAPI is the primary again, checked every minute, and no backup is switched on.
+
 **DECIDED: there's one check interval for the whole feed, `PricePolling:PollInterval`. Only the
 primary service, meaning the switched-on service with the lowest `Priority` number, has to afford it
 for a whole month. Backups don't, and may run out partway through.**
@@ -972,6 +980,8 @@ pins this down.
 ---
 
 ## D-11 — Three free services instead of the paid plan
+
+*Updated by D-47:* GoldAPI Pro is the only service switched on. The other two stay in the settings, off.
 
 **DECIDED: the fallback list is GoldAPI.io, API Ninjas and MetalpriceAPI, all on free plans, about
 11,100 requests a month in total. Buying GoldAPI's paid plan is still a condition of going live (D-8),
@@ -1178,6 +1188,8 @@ each retry spends allowance. Moving to the next service costs less.
 
 ## D-14 — The fallback list's circuit breaker is my own, not Polly's
 
+*Updated by D-47:* `BreakDuration` is now 3 minutes, and the check interval 1 minute.
+
 **DECIDED: `SourceCircuit` has two states, closed (use the service) and open (skip the service). There's
 one per service, kept in `SourceCircuitStore`, and `FailoverPriceFeed` (the fallback list) drives it.**
 
@@ -1277,6 +1289,8 @@ until a service quietly stops being tried.
 ---
 
 ## D-15 — The startup check counts tries, not checks
+
+*Updated by D-47:* the shipped check interval is now 1 minute, up to 133,920 requests a month against a limit of 150,000.
 
 **DECIDED:**
 
@@ -1409,6 +1423,8 @@ claim are exactly that, whether or not something further down saves the day.
 ---
 
 ## D-16 — The latest price is kept in the app's memory, and its age is worked out when it's read
+
+*Updated by D-47:* prices now arrive every minute, and a price is out of date after 2 minutes.
 
 **DECIDED:**
 
@@ -2134,6 +2150,8 @@ Turned down:
 
 ## D-22 — FRED figures are stored as first published, and FRED stays out of the quota chain
 
+*Updated by D-47:* the price is now checked every minute, so a release-morning move is noticed sooner than described here.
+
 **DECIDED:**
 
 - For figures that come out on a release date (CPI, the consumer price index, and PCE, the
@@ -2383,6 +2401,8 @@ Turned down:
 
 ## D-25 — The app's own log lines go to the database only
 
+*Updated by D-47:* the price timer now adds about 1,440 rows a day, not 96.
+
 **DECIDED:**
 
 - Every class that logged through `ILogger<T>` now logs through `IAppLogService<T>`, so its lines
@@ -2606,6 +2626,8 @@ Turned down:
   for "the Fed decided today".
 
 ## D-29 — News comes from three RSS feeds, is filtered before it's saved, and is read every 15 minutes
+
+*Updated by D-47:* the feeds are now read every 5 minutes, 12 times an hour each.
 
 **DECIDED:**
 
@@ -3063,6 +3085,8 @@ Turned down:
   They come from what the server attached to the request after checking the token.
 
 ## D-32 — Events are grouped into moves by their end times, and each move is explained once
+
+*Updated by D-47:* `MoveJoinGap` stays at 30 minutes, which is now 30 polls, not two.
 
 One real price move saves several events. In one poll the 15-minute and 1-hour windows can both
 cross their thresholds, and the next poll can fire the 15-minute window again. Item 6 explains moves,
@@ -3922,6 +3946,8 @@ Turned down:
 
 ## D-43 — The chart breaks its line where there are no prices, not by a market calendar
 
+*Updated by D-47:* the dashboard's stale limit is now 2 minutes. The chart's gap stays at 30 minutes, so the two no longer match.
+
 **DECIDED (2026-12-29).** Phase 4 item 6. The web chart's rules for which prices it draws and where
 the line breaks.
 
@@ -4085,3 +4111,82 @@ pnpm's version too. The container's build stops if the lockfile doesn't match `p
 
 **Not handled:** `decode-uri-component`, `glob` and `minimatch` still have known security problems.
 Updating within Expo 57 doesn't fix them. They wait for the move to Expo 58, and #51 tracks them.
+
+## D-47 — GoldAPI Pro is the only price service, checked every minute
+
+**DECIDED (2027-01-01).** I now pay for GoldAPI's Pro plan. Its documentation says Pro has no monthly limit
+and allows 5 requests a second per key. The free-plan settings no longer fit.
+
+| Setting | From | To | Why |
+|---|---|---|---|
+| `PricePolling:PollInterval` | 15 minutes | 1 minute | All six price-move windows can now have an answer (D-17). |
+| GoldAPI's `Priority` | 2 | 1 | It's the service I pay for. |
+| GoldAPI's `MonthlyRequestLimit` | 100 | 150,000 | The app needs a number even on an unlimited plan. 31 days × 1,440 checks × 3 tries is 133,920 (D-15). The rest is room for restarts, and the limit still stops a runaway loop. |
+| `Enabled` for API Ninjas and MetalpriceAPI | `true` | `false` | GoldAPI is the only service. Both can be switched back on in `.env`. |
+| `PriceFeedCircuit:BreakDuration` | 45 minutes | 3 minutes | With no backup, a 45-minute break would turn a 3-minute fault into a 45-minute gap (D-14). |
+| `News:Polling:Interval` | 15 minutes | 5 minutes | A move is now explained soon after it starts, so older news would often miss the cause. That is 36 small requests an hour across the three feeds (D-29). |
+| The dashboard's `STALE_AFTER_SECONDS` | 30 minutes | 2 minutes | Twice the check interval, the same as the server's own limit (D-16). |
+
+The explain prompt has a new version, `explain.v2.md`. Version 1 said prices run about 15 minutes behind,
+which was true of API Ninjas.
+
+**Left alone on purpose:**
+
+- **The chart's `GAP_SECONDS` stays at 30 minutes** (D-43). I first kept it because lowering it would break
+  the line between every two stored 15-minute prices. I then recreated the database, so that reason is
+  gone and it can be lowered later. Until then, a gap of up to 30 minutes is drawn as a joined line.
+- **`MoveJoinGap` and `MoveMaxLength`** (D-32). They describe how gold moves, not how often the app
+  checks. A shorter gap would split moves and add explanations.
+- **The thresholds in `Significance:Windows`.** They wait for a week of real one-minute prices.
+
+**Risks I accept:**
+
+1. **One "too many requests" reply could stop prices until the 1st of next month.** *Fixed by D-48.* The
+   app read HTTP 429 as "the month is used up", but on Pro it only means "slow down".
+2. **More moves, and earlier explanations.** The 1-minute and 5-minute windows can now fire, so Ollama gets
+   more work. A move is explained once (D-32), so one that keeps growing keeps its early explanation.
+3. **Release mornings are tighter.** The BLS figures are fetched one minute after release (D-23). A move
+   noticed at 08:31 could be explained just before the figure is saved.
+4. **More rows.** Prices and price log rows each go from 96 to 1,440 a day. Prices are deleted after 30 days.
+   Nothing cleans up `app_logs` (D-25).
+5. **The 4-week chart gets slower over the next month**, up to about 80 page requests of 500 prices.
+
+Follow-ups, not done here: cleaning up `app_logs`, and thinning out the prices on the 4-week chart.
+
+Turned down:
+
+- **Every 30 seconds.** That is shorter than the 40-second `TotalTimeout`, so the app would refuse to start
+  (D-15).
+- **Every 5 minutes.** The 1-minute window would almost never have an answer.
+- **API Ninjas as a backup.** Its free price runs 15 minutes behind, so switching to it mid-move would
+  compare prices from different times. Its 10,000 requests would last about 7 days at this rate.
+
+## D-48 — Each price service says whether "too many requests" ends its month
+
+**DECIDED (2027-01-02).** This fixes risk 1 of D-47.
+
+**The problem.** The app read every HTTP 429 ("too many requests") as "this month's allowance is used up".
+That is right for a free plan. GoldAPI Pro has no monthly limit, only 5 requests a second, so there a 429
+means "slow down". With no backup on, one such reply would have stopped prices until the 1st.
+
+**The fix.** Each service has a setting, `TooManyRequestsEndsMonth`. It is `true` unless set, and `false` for
+GoldAPI in `appsettings.json`. When it is `false`:
+
+- A 429 is an ordinary failure. The month isn't marked as refused, and the timer keeps its schedule.
+- Three failures in a row open the circuit breaker, which stops calling GoldAPI for 3 minutes (D-14). That
+  is the slowing down.
+- It isn't retried within the same check. The request still counts, like any other (D-7).
+
+**HTTP 402 ("payment required") still ends the month for every service.** It means the plan itself has run
+out or lapsed, and asking again won't help.
+
+**If I go back to GoldAPI's free plan, this setting must go back to `true`**, along with the limit and the
+interval.
+
+Turned down:
+
+- **Treating every 429 as "slow down".** It needs no setting. But a free-plan backup that had used up its
+  month would be called again every few minutes until the 1st, and the database would lose its record that
+  the service refused (D-7).
+- **Working it out from the reply**, such as its `Retry-After` header, which says how long to wait. I
+  haven't seen a real 429 from GoldAPI, so I'd be guessing at what it sends.

@@ -66,7 +66,38 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.True(content.Disposed);
     }
 
-    private HttpClient NewClient(HttpMessageHandler inner)
+    /// <summary>
+    /// On a plan with no monthly limit, a 429 comes back as an ordinary reply and the month stays
+    /// open. The request still counts (D-48).
+    /// </summary>
+    [Fact]
+    public async Task Too_many_requests_leaves_the_month_open_when_it_does_not_end_it()
+    {
+        using var client = NewClient(
+            new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests)),
+            tooManyRequestsEndsMonth: false);
+
+        using var response = await client.GetAsync("https://example.invalid/price", Ct);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(new StoredWindow(1, null), Assert.Single(await WindowsAsync()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Payment_required_always_ends_the_month(bool tooManyRequestsEndsMonth)
+    {
+        using var client = NewClient(
+            new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.PaymentRequired)),
+            tooManyRequestsEndsMonth);
+
+        await Assert.ThrowsAsync<QuotaExhaustedException>(() => client.GetAsync("https://example.invalid/price", Ct));
+
+        Assert.NotNull(Assert.Single(await WindowsAsync()).ProviderRejectedAt);
+    }
+
+    private HttpClient NewClient(HttpMessageHandler inner, bool tooManyRequestsEndsMonth = true)
     {
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(_clock);
@@ -82,6 +113,7 @@ public class QuotaHandlerTests(PostgresFixture fixture) : IAsyncLifetime
         var handler = new QuotaHandler(
             provider.GetRequiredService<IServiceScopeFactory>(),
             SourceCode,
+            tooManyRequestsEndsMonth,
             new ListAppLog<QuotaHandler>())
         {
             InnerHandler = inner,

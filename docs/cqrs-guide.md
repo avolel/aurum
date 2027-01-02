@@ -381,8 +381,8 @@ into a `Cursor` and encoded. On the last page it is null. `GetPriceHistoryQueryH
 ### Controllers never call an outside system directly
 
 A controller only calls `IMediator`. Moving the call into a handler is not enough for a price service
-or `IOllamaClient`: no web request may reach either one. GoldAPI allows about 100 requests a month,
-and one Ollama call can take about 6 minutes (D-30). Do that work in a background job, save the result,
+or `IOllamaClient`: no web request may reach either one. Every price request counts
+against a monthly limit, retries included, and one Ollama call can take about 6 minutes (D-30). Do that work in a background job, save the result,
 and have the endpoint read what was saved.
 
 ---

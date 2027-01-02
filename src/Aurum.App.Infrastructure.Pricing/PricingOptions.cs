@@ -73,6 +73,12 @@ public class PriceSourceOptions
     public int MonthlyRequestLimit { get; set; } = 100;
 
     /// <summary>
+    /// Whether HTTP 429 means the month is used up. False for a plan with no monthly limit, where it
+    /// only means "slow down" and is an ordinary fault (D-48). HTTP 402 always ends the month.
+    /// </summary>
+    public bool TooManyRequestsEndsMonth { get; set; } = true;
+
+    /// <summary>
     /// How the provider's quota period rolls. Check the account page, not the docs: a wrong choice
     /// fails silently.
     /// </summary>

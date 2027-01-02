@@ -142,6 +142,29 @@ public class ResilienceWiringTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.NotNull(rejectedAt);
     }
 
+    /// <summary>
+    /// The registration passes the source's setting on, and a "slow down" 429 is not retried: that
+    /// would be three requests in answer to being told to send fewer (D-48).
+    /// </summary>
+    [Fact]
+    public async Task A_slow_down_reply_is_not_retried_and_leaves_the_month_open()
+    {
+        var transport = new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+
+        await using var provider = BuildProvider(transport);
+        // Before the client is made, which is when the registration reads it.
+        provider.GetRequiredService<IOptions<PriceSourcesOptions>>().Value.RequireByCode(SourceCode)
+            .TooManyRequestsEndsMonth = false;
+        using var scope = provider.CreateScope();
+        var source = scope.ServiceProvider.GetRequiredService<WiringProbeSource>();
+
+        using var response = await source.FetchAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(1, transport.CallCount);
+        Assert.Equal((1, null), await LedgerAsync());
+    }
+
     [Fact]
     public async Task A_denied_lease_never_reaches_the_network()
     {

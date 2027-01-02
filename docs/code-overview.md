@@ -63,14 +63,15 @@ Numbers in brackets, like (D-7), point to entries in the [decision log](../ops/d
 
 Aurum tracks the price of gold. It has two parts: a back-end service (an "API", a program other
 programs talk to over the web) and a web app that shows what the service knows. This section is about
-the service; the web app is described at the end of it. Every 15 minutes the service asks an outside price service for the current gold price. If
-that service fails, it tries the next one, and then a third. It saves every price it gets into a
+the service; the web app is described at the end of it. Every minute the service asks GoldAPI, an outside price
+service, for the current gold price. Two backup services can be switched on, and the app tries them in
+order when GoldAPI fails. Both are off today (D-47). It saves every price it gets into a
 Postgres database, keeps the newest price in memory, and works out how much the price has moved over
 the last 1 minute, 5 minutes, 15 minutes, 1 hour, 4 hours and 1 day. When one of those moves is big
 enough to matter, it saves it to the database as a price event. After each saved price it sends the
 price and its moves to every connected app that subscribed to that symbol. It also counts every
-request it sends to each price service, in the database, so it never goes over a service's free
-monthly allowance.
+request it sends to each price service, in the database, so it never goes over the monthly
+limit set for each one.
 
 **Apps can listen for prices, or ask for them.** The live connection is at `/hubs/price` (section
 9). Four ordinary web addresses under `/api/v1` serve the held price, saved prices, saved events and
@@ -91,7 +92,7 @@ explanation can tell that the Fed decided that day (D-28). `/api/v1/macro/snapsh
 each series, with its age (section 12).
 
 **And it collects gold news.** `NewsPollingService` reads three RSS feeds (Investing.com
-commodities, FXStreet and CNBC Finance) at startup and every 15 minutes. It keeps only articles
+commodities, FXStreet and CNBC Finance) at startup and every 5 minutes. It keeps only articles
 whose headline or extract mentions gold or something that moves it, and saves each link once in
 `news_articles` (D-29). Explanations cite them. News has no web address of its own; an Admin sees
 the articles an explanation cites, and nobody else does (D-37).
@@ -115,7 +116,7 @@ make, lettered under the step they belong to: 1a–1c happen inside ①, and 5a�
 
 ```mermaid
 flowchart TD
-    X[Outside price services<br/>API Ninjas, GoldAPI, MetalpriceAPI]
+    X[Outside price services<br/>GoldAPI, plus API Ninjas and<br/>MetalpriceAPI when switched on]
     Q[QuotaHandler<br/>in each service's web client]
     F[FailoverPriceFeed<br/>tries services in order]
     P(((PricePollingService<br/>drives every step)))
@@ -157,7 +158,7 @@ flowchart TD
 | ⑤ | Poller → sender | **Only the symbol** | Nothing | The sender reads the price itself, so the hub's `Subscribe` and the sender build the message the same way (D-19). |
 | 5a–5b | Sender → cache, engine | The symbol | A `LatestQuoteSnapshot` and a `DeltaSnapshot` | Neither snapshot is stored. Each is a new object, built from what is stored plus the clock. |
 | 5c | Sender → apps | One `PriceUpdate`, built by `PriceUpdate.From` | Nothing | The only place pricing records become app messages (section 9). |
-| ⑥ | Poller → engine | The symbol | The `DeltaSnapshot`, built again | **The engine works out the snapshot twice per poll**, at 5b and here. It is cheap: six searches over about 150 prices, once every 15 minutes. |
+| ⑥ | Poller → engine | The symbol | The `DeltaSnapshot`, built again | **The engine works out the snapshot twice per poll**, at 5b and here. It is cheap: six searches over about 2,200 prices, once a minute. |
 | ⑦ | Poller → classifier | The snapshot and the settings | A list of `PriceEvent`s | The classifier only decides which moves count. It has no clock and no database, so it is tested without either. |
 | ⑧ | Poller → database | Each event, through `IPriceEventRepository.InsertUnlessRecentAsync`, then `PriceMoveGrouping.AttachAsync` | The new event's id, or nothing if it was skipped; then its move's id | The insert is skipped if the same window fired within its waiting period (D-18). Each saved event joins a move or opens one, and a new move is queued for explanation (D-32). One poll's events are all kept or all undone. |
 
@@ -340,9 +341,9 @@ Aurum.App.Infrastructure.Pricing/
 ├── PriceSourcesOptionsValidator.cs     ← refuses bad price-service settings at startup
 ├── PriceFeedCircuitOptionsValidator.cs ← refuses bad circuit-breaker settings at startup
 ├── Jobs/
-│   ├── PricePollingService.cs          ← the 15-minute timer; the heart of the app
+│   ├── PricePollingService.cs          ← the one-minute timer; the heart of the app
 │   ├── MacroPollingService.cs          ← the 6-hour FRED refresh, plus the release-morning BLS and FRED reads
-│   └── NewsPollingService.cs           ← reads the three news feeds at startup and every 15 minutes (D-29)
+│   └── NewsPollingService.cs           ← reads the three news feeds at startup and every 5 minutes (D-29)
 ├── Sources/
 │   ├── IPriceSource.cs                 ← "one price service"
 │   ├── GoldApiIoSource.cs              ← GoldAPI
@@ -639,7 +640,7 @@ database, do the same.
 ## 4. One poll, from start to finish
 
 This is the most important flow in the app. `PricePollingService` runs it once at startup and then
-every `PricePolling:PollInterval` (15 minutes by default).
+every `PricePolling:PollInterval` (1 minute as shipped, D-47).
 
 It is shown at two zoom levels. The first diagram is the whole poll, with each service treated as a
 black box. The second opens up the box marked ★ and shows what happens inside one service call.
@@ -649,7 +650,7 @@ Read each one from top to bottom and follow the labelled arrows.
 
 ```mermaid
 flowchart TD
-    A(["⏰ Timer fires"]) --> B["Get the list of services<br/>enabled ones, sorted by Priority<br/><i>api-ninjas → goldapi.io → metalprice-api</i>"]
+    A(["⏰ Timer fires"]) --> B["Get the list of services<br/>enabled ones, sorted by Priority<br/><i>goldapi.io → api-ninjas → metalprice-api<br/>only goldapi.io is switched on today</i>"]
     B --> C{"Any service left<br/>on the list?"}
 
     C -- "yes, take the next one" --> D{"Is its circuit<br/>breaker open?"}
@@ -700,12 +701,12 @@ flowchart TD
     C -- "yes: count 1 request" --> D["Send it over the network<br/><i>this try gets 10 s</i>"]
 
     D --> E{"What did the<br/>service answer?"}
-    E -- "429 or 402<br/>'you are over your limit'" --> F["Mark this month as<br/>refused by the service"]
+    E -- "402, or 429 on a plan<br/>with a monthly limit" --> F["Mark this month as<br/>refused by the service"]
     F --> OUT
     E -- "timeout, network error,<br/>408 or 5xx" --> G{"Tries left, and still<br/>under 40 s in total?"}
     G -- "yes: wait 2 s,<br/>then 4 s" --> B
     G -- "no" --> FAIL(["Return: failure"])
-    E -- "any other error status<br/><i>e.g. 401 bad key</i>" --> FAIL
+    E -- "any other error status<br/><i>e.g. 401 bad key, or 429<br/>from GoldAPI Pro</i>" --> FAIL
     E -- "200 OK" --> H{"Is there a price, and<br/>is it between $100<br/>and $50,000?"}
     H -- "no" --> FAIL
     H -- "yes" --> OK(["Return: the price ✅"])
@@ -727,25 +728,26 @@ costs three requests from its allowance, not one.
 
 ### A worked example: the first service times out
 
-API Ninjas is slow and every try times out. GoldAPI answers on the first try.
+**This needs a backup switched on, and both are off as shipped** (D-47). Here API Ninjas is on. GoldAPI is
+slow and every try times out. API Ninjas answers on the first try.
 
 | # | What happens | Zoom | Requests counted |
 |---|---|---|---|
-| 1 | The timer fires. The list is api-ninjas, goldapi.io, metalprice-api. | 1 | |
-| 2 | api-ninjas: breaker closed, so call it. | 1 | |
-| 3 | Try 1: counter says yes, the request times out after 10 s. Wait 2 s. | 2 | api-ninjas: 1 |
-| 4 | Try 2: counter says yes, times out after 10 s. Wait 4 s. | 2 | api-ninjas: 2 |
-| 5 | Try 3: counter says yes, times out after 10 s. No tries left. Return: failure. | 2 | api-ninjas: 3 |
-| 6 | Back in Zoom 1: "any other failure", so api-ninjas gets **one** failure on its breaker (1 of 3). | 1 | |
-| 7 | goldapi.io: breaker closed. Try 1 answers 200 OK with a price of 4,412.30. | 2 | goldapi.io: 1 |
+| 1 | The timer fires. The list is goldapi.io, api-ninjas. | 1 | |
+| 2 | goldapi.io: breaker closed, so call it. | 1 | |
+| 3 | Try 1: counter says yes, the request times out after 10 s. Wait 2 s. | 2 | goldapi.io: 1 |
+| 4 | Try 2: counter says yes, times out after 10 s. Wait 4 s. | 2 | goldapi.io: 2 |
+| 5 | Try 3: counter says yes, times out after 10 s. No tries left. Return: failure. | 2 | goldapi.io: 3 |
+| 6 | Back in Zoom 1: "any other failure", so goldapi.io gets **one** failure on its breaker (1 of 3). | 1 | |
+| 7 | api-ninjas: breaker closed. Try 1 answers 200 OK with a price of 4,412.30. | 2 | api-ninjas: 1 |
 | 8 | Save to memory, then to the database. | 1 | |
 
 That poll took about 36 seconds and spent 4 requests. It saves these two rows in `app_logs` (the
 `Details` column; price and lag made up). The first is at the `Warning` level:
 
 ```
-Primary api-ninjas did not serve this poll; goldapi.io did after api-ninjas -> goldapi.io.
-Tick XAUUSD mid=4412.30 from goldapi.io, 640ms stale.
+Primary goldapi.io did not serve this poll; api-ninjas did after goldapi.io -> api-ninjas.
+Tick XAUUSD mid=4412.30 from api-ninjas, 640ms stale.
 ```
 
 Step 6 is worth noticing: **three failed tries count as one breaker failure.** The breaker sees whole
@@ -813,14 +815,15 @@ What a healthy start and first poll save in `app_logs` (the `Details` column of 
 `Information` level):
 
 ```
-Primary api-ninjas at 00:15:00: 2976 polls, up to 8928 of 10000 requests per period.
-Backup goldapi.io: 100 requests = 1.0 days of full outage coverage at one try per poll, 0.3 at 3.
-Backup metalprice-api: 1000 requests = 10.4 days of full outage coverage at one try per poll, 3.5 at 3.
-Warmed XAUUSD from stored tick: api-ninjas, observed 2026-10-06T14:00:00Z, 00:12:31 old.
-Warmed XAUUSD price history: 144 of 144 stored ticks since 2026-10-05T02:12:31Z.
+Primary goldapi.io at 00:01:00: 44640 polls, up to 133920 of 150000 requests per period.
+Warmed XAUUSD from stored tick: goldapi.io, observed 2026-10-06T14:12:00Z, 00:00:31 old.
+Warmed XAUUSD price history: 2160 of 2160 stored ticks since 2026-10-05T02:12:31Z.
 Price event XAUUSD 15m Up 0.452100% (magnitude >= 0.40%).
-Tick XAUUSD mid=4412.30 from api-ninjas, 812ms stale.
+Tick XAUUSD mid=4412.30 from goldapi.io, 812ms stale.
 ```
+
+Each switched-on backup adds a "Backup" line, which says how many days it could cover on its own. No
+backup is on, so there are none here.
 
 The "Price event" line only appears on a poll where a move crossed its threshold and was saved. It is
 written once the poll's events and moves are saved, so it comes before the `Tick` line, which ends
@@ -849,8 +852,8 @@ A source class does one thing: send one web request, read the answer, and turn i
 | | `ApiNinjasSource` | `GoldApiIoSource` | `MetalPriceApiSource` |
 |---|---|---|---|
 | Code | `api-ninjas` | `goldapi.io` | `metalprice-api` |
-| Tried | 1st (`Priority: 1`) | 2nd (`Priority: 2`) | 3rd (`Priority: 3`) |
-| Free allowance (setting) | 10,000 a month | 100 a month | 1,000 a month |
+| Tried | 2nd (`Priority: 2`), off as shipped | 1st (`Priority: 1`) | 3rd (`Priority: 3`), off as shipped |
+| Monthly limit (setting) | 10,000, the free plan's | 150,000, my own cap: the Pro plan has no limit (D-47) | 1,000, the free plan's |
 | Web address | `v1/goldprice` | `api/XAU/USD` | `v1/latest?base=XAU&currencies=USD` |
 | How it sends its key | `X-Api-Key` header | `x-access-token` header | `api_key` added to the web address by `QueryKeyAuthHandler` |
 | Gives buy/sell prices? | No, one price | Yes | No, one price |
@@ -956,7 +959,7 @@ Read it from the outside in:
 afterwards, so it has two limits of its own (D-13):
 
 - **Time:** `TotalTimeout` plus 5 seconds. If a service sends headers and then goes silent, the read is
-  cancelled and the app tries the next service.
+  cancelled and the app tries the next service, if one is switched on.
 - **Size:** 64 KB. A larger reply is refused.
 
 Neither failure is retried, so neither spends more of the allowance. The news, FRED and BLS clients
@@ -994,19 +997,20 @@ schedule; random waits would make that number wrong.
 
 ## 7. The request counter (quota governor)
 
-GoldAPI's free plan allows about 100 requests a month. A counter that only lives in memory resets
-whenever the app restarts, so it could spend a month's allowance in an afternoon of restarts. The
-app's counter lives in the database instead, in the `api_quota_windows` table.
+Each price service has a monthly request limit in the settings. GoldAPI's Pro plan has no limit of its
+own, so its 150,000 is a cap I chose to stop a runaway loop (D-47). The backups' limits are their free
+plans' real ones. A counter that only lives in memory resets whenever the app restarts, so it could
+spend a month's allowance in an afternoon of restarts. The app's counter lives in the database instead, in the `api_quota_windows` table.
 
 **One row per service per period.** A period is a calendar month for all three services today, so
-the row for API Ninjas in October 2026 has `PeriodKey = '2026-10'`.
+the row for GoldAPI in January 2027 has `PeriodKey = '2027-01'`.
 
 | Column | Meaning |
 |---|---|
 | `SourceCode`, `PeriodKey` | Which service, which month. Unique together. |
 | `RequestLimit` | The allowance, copied from settings when the row is created. |
 | `RequestsUsed` | How many requests the app has sent. Only ever goes up. |
-| `ProviderRejectedAt` | Set when the service itself said "you're over" (HTTP 429 or 402). |
+| `ProviderRejectedAt` | Set when the service itself said "you're over" (HTTP 402, or HTTP 429 when `TooManyRequestsEndsMonth` is true). |
 | `PeriodStartsAt`, `PeriodEndsAt` | When the period began and when the allowance comes back. |
 
 ### How `QuotaHandler` uses it
@@ -1020,7 +1024,8 @@ if (!lease.Granted)
 
 var response = await base.SendAsync(request, ct);              // send it
 
-if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.PaymentRequired)
+if (response.StatusCode is HttpStatusCode.PaymentRequired
+    || (response.StatusCode is HttpStatusCode.TooManyRequests && tooManyRequestsEndsMonth))
 {
     await governor.ReportProviderRejectionAsync(sourceCode, ct);   // the service says the app is out
     throw new QuotaExhaustedException(sourceCode, status.ResetsAt);
@@ -1059,8 +1064,13 @@ leave a gap between the check and the save where both could slip through. **Do n
 ### Reading the table
 
 `Limit - Used` is **not** always what is left. If `ProviderRejectedAt` is set, nothing is left,
-whatever the count says. A row reading "40 used of 100, rejected" is deliberate: it is the only
+whatever the count says. A row reading "4,000 used of 150,000, rejected" is deliberate: it is the only
 evidence that the app's count and the service's count disagree.
+
+**HTTP 429 ("too many requests") means different things on different plans** (D-48). On a free plan the
+month is used up, so the row is marked and the app stops asking. On GoldAPI Pro it only means "slow
+down", so the app treats it as an ordinary failure: the row isn't marked, and three in a row open the
+circuit breaker. Each service's `TooManyRequestsEndsMonth` setting says which one applies.
 
 ---
 
@@ -1080,14 +1090,15 @@ failing.
           3 failures in a row
  CLOSED ───────────────────────► OPEN  (service skipped, not called)
    ▲                               │
-   │ next try succeeds             │ 15 minutes pass (BreakDuration)
+   │ next try succeeds             │ 3 minutes pass (BreakDuration)
    │                               ▼
    └──────────────────────── CLOSED again, but one failure away from OPEN
 ```
 
 - Settings: `PriceFeedCircuit:FailureThreshold` (default 3) and `PriceFeedCircuit:BreakDuration`
-  (default 15 minutes). `appsettings.json` sets `BreakDuration` to 45 minutes. It does not set
-  `FailureThreshold`, so the code's default of 3 applies.
+  (default 15 minutes). `appsettings.json` sets `BreakDuration` to 3 minutes, so a failing
+  service sits out two or three polls. With no backup on, there is no price during that time (D-47). It
+  does not set `FailureThreshold`, so the code's default of 3 applies.
 - After a break, the next normal poll is the test. One more failure re-opens it at once.
 - Only failures the feed sees count: bad answers, network errors, timeouts. Running out of allowance
   does not count.
@@ -1107,7 +1118,7 @@ Holds the newest price per symbol so `/api/v1/price/live` can answer without rea
 public sealed record LatestQuoteSnapshot(
     LatestQuote Value,   // the price, whether a backup supplied it, which services were tried
     TimeSpan Age,        // now − the time the service says the price was taken
-    bool IsStale);       // Age > StaleAfter (default: twice PollInterval, so 30 minutes)
+    bool IsStale);       // Age > StaleAfter (default: twice PollInterval, so 2 minutes)
 ```
 
 Rules worth knowing:
@@ -1163,7 +1174,7 @@ public sealed record WindowDelta(
     double? Volatility,               // spread of step-to-step changes; null below 5 prices
     int SampleCount,
     bool CrossSource,                 // Start and End came from different services
-    string StartSourceCode,           // e.g. "api-ninjas"; saved on events
+    string StartSourceCode,           // e.g. "goldapi.io"; saved on events
     string EndSourceCode);
 ```
 
@@ -1171,8 +1182,9 @@ Each `Sample` stores only a small per-process number for its service, to keep it
 engine turns that number back into the service's code when it builds a `WindowDelta`, because an
 event row needs the real code.
 
-**With the shipped 15-minute poll, the 1m and 5m windows are almost always `null`.** That is
-correct, not a bug: two prices 15 minutes apart cannot tell you about a 1-minute move.
+**With the shipped 1-minute poll, every window can have an answer.** The 1m window may still be `null` now
+and then. Its newest price must be at most 30 seconds old, and its start price at most 30 seconds
+earlier than "a minute ago", so one late or missed price is enough to empty it.
 
 `CrossSource` is a warning, not a correction. Two services can disagree by a few dollars, so a move
 measured across a switch from one to another may be partly that gap.
@@ -1246,7 +1258,7 @@ Things to know:
 ### From saved events to one move (`PriceMoveGrouping`)
 
 One real price move saves several events: the 15-minute and 1-hour windows in one poll, then the
-15-minute window again on the next. Item 6 explains moves, not events, so each saved event is put
+15-minute window again once its waiting period ends. Item 6 explains moves, not events, so each saved event is put
 into a move, a row in `price_moves` (D-32).
 
 `PriceMoveGrouping.Joins` is the rule. Like the classifier, it is a plain function with no clock and
@@ -1254,7 +1266,7 @@ no database. An event joins the newest move with the same symbol **and the same 
 hold:
 
 ```
-event.WindowEndedAt − move.LastEventAt  <= MoveJoinGap     (30 minutes: two polls)
+event.WindowEndedAt − move.LastEventAt  <= MoveJoinGap     (30 minutes)
 event.WindowEndedAt − move.FirstEventAt <= MoveMaxLength   (2 hours)
 ```
 
@@ -1493,7 +1505,7 @@ with a small letter; some fields left out):
 {
   "symbol": "XAUUSD",
   "quote": { "mid": 4010, "bid": null, "ask": null, "observedAt": "2026-06-01T12:00:00+00:00",
-             "sourceCode": "api-ninjas", "isFallback": false, "age": "00:00:00", "isStale": false },
+             "sourceCode": "goldapi.io", "isFallback": false, "age": "00:00:00", "isStale": false },
   "windows": {
     "1m": null, "5m": null,
     "15m": { "deltaPercent": 0.25, "deltaAbsolute": 10, "sampleCount": 2, "crossSource": false },
@@ -1547,16 +1559,16 @@ and `Ollama__Jobs__Embed__Model`), and `PastMoves__SeedFile`. Anything else is c
 |---|---|---|---|
 | `ConnectionStrings` | `DefaultConnection` | not set — **must be set** | The database. Compose fills it from `.env`'s `ConnectionStrings__Aurum`. `appsettings.json` has no connection string. |
 | `Redis` | `ConnectionString` | not set — **must be set**; compose sets `redis:6379` | Where sign-in sessions are kept. `.env` may set `Redis__ConnectionString`; compose uses `redis:6379`, its own Redis service, when it doesn't. The compose Redis listens on 127.0.0.1:6379 only and keeps no data on disk. The sign-in rules themselves (5 failures, 8 hours and so on) are constants in `AuthConstants`, not settings. |
-| `PriceSources:<Name>` | `SourceCode`, `ApiKey`, `BaseUrl`, `Priority`, `Enabled`, `MonthlyRequestLimit`, `QuotaPeriod`, `RequestTimeout`, `TotalTimeout` | see `appsettings.json` | One entry per service. `<Name>` is a friendly key (`GoldApiIo`); `SourceCode` is what the code matches on. |
-| `PricePolling` | `PollInterval`, `StaleAfter` | 15 min, unset (= 30 min) | How often to poll; when the cached price counts as old. |
+| `PriceSources:<Name>` | `SourceCode`, `ApiKey`, `BaseUrl`, `Priority`, `Enabled`, `MonthlyRequestLimit`, `TooManyRequestsEndsMonth`, `QuotaPeriod`, `RequestTimeout`, `TotalTimeout` | see `appsettings.json` | One entry per service. `<Name>` is a friendly key (`GoldApiIo`); `SourceCode` is what the code matches on. |
+| `PricePolling` | `PollInterval`, `StaleAfter` | 1 min, unset (= 2 min) | How often to poll; when the cached price counts as old. |
 | `PriceFeed:Resilience` | `MaxAttempts`, `RetryBackoffBase` | 3, 2 seconds | Tries per request, and the first wait between them. |
-| `PriceFeedCircuit` | `FailureThreshold`, `BreakDuration` | 3, 45 min (`appsettings.json`; the code's own default is 15 min) | The circuit breaker. |
+| `PriceFeedCircuit` | `FailureThreshold`, `BreakDuration` | 3, 3 min (`appsettings.json`; the code's own default is 15 min) | The circuit breaker. |
 | `DeltaEngine` | `MaxSamplesPerSymbol`, `ToleranceFraction`, `MinSamplesForVolatility` | 8,640, 0.5, 5 | Price-move memory size and rules. |
 | `Significance` | `ThresholdProfile`, `CrossSourceMagnitudeMultiplier`, `MoveJoinGap`, `MoveMaxLength`, `Windows:<code>:MinPercent`, `Windows:<code>:Cooldown` | `default-v1`, 2.0, 30 minutes, 2 hours, see below | Which moves become events, and how long a window stays quiet after one. `MoveJoinGap` and `MoveMaxLength` decide which events are grouped into one move (section 8, D-32). They are not secrets, so they have no compose line. |
 | `Macro:Fred` | `BaseUrl`, `ApiKey` | `https://api.stlouisfed.org/fred/`, blank — **must be set** | FRED, for economic figures. `BaseUrl` must end in a slash, or the request path replaces `/fred`. Compose fills the key from `.env`'s `Macro__Fred__ApiKey`. |
 | `Macro:Bls` | `BaseUrl`, `ApiKey` | `https://api.bls.gov/publicAPI/v2/`, blank — **must be set** | BLS, for the newest month of CPI and jobs figures on release morning (D-23). `BaseUrl` must end in a slash, or the request path replaces `/v2`. Compose fills the key from `.env`'s `Macro__Bls__ApiKey`. |
 | `Macro:Polling` | `RefreshInterval`, `HistoryStart` | 6 hours, `2006-01-01` | How often `MacroPollingService` refreshes FRED. `HistoryStart` is where a series with no saved rows starts; a series that has rows re-reads from 60 days before its newest one. |
-| `News:Polling` | `Interval` | 15 minutes | How often `NewsPollingService` reads the three feeds, counted from the end of the last pass. Only in `appsettings.json`: the feeds need no key, so there's no `.env` or compose line (D-29). |
+| `News:Polling` | `Interval` | 5 minutes | How often `NewsPollingService` reads the three feeds, counted from the end of the last pass. Only in `appsettings.json`: the feeds need no key, so there's no `.env` or compose line (D-29). |
 | `Ollama` | `BaseUrl`, `KeepAlive`, `RequestTimeout`, `MaxAttempts`, `Temperature`, `Seed` | `http://localhost:11434` (compose: `http://ollama:11434`), `-1`, 3 minutes, 2, 0, 42 | The local AI model (D-30). `KeepAlive` `-1` means Ollama never unloads a model. `RequestTimeout` is per attempt; the total is worked out from it, 6 minutes 2 seconds with the shipped values. Local models are for this personal build; production would use a paid cloud AI service instead (D-6). |
 | `Explanations` | `PollInterval`, `MaxAttempts`, `CheckPassScore`, `BackgroundCharBudget`, `SimilarMoves` | 1 minute, 3, 60, 40,000, 5 | The explanation worker (D-36). `PollInterval` is the wait after each pass, and so the gap between a failing row's attempts. A check score below `CheckPassScore` publishes with a warning. `BackgroundCharBudget` is about 10,000 of the model's word-pieces. Only in `appsettings.json`, so there is no compose line. |
 | `PastMoves` | `SeedFile` | `/seed/xauusd_d.csv` | The daily gold price file the store of past moves is seeded from (section 8, D-33). Compose makes `ops/data/` on your machine readable as `/seed` in the container, and passes the setting on from `.env`. |
@@ -1618,10 +1630,10 @@ A missing or unreachable model does **not** stop the app. The startup check writ
 `OllamaModelMissing` or `OllamaStartupCheckFailed` row to `app_logs` instead, so prices keep working
 when the AI is down.
 
-The month check, worked through with the shipped values: 31 days ÷ 15 minutes = 2,976 polls. Each
-poll can take up to 3 tries, so up to 8,928 requests. API Ninjas allows 10,000, so it passes. GoldAPI's
-100 would fail it, which is why GoldAPI is not first (D-10, D-11, D-15). Only the first service has to
-pass. The backups are allowed to run out during a long outage; the counter stops them when they do.
+The month check, worked through with the shipped values: 31 days ÷ 1 minute = 44,640 polls. Each
+poll can take up to 3 tries, so up to 133,920 requests. GoldAPI's limit is set to 150,000, so it passes
+(D-10, D-15, D-47). Neither backup could go first at this rate: API Ninjas allows 10,000 and
+MetalpriceAPI 1,000. Only the first service has to pass. A switched-on backup is allowed to run out during a long outage; the counter stops it when it does.
 
 ---
 
@@ -2403,10 +2415,10 @@ address it looked up when it started.
 |---|---|
 | Change how often prices are fetched | `PricePolling:PollInterval` in `appsettings.json` or `.env`. The startup check tells you if the first service can't afford it. |
 | Add a fourth price service | Write a class implementing `IPriceSource` (copy `ApiNinjasSource`), add an `AddPriceSource<T>` call in `AddAurumPricing` (`src/Aurum.App.ServiceRegistration/PricingRegistration.cs`), add a `PriceSources` entry, and add a migration that inserts its `price_sources` row (the tick table's foreign key needs it). |
-| Turn a service off | Set `PriceSources__<Name>__Enabled=false` in `.env` (compose passes it on). Switching off the first service needs a longer `PricePolling__PollInterval` too, or the next one can't afford it and the app won't start. |
-| Watch the fallback work | `PriceSources__ApiNinjas__Enabled=false PricePolling__PollInterval=1.00:00:00 docker compose up`. `/api/v1/price/live` should then show `isFallback: true`. |
+| Turn a service off | Set `PriceSources__<Name>__Enabled=false` in `.env` (compose passes it on). GoldAPI is the only one on, so switching it off means switching a backup on and setting a longer `PricePolling__PollInterval`, or the app won't start. |
+| Watch the fallback work | Switch a backup on and give GoldAPI a wrong key: `PriceSources__ApiNinjas__Enabled=true PriceSources__GoldApiIo__ApiKey=wrong docker compose up`. API Ninjas needs its own key in `.env`. `/api/v1/price/live` should then show `isFallback: true`. |
 | Check the services from outside | `GET /api/v1/price/sources`, signed in: breaker state, last failure, and requests left for each one. |
-| See why prices stopped | `SELECT * FROM price_sources;` for the last failure per service, then `SELECT * FROM api_quota_windows ORDER BY "UpdatedAt" DESC;` for allowance. |
+| See why prices stopped | `SELECT * FROM price_sources;` for the last failure per service, then `SELECT * FROM api_quota_windows ORDER BY "UpdatedAt" DESC;` for allowance. If `ProviderRejectedAt` is set for `goldapi.io`, it answered HTTP 402 ("payment required"): check the account, then see D-8 for how to clear it. |
 | See how many requests are left this month | `api_quota_windows`: `RequestLimit - RequestsUsed`, **and zero if `ProviderRejectedAt` is set**. |
 | Change the circuit breaker | `PriceFeedCircuit:FailureThreshold` / `BreakDuration`, logic in `SourceCircuit.cs`. |
 | Change the price-move windows | `DeltaWindow.cs`. They are fixed on purpose; the event thresholds are tuned to them. |

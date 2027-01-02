@@ -4,7 +4,7 @@ using Aurum.App.Logging;
 namespace Aurum.App.Infrastructure.Pricing.Sources;
 
 /// <summary>
-/// GoldAPI.io free tier, the second source tried.
+/// GoldAPI.io Pro plan, the first source tried.
 /// </summary>
 public class GoldApiIoSource(
     HttpClient http,

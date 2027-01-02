@@ -168,7 +168,8 @@ public static class PricingRegistration
                         .Handle<HttpRequestException>()
 
                         // A failing status is a result, not an exception; without this a 503 is never
-                        // retried. 429/402 arrive as QuotaExhaustedException via QuotaHandler.
+                        // retried. 402 arrives as QuotaExhaustedException via QuotaHandler, and so does 429
+                        // where it ends the month. Any other 429 is not retried either (D-48).
                         .HandleResult(response =>
                             response.StatusCode is HttpStatusCode.RequestTimeout
                                                 or >= HttpStatusCode.InternalServerError),
@@ -190,6 +191,7 @@ public static class PricingRegistration
         clientBuilder.AddHttpMessageHandler(sp => new QuotaHandler(
             sp.GetRequiredService<IServiceScopeFactory>(),
             sourceCode,
+            GetOptions(sp).TooManyRequestsEndsMonth,
             sp.GetRequiredService<IAppLogService<QuotaHandler>>()));
 
         configureAuth(clientBuilder, GetOptions);

@@ -5,7 +5,7 @@ that runs on my own machine. It's a personal project, used by me alone.
 
 ## What it does
 
-- Checks the gold price every 15 minutes. If one price service fails, it tries the next.
+- Checks the gold price every minute. Two backup price services are optional, and off by default.
 - Saves every price, and records the big moves.
 - Sends each new price to connected apps as it arrives.
 - Collects gold news and economic figures, such as inflation and jobs reports.
@@ -15,12 +15,17 @@ that runs on my own machine. It's a personal project, used by me alone.
 
 ## Running it
 
-You need Docker, an NVIDIA graphics card for the AI model, and free API keys from
-[GoldAPI](https://www.goldapi.io), [API Ninjas](https://api-ninjas.com),
-[MetalpriceAPI](https://metalpriceapi.com), [FRED](https://fred.stlouisfed.org) (economic data) and
-[BLS](https://data.bls.gov/registrationEngine/) (US jobs and inflation figures).
+You need Docker, an NVIDIA graphics card for the AI model, and three API keys:
 
-**1. Add your settings.** Copy the example file, then fill in the five keys and a database password.
+- [GoldAPI](https://www.goldapi.io), on the paid Pro plan. The free plan's 100 requests a month run out
+  within two hours.
+- [FRED](https://fred.stlouisfed.org) (economic data), free.
+- [BLS](https://data.bls.gov/registrationEngine/) (US jobs and inflation figures), free.
+
+The backups, [API Ninjas](https://api-ninjas.com) and [MetalpriceAPI](https://metalpriceapi.com), need a
+key only if you switch them on.
+
+**1. Add your settings.** Copy the example file, then fill in the three keys and a database password.
 The password appears on three lines, and they must match.
 
 ```bash

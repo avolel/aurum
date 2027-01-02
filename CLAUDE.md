@@ -32,8 +32,8 @@ dotnet ef migrations add <Name> --project src/Aurum.App.Infrastructure.Data   # 
 
 ## Rules that are easy to break
 
-- **No web request may call a price service or `IOllamaClient`.** GoldAPI allows about 100 requests a
-  month, retries included, and one Ollama call can take 6 minutes.
+- **No web request may call a price service or `IOllamaClient`.** Every price request
+  counts against a monthly limit, retries included, and one Ollama call can take 6 minutes.
 - **Every registration goes in `Aurum.App.ServiceRegistration`, one file per area, called from
   `Program.cs`; web-only ones stay in `Program.cs`** (D-39). The order of lines in `AddPriceSource<T>`
   matters.

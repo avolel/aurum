@@ -16,7 +16,7 @@ public interface IQuotaGovernor
     Task<QuotaLease> AcquireAsync(string sourceCode, CancellationToken ct);
 
     /// <summary>
-    /// Record that the provider itself rejected us for quota (HTTP 429/402).
+    /// Record that the provider itself rejected us for quota (HTTP 402, or 429 where it ends the month).
     /// </summary>
     /// <remarks>
     /// The provider is authoritative, so this clamps the rest of the period to zero.

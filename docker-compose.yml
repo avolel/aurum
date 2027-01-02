@@ -83,13 +83,13 @@ services:
       PriceSources__MetalpriceApi__ApiKey: ${PriceSources__MetalpriceApi__ApiKey:-}
       Macro__Fred__ApiKey: ${Macro__Fred__ApiKey:-}
       Macro__Bls__ApiKey: ${Macro__Bls__ApiKey:-}
-      PriceSources__GoldApiIo__MonthlyRequestLimit: ${PriceSources__GoldApiIo__MonthlyRequestLimit:-100}
+      PriceSources__GoldApiIo__MonthlyRequestLimit: ${PriceSources__GoldApiIo__MonthlyRequestLimit:-150000}
       # Compose forwards only the variables listed here, so a switch in .env does nothing without
-      # its line. These are how the fallback check switches off the primary.
+      # its line. GoldAPI is the only source on by default; the other two are optional backups.
       PriceSources__GoldApiIo__Enabled: ${PriceSources__GoldApiIo__Enabled:-true}
-      PriceSources__ApiNinjas__Enabled: ${PriceSources__ApiNinjas__Enabled:-true}
-      PriceSources__MetalpriceApi__Enabled: ${PriceSources__MetalpriceApi__Enabled:-true}
-      PricePolling__PollInterval: ${PricePolling__PollInterval:-00:15:00}
+      PriceSources__ApiNinjas__Enabled: ${PriceSources__ApiNinjas__Enabled:-false}
+      PriceSources__MetalpriceApi__Enabled: ${PriceSources__MetalpriceApi__Enabled:-false}
+      PricePolling__PollInterval: ${PricePolling__PollInterval:-00:01:00}
       PriceFeed__Resilience__MaxAttempts: ${PriceFeed__Resilience__MaxAttempts:-3}
       PastMoves__SeedFile: ${PastMoves__SeedFile:-/seed/xauusd_d.csv}
     volumes:

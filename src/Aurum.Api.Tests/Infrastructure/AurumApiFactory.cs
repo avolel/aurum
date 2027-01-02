@@ -28,7 +28,7 @@ namespace Aurum.Api.Tests.Infrastructure;
 public sealed class AurumApiFactory(PostgresFixture postgres, RedisFixture redis) : WebApplicationFactory<Program>
 {
     public static readonly string[] SourceCodes =
-        [ApiNinjasSource.SourceCode, GoldApiIoSource.SourceCode, MetalPriceApiSource.SourceCode];
+        [GoldApiIoSource.SourceCode, ApiNinjasSource.SourceCode, MetalPriceApiSource.SourceCode];
 
     /// <summary>The host's <see cref="IOllamaClient"/>. A test sets up its answers here.</summary>
     public FakeOllamaClient Ollama { get; } = new();

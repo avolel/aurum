@@ -14,7 +14,7 @@ public class DeltaEngineOptionsTests
     /// that is 12,960 intervals plus the newest sample.
     /// </summary>
     [Theory]
-    [InlineData("00:15:00", 8_640, true)]    // shipped cadence: needs 145
+    [InlineData("00:15:00", 8_640, true)]    // 15-minute polls: needs 145
     [InlineData("00:15:00", 145, true)]
     [InlineData("00:15:00", 144, false)]
     [InlineData("00:00:10", 8_640, false)]   // the spec's default at its own 10s example: exactly one day

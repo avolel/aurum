@@ -76,6 +76,21 @@ public class ShippedConfigurationTests
     }
 
     /// <summary>
+    /// GoldAPI Pro has no monthly limit, so its 429 must not stop prices for the month. The free
+    /// plans do have one (D-48).
+    /// </summary>
+    [Fact]
+    public void Shipped_appsettings_lets_only_the_free_plans_end_the_month_on_429()
+    {
+        using var host = BuildHost();
+        var options = host.GetRequiredService<IOptions<PriceSourcesOptions>>().Value;
+
+        Assert.False(options.RequireByCode(GoldApiIoSource.SourceCode).TooManyRequestsEndsMonth);
+        Assert.True(options.RequireByCode(ApiNinjasSource.SourceCode).TooManyRequestsEndsMonth);
+        Assert.True(options.RequireByCode(MetalPriceApiSource.SourceCode).TooManyRequestsEndsMonth);
+    }
+
+    /// <summary>
     /// The shipped break must outlast the shipped cadence, or the host refuses to start.
     /// </summary>
     /// <remarks>
