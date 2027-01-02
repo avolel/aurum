@@ -73,7 +73,7 @@ Mark these as **not read, checked another way**, and list them in the final repo
 
 - Images and other binary files (`app/assets/*.png`): confirm each one is referenced from
   `app.json` or code. An unreferenced asset is a low finding.
-- `app/package-lock.json`: machine-written. `npm audit` in step 3 covers it.
+- `app/pnpm-lock.yaml`: machine-written. `pnpm audit` in step 3 covers it.
 
 Every other file on the list is read **in full**. Read long files in chunks. Do not skim, and do
 not stop at the first screen. That includes migrations, the model snapshot, `.csproj` files, the
@@ -89,8 +89,8 @@ audit is not finished until every line is ticked or carries a reason it was skip
 dotnet build 2>&1 | tail -50                              # warnings count as findings
 dotnet list package --vulnerable --include-transitive
 dotnet list package --outdated
-(cd app && npm audit --omit=dev)
-(cd app && npx tsc --noEmit)
+(cd app && pnpm audit --prod)
+(cd app && pnpm exec tsc --noEmit)
 ```
 
 Then the secret scan. It covers every commit, because a key removed from a file stays in the history.

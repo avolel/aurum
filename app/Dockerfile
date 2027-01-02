@@ -3,11 +3,11 @@ FROM node:24-alpine AS build
 WORKDIR /app
 
 # Install against the lock file alone, so a source-only edit reuses the cached layer.
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json pnpm-lock.yaml ./
+RUN npm install -g pnpm@12.31.0 && pnpm install --frozen-lockfile
 
 COPY . .
-RUN npx expo export --platform web
+RUN pnpm exec expo export --platform web
 
 FROM nginx:1.29-alpine AS final
 COPY nginx.conf /etc/nginx/conf.d/default.conf

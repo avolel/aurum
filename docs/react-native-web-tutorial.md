@@ -214,9 +214,10 @@ yet. They stay for a phone chart you can drag and zoom (`app/README.md`).
   Expo release is tested against one exact set of versions. Mixing versions from different Expo
   releases causes hard-to-find errors.
 
-`package-lock.json` also changed. It records the exact version of every package that was installed,
-including the packages those packages depend on. It is written by `npm install`, never by hand.
-Because it is committed, `npm ci` in the `Dockerfile` installs exactly the same versions every time.
+`pnpm-lock.yaml` also changed. It records the exact version of every package that was installed,
+including the packages those packages depend on. It is written by `pnpm install`, never by hand.
+Because it is committed, `pnpm install --frozen-lockfile` in the `Dockerfile` installs exactly the same
+versions every time.
 
 One more line changed in `package.json`, covered in section 5:
 
@@ -850,10 +851,10 @@ Expo reads `.env` files when it builds the app, and copies the values into the J
   browser's developer tools, so you have to opt in. **Never put a secret in a variable with this
   prefix.** A server address is fine; a password or key is not.
 - **`.development` in the name** means Expo loads this file only in development mode, which is what
-  `npm run web` (`expo start --web`) uses. `expo export`, which builds the files for the web
+  `pnpm web` (`expo start --web`) uses. `expo export`, which builds the files for the web
   container, runs in production mode and does not load it.
 - **The value is fixed when the app is built**, not read when it runs. Changing the file means
-  restarting `npm run web`.
+  restarting `pnpm web`.
 
 `http://localhost:8080` is where `docker compose up` makes the API available on your own machine
 (`docker-compose.yml` maps port 8080 to `127.0.0.1:8080`).
@@ -1644,7 +1645,7 @@ component, in a `useEffect`, would open twice. Here no component opens it: the s
 
 ```bash
 cd app
-npm test             # runs: jest
+pnpm test            # runs: jest
 ```
 
 `liveSlice.test.ts` sends actions to the slice's reducer and checks the state that comes back.
@@ -2351,7 +2352,7 @@ unable to sign in until an Admin sets a new password for you. It marks no tag ou
 
 Here's what happens when someone opens the app, from the first request to the first screen.
 
-### While developing (`npm run web`)
+### While developing (`pnpm web`)
 
 ```text
 Browser at http://localhost:8081/
@@ -2481,8 +2482,8 @@ docker compose up --build
 
 # 2. In a second terminal, start the web app in development mode
 cd app
-npm install          # first time only, or after package.json changes
-npm run web          # runs: expo start --web
+pnpm install         # first time only, or after package.json changes
+pnpm web             # runs: expo start --web
 ```
 
 Expo prints an address, normally `http://localhost:8081`. Open it. If there's no account yet, make
@@ -2519,15 +2520,15 @@ To build the files the way the web container does:
 
 ```bash
 cd app
-npx expo export --platform web     # writes the finished site to app/dist/
+pnpm exec expo export --platform web     # writes the finished site to app/dist/
 ```
 
 To run the tests (section 20) and check the types:
 
 ```bash
 cd app
-npm test             # runs: jest
-npx tsc --noEmit     # checks every TypeScript file, writes nothing
+pnpm test            # runs: jest
+pnpm exec tsc --noEmit     # checks every TypeScript file, writes nothing
 ```
 
 ---

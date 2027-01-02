@@ -62,7 +62,7 @@ Docker must be running.
 
 ```bash
 dotnet test                 # the API
-cd app && npm test          # the web app
+cd app && pnpm install && pnpm test   # the web app; needs pnpm (app/README.md)
 ```
 
 ## More documentation

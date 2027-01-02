@@ -34,23 +34,26 @@ The first account is the Admin.
 
 **3. Start the app**, in a second terminal:
 
+The app uses pnpm, not npm, to install its packages (D-46). If you don't have it, run
+`npm install -g pnpm@12.31.0` once.
+
 ```bash
 cd app
-npm install     # the first time, and after package.json changes
-npm run web
+pnpm install    # the first time, and after package.json changes
+pnpm web
 ```
 
 Open `http://localhost:8081` and sign in.
 
 The API's address comes from `EXPO_PUBLIC_API_URL` in `app/.env.development`. If the API runs
-somewhere else, change it there and restart `npm run web`: the value is fixed when the app is built.
+somewhere else, change it there and restart `pnpm web`: the value is fixed when the app is built.
 
 ## Tests and type checks
 
 ```bash
 cd app
-npm test            # Jest: the live connection, the chart's rules, the price, explanation and user calls, a refused sign-in
-npx tsc --noEmit    # checks every TypeScript file, writes nothing
+pnpm test                 # Jest: the live connection, the chart's rules, the price, explanation and user calls, a refused sign-in
+pnpm exec tsc --noEmit    # checks every TypeScript file, writes nothing
 ```
 
 ## The built app
@@ -63,7 +66,7 @@ explains how.
 To build the same files by hand:
 
 ```bash
-npx expo export --platform web    # writes the finished site to dist/
+pnpm exec expo export --platform web    # writes the finished site to dist/
 ```
 
 ## What happened to the chart experiment (D-2)

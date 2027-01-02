@@ -2351,8 +2351,8 @@ runs in a browser today. Every screen but sign-in needs a signed-in user.
   fetched again.
 - `app/src/models/` holds TypeScript copies of the server's DTOs. Each names its C# class.
 
-`docs/react-native-web-tutorial.md` walks through every file. `cd app && npm test` runs the app's
-tests (Jest), and `npx tsc --noEmit` checks its types. The tests cover the live connection, the
+`docs/react-native-web-tutorial.md` walks through every file. `cd app && pnpm test` runs the app's
+tests (Jest), and `pnpm exec tsc --noEmit` checks its types. The tests cover the live connection, the
 chart's rules, the price, explanation and user calls, and a refused sign-in. The other sign-in calls,
 the macro call and the screens have none.
 
@@ -2361,7 +2361,7 @@ the macro call and the screens have none.
 | | While developing | Built (`docker compose up`) |
 |---|---|---|
 | Open | `http://localhost:8081` | `http://localhost:8000` |
-| Who serves the app | The Expo dev server (`npm run web`), which rebuilds on every save | nginx in the `web` container, serving files built once |
+| Who serves the app | The Expo dev server (`pnpm web`), which rebuilds on every save | nginx in the `web` container, serving files built once |
 | Where calls go | Straight to the API at `http://localhost:8080`, from `EXPO_PUBLIC_API_URL` in `app/.env.development` | To the page's own address, `/api/v1/…`; nginx passes them on |
 | Needs CORS | Yes. The API allows `http://localhost:8081` only in Development (D-41). | No: the browser sees one address |
 
@@ -2371,8 +2371,8 @@ address.
 
 ### How the `web` container serves the app (D-41)
 
-`app/Dockerfile` has two stages. The first, on Node, runs `npm ci` and then
-`npx expo export --platform web`, which writes the finished site (one `index.html`, the JavaScript
+`app/Dockerfile` has two stages. The first, on Node, installs the packages with pnpm (D-46) and then runs
+`pnpm exec expo export --platform web`, which writes the finished site (one `index.html`, the JavaScript
 bundle and the assets) to `dist/`. The second copies `dist/` and `app/nginx.conf` into an nginx
 image. `docker-compose.yml` runs it as `web` on `127.0.0.1:8000`, and starts it only once the API is
 healthy, because nginx looks up the name `api` when it starts and won't start without it.

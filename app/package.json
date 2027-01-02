@@ -39,5 +39,6 @@
     "preset": "jest-expo/web",
     "setupFiles": ["<rootDir>/jest.setup.js"]
   },
-  "private": true
+  "private": true,
+  "packageManager": "pnpm@12.31.0"
 }

@@ -75,6 +75,7 @@ When you add a decision, add a line for it here too.
 - [D-43 — The chart breaks its line where there are no prices, not by a market calendar](#d-43--the-chart-breaks-its-line-where-there-are-no-prices-not-by-a-market-calendar)
 - [D-44 — New users replace their temporary password and add a profile first; deactivated accounts can come back](#d-44--new-users-replace-their-temporary-password-and-add-a-profile-first-deactivated-accounts-can-come-back)
 - [D-45 — HTTPS waits until the app leaves this machine](#d-45--https-waits-until-the-app-leaves-this-machine)
+- [D-46 — The web app installs its packages with pnpm](#d-46--the-web-app-installs-its-packages-with-pnpm)
 
 ## The machine these decisions were made on
 
@@ -3788,7 +3789,7 @@ Turned down:
 
 **DECIDED (2026-12-21).** Phase 4 item 1. Builds the container D-40 chose.
 
-**The container.** `app/Dockerfile` has two stages. A Node stage runs `npx expo export --platform web`,
+**The container.** `app/Dockerfile` has two stages. A Node stage runs `pnpm exec expo export --platform web`,
 which writes the finished files to `dist/`. An nginx stage serves them. The build context is `app/`,
 so the API's Dockerfile and the root `.dockerignore` didn't change. `docker-compose.yml` runs it as
 `web` on `127.0.0.1:8000`. That's the address to open in a browser. The API keeps `127.0.0.1:8080`
@@ -3865,7 +3866,7 @@ connection sending prices until it next drops. I accept that. The dashboard (ite
 `/api/v1/events` on every new price, and that request's 401 signs out within one price check. Fixing
 it on the server would mean tracking every connection by session and closing them on sign-out.
 
-**Tests.** `cd app && npm test` runs Jest with `jest-expo`. `liveSlice.test.ts` checks the slice.
+**Tests.** `cd app && pnpm test` runs Jest with `jest-expo`. `liveSlice.test.ts` checks the slice.
 `liveConnection.test.ts` builds a store with `makeStore` and a pretend hub, and replaces `fetch` to
 answer 401 or 200. It runs in Jest's Node environment, because the browser imitation (jsdom) has no
 `fetch`; `app/jest.setup.js` adds a `localStorage` there.
@@ -4037,3 +4038,20 @@ Turned down:
   proxy the API sees HTTP, so it would do nothing.
 - **`UseHttpsRedirection` in the API.** The proxy does this job. Behind a proxy the API can't tell
   that the browser already used HTTPS, so it could redirect the same request forever.
+
+## D-46 — The web app installs its packages with pnpm
+
+**DECIDED (2027-01-01).** I added pnpm, a package manager used in place of npm, on purpose on
+2026-12-29. The `Dockerfile` kept using npm, so the repository had two lockfiles (the files that record
+the exact version of every package).
+
+**`app/pnpm-lock.yaml` is the only lockfile.** With two, my machine tested one set of versions and the
+`web` container shipped another. Issue #51 came from auditing the npm one, which had fallen behind.
+`package-lock.json` is deleted, and the `Dockerfile`, the docs and the audit skill use pnpm.
+
+**The pnpm version is set in two places**: `packageManager` in `app/package.json`, and the install line
+in `app/Dockerfile`. Change both together, then run `pnpm install`, because the lockfile records
+pnpm's version too. The container's build stops if the lockfile doesn't match `package.json`.
+
+**Not handled:** `decode-uri-component`, `glob` and `minimatch` still have known security problems.
+Updating within Expo 57 doesn't fix them. They wait for the move to Expo 58, and #51 tracks them.
