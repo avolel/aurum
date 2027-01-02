@@ -163,10 +163,10 @@ import createEmptyPriceAlert, { type PriceAlert } from '@models/alerts/PriceAler
 ```typescript
 // GOOD: names where it comes from
 /**
- * Matches Aurum.App.Application.PriceSources.DTOs.PriceSourceDto
+ * Matches Aurum.App.DTOs.Prices.PriceSourceStatusDto
  * Field names arrive in camelCase (ASP.NET Core default).
  */
-export interface PriceSourceDto {
+export interface PriceSourceStatusDto {
   sourceCode: string;
   // ...
 }

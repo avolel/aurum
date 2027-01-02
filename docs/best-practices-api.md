@@ -494,10 +494,10 @@ Always return an `ApiResponse<T>`. Never return an anonymous object (`new { ... 
 |------|---------------|
 | Success with data | `Ok(ApiResponse<T>.CreateSuccess(data))` |
 | Success with only a text to send back | `Ok(ApiResponse<string>.CreateSuccess("Updated successfully"))`. The text goes in `Data`. `CreateSuccess` has no message parameter. |
-| Not found | `NotFound(ApiResponse<T>.CreateError("Not found", 404))` |
-| Bad input | `BadRequest(ApiResponse<T>.CreateError("Invalid input", 400))` |
+| Not found | `NotFound(ApiResponse<T>.CreateError(ErrorMessages.ExplanationNotFoundMessage, StatusCodes.Status404NotFound))`. Use the message for the thing that is missing. |
+| Bad input a validator can't catch | `BadRequest(ApiResponse<T>.CreateError(UserErrorMessages.WrongCurrentPasswordMessage, StatusCodes.Status400BadRequest))` |
 | Input failed a validator | `BadRequest(ApiResponse<T>.CreateValidationError(ex.ToErrors()))`. It sends status 400 and each field's errors in `Errors`. `ToErrors()` is in `Aurum.App.Application/Validation/ValidationErrors.cs`. |
-| Server error | `StatusCode(500, ApiResponse<T>.CreateError("Failed", 500))` |
+| Server error | `StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<T>.CreateError(ErrorMessages.UnexpectedErrorMessage))` |
 
 ---
 

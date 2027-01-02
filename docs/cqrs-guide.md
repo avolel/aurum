@@ -89,7 +89,7 @@ Commands run inside a database transaction automatically. Queries don't.
 
 ```csharp
 using Aurum.App.Application.Common.CQRS;
-using Aurum.App.Application.PriceSources.DTOs;
+using Aurum.App.DTOs.Prices;
 
 namespace Aurum.App.Application.PriceSources.Queries;
 
@@ -100,7 +100,7 @@ public record GetPriceSourceByCodeQuery(string SourceCode) : IQuery<PriceSourceD
 
 ```csharp
 using Aurum.App.Application.Common.CQRS;
-using Aurum.App.Application.PriceSources.DTOs;
+using Aurum.App.DTOs.Prices;
 
 namespace Aurum.App.Application.PriceSources.Commands;
 
@@ -621,7 +621,7 @@ comment naming the C# class, and noting that field names arrive in camelCase (`s
 
 ```typescript
 /**
- * Matches Aurum.App.Application.PriceSources.DTOs.PriceSourceDto
+ * Matches Aurum.App.DTOs.Prices.PriceSourceDto
  * Field names are camelCase (ASP.NET Core default).
  */
 export interface PriceSourceDto {

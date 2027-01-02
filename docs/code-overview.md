@@ -1223,7 +1223,7 @@ ON CONFLICT ("Symbol", "WindowCode", "WindowEndedAt") DO NOTHING   -- skip an ex
 ```
 
 Why not remember the last event in memory, like the other objects in this section? Because a
-restart would forget it. Say a 1.2% daily move fires at 10:00 and the app restarts at 10:40. The
+restart would forget it. Say a 2.4% daily move fires at 10:00 and the app restarts at 10:40. The
 10:45 poll measures the same daily move, but with a newer end price, so the unique rule alone would
 not match and a second identical event would be saved. The database check survives the restart
 (D-18).
@@ -2161,11 +2161,11 @@ Aurum.Api.Tests/
 | | `OllamaOptionsValidatorTests`, `OllamaAnswersTests` (the schema lists every cause by name; a cause that isn't one is refused), `PromptTemplateTests` (the real prompt files reach the test output; the highest version wins) |
 | | `OllamaStartupCheckTests` (a missing model or an unreachable Ollama is logged and never stops the app), `FakeOllamaClientTests` |
 
-Run one class, or a set of fast tests:
+Run one class, or the tests that share a name:
 
 ```bash
 dotnet test --filter "FullyQualifiedName~SourceCircuitTests"   # one class
-dotnet test --filter "FullyQualifiedName~ResolvePeriod"        # one test name, no container needed
+dotnet test --filter "FullyQualifiedName~ResolvePeriod"        # one test name; its class still starts Postgres, so it needs Docker
 ```
 
 `PriceHubTests` uses ASP.NET Core's `TestServer`, which runs the web server inside the test process
