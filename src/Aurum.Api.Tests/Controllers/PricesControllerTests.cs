@@ -2,6 +2,7 @@ using Aurum.Api.Controllers;
 using Aurum.App.Logging;
 using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Queries;
+using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
 using FluentValidation;
@@ -20,7 +21,7 @@ public class PricesControllerTests
         SupportedSymbol.Gold, 2650.30m, 2650.10m, 2650.50m,
         new DateTimeOffset(2026, 10, 12, 9, 30, 0, TimeSpan.Zero),
         new DateTimeOffset(2026, 10, 12, 9, 30, 2, TimeSpan.Zero),
-        "goldapi.io", IsFallback: false, AttemptedSources: ["goldapi.io"], AgeSeconds: 90, IsStale: false);
+        GoldApiIoSource.SourceCode, IsFallback: false, AttemptedSources: [GoldApiIoSource.SourceCode], AgeSeconds: 90, IsStale: false);
 
     private readonly Mock<IMediator> _mediator = new();
     private readonly Mock<IAppLogService<PricesController>> _appLog = new();
@@ -130,7 +131,7 @@ public class PricesControllerTests
     private static readonly DateTimeOffset HistoryFrom = new(2026, 10, 12, 0, 0, 0, TimeSpan.Zero);
 
     private static readonly CursorPage<PriceTickDto> HistoryPage = new(
-        [new PriceTickDto(HistoryFrom, HistoryFrom.AddSeconds(2), 2650.30m, null, null, "goldapi.io")],
+        [new PriceTickDto(HistoryFrom, HistoryFrom.AddSeconds(2), 2650.30m, null, null, GoldApiIoSource.SourceCode)],
         NextCursor: new Cursor(HistoryFrom, 41).Encode());
 
     [Fact]
@@ -214,7 +215,7 @@ public class PricesControllerTests
 
     private static readonly IReadOnlyList<PriceSourceStatusDto> Sources =
     [
-        new("goldapi.io", "GoldAPI.io", 1, Enabled: true, 100, null, null, null,
+        new(GoldApiIoSource.SourceCode, "GoldAPI.io", 1, Enabled: true, 100, null, null, null,
             new CircuitStatusDto(false, 0, null),
             new QuotaStatusDto(40, 100, 0, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero), ProviderRejected: true)),
     ];

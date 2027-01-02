@@ -2,6 +2,7 @@ using Aurum.Api.Controllers;
 using Aurum.App.Logging;
 using Aurum.App.DTOs.Prices;
 using Aurum.App.Application.Prices.Queries;
+using Aurum.App.Infrastructure.Pricing.Sources;
 using Aurum.App.SharedKernel.Common;
 using Aurum.App.SharedKernel.Constants;
 using FluentValidation;
@@ -22,7 +23,7 @@ public class PriceEventsControllerTests
         [
             new PriceEventDto(
                 SupportedSymbol.Gold, DetectedAt, "5m", DetectedAt.AddMinutes(-5), DetectedAt, PriceEventDirection.Up,
-                2650.00m, 2657.00m, 7.00m, 0.264151m, 0.052830m, null, 2, "goldapi.io", "goldapi.io",
+                2650.00m, 2657.00m, 7.00m, 0.264151m, 0.052830m, null, 2, GoldApiIoSource.SourceCode, GoldApiIoSource.SourceCode,
                 IsCrossSource: false, "default", "|5m| >= 0.25%"),
         ],
         NextCursor: null);

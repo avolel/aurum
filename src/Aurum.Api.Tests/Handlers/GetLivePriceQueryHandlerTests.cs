@@ -18,9 +18,9 @@ public class GetLivePriceQueryHandlerTests
     public async Task Handle_WithHeldPrice_ReturnsEveryField()
     {
         var quote = new PriceQuote(
-            SupportedSymbol.Gold, ObservedAt, ObservedAt.AddSeconds(2), 2650.10m, 2650.50m, 2650.30m, "api-ninjas.com");
+            SupportedSymbol.Gold, ObservedAt, ObservedAt.AddSeconds(2), 2650.10m, 2650.50m, 2650.30m, ApiNinjasSource.SourceCode);
         _cache.Setup(c => c.Get("xauusd")).Returns(new LatestQuoteSnapshot(
-            new LatestQuote(quote, IsFallback: true, AttemptedSources: ["goldapi.io", "api-ninjas.com"]),
+            new LatestQuote(quote, IsFallback: true, AttemptedSources: [GoldApiIoSource.SourceCode, ApiNinjasSource.SourceCode]),
             Age: TimeSpan.FromSeconds(90),
             IsStale: false));
 
@@ -34,9 +34,9 @@ public class GetLivePriceQueryHandlerTests
         Assert.Equal(2650.50m, dto.Ask);
         Assert.Equal(ObservedAt, dto.ObservedAt);
         Assert.Equal(ObservedAt.AddSeconds(2), dto.ReceivedAt);
-        Assert.Equal("api-ninjas.com", dto.SourceCode);
+        Assert.Equal(ApiNinjasSource.SourceCode, dto.SourceCode);
         Assert.True(dto.IsFallback);
-        Assert.Equal(["goldapi.io", "api-ninjas.com"], dto.AttemptedSources);
+        Assert.Equal([GoldApiIoSource.SourceCode, ApiNinjasSource.SourceCode], dto.AttemptedSources);
         Assert.Equal(90, dto.AgeSeconds);
         Assert.False(dto.IsStale);
     }
