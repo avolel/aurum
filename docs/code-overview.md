@@ -1331,6 +1331,8 @@ consumer prices (CPI). Latest daily figures: 10-year yield 4.3%, 2-year yield 4.
 dollar index 121.4.
 ```
 
+The VIX is an index of how much traders expect US stock prices to swing.
+
 The seed, at each startup:
 
 1. No file at `PastMoves:SeedFile` (`/seed/xauusd_d.csv` in the container, `ops/data/xauusd_d.csv`

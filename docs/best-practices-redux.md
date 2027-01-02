@@ -354,9 +354,10 @@ const AlertCard = React.memo(({ alert }: Props) => {
 1. Wrap every list row that reads from Redux in `React.memo`.
 2. For big collections, use the flat shape that `createEntityAdapter` gives (below).
 3. When selecting an object, compare with `shallowEqual` (compare each field, not the object itself).
-4. Don't send many actions back to back. Group them with `unstable_batchedUpdates`, or use RTK
-   listeners.
-5. Measure with React DevTools and Flipper before optimising. Measure, don't guess.
+4. Send one action that describes what happened, not several back to back. React already groups the
+   redraws, but every action still runs the reducers and selectors.
+5. Measure with React DevTools, a browser extension that shows what redrew and why, before
+   optimising.
 6. Only run the "can this be turned into JSON" check while developing (`__DEV__`), to avoid slowing
    down the released app.
 
@@ -425,7 +426,8 @@ Test Redux code separately from components. Slices, selectors and thunks each ge
 
 ### 8.1 What to test first
 
-MSW (Mock Service Worker) fakes the server for tests. RNTL is React Native Testing Library.
+Jest is the tool that runs the app's tests. MSW (Mock Service Worker) fakes the server for them.
+RNTL is React Native Testing Library.
 
 | What | Priority | Tool | How much to cover |
 |------|----------|------|-------------------|
@@ -500,7 +502,7 @@ const persistConfig = {
 |---------|---------|
 | Putting everything in Redux | Only data many screens share |
 | Changing state outside a Toolkit reducer | Only change it inside reducers, where Immer makes it safe |
-| Storing values that can't be turned into JSON (`Date`, `Map`, `Set`) | Use plain objects, arrays, or date strings (ISO format) |
+| Storing values that can't be turned into JSON (`Date`, `Map`, `Set`) | Use plain objects, arrays, or date strings in ISO 8601, the international standard format, such as `2026-11-26T14:30:00Z` |
 | Sending actions from inside a reducer | Use listeners or thunks for side effects |
 | Importing the store directly in a component | Always use `useAppSelector` and `useAppDispatch` |
 | Writing action name constants by hand | Use `createSlice`; it makes them for you |

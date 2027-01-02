@@ -258,7 +258,8 @@ reactivate and password changes don't count as security settings: they log succe
 - Turning JSON into objects or back, beyond what ASP.NET does automatically
 - Database access (no database context, no raw SQL)
 - Running work in parallel or coordinating tasks
-- Building XML or SOAP messages
+- Building XML or SOAP messages (Simple Object Access Protocol, an older XML format for calling web
+  services)
 
 If an action is longer than about 15 lines, not counting the `try`/`catch`, the extra logic probably
 belongs in a handler.
