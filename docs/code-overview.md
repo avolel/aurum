@@ -1680,8 +1680,10 @@ Things that will catch you out:
   `now()` function. The two migrations that add `price_sources` rows do use it, because a migration
   runs outside the app and the app's clock can't reach it.
 - **The two add-ons are listed in two places**: `ops/db/init/01-extensions.sql` and
-  `AurumDbContext.OnModelCreating`. That works because the app's database user is a superuser (a user
-  with full rights). With a less powerful user, only the first file could turn them on.
+  `AurumDbContext.OnModelCreating`. That works because the first file runs first, and the
+  migration skips an add-on that already exists. The app's database user is a superuser (a user with
+  full rights) today. A less powerful user could not turn on pgvector itself, so the first file must
+  stay.
 
 ### Running `dotnet ef` by hand
 

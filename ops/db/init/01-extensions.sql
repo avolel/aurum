@@ -1,9 +1,9 @@
 -- Runs once, on an empty data volume, as the superuser.
 --
--- These live here rather than in an EF migration because CREATE EXTENSION needs
--- superuser rights, and the application role should not have them. If the image
--- ever stops shipping one of these, first boot fails here with a clear error
--- instead of failing later inside a migration.
+-- Creates the extensions first, so a missing one fails the first boot here with a clear error.
+-- The first EF migration asks for them too, and skips them because they already exist.
+-- The app logs in as this same superuser today (D-3). A limited user could not create
+-- "vector" itself, so keep this script when the app gets its own user.
 
 CREATE EXTENSION IF NOT EXISTS timescaledb;
 CREATE EXTENSION IF NOT EXISTS vector;

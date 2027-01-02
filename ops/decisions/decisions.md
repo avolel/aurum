@@ -199,10 +199,16 @@ loudly.
 run and passes** against the real image (2026-08-10).
 
 Note for Phase 5: `AurumDbContext.OnModelCreating` also switches both add-ons on, so the first
-database change script says "create this add-on if it isn't there already". That's harmless today
-only because the app currently logs into the database as that same admin user. When the app gets its
-own user with only the permissions it needs, that line in the change script will start to fail, and
-the startup script will have to become the only place that switches the add-ons on.
+database change script says "create this add-on if it isn't there already". The startup script has
+already created them by then, so the database skips that line. The app logs into the database as that
+same admin user today. When it gets its own user with only the permissions it needs, that line will
+still work, as long as the startup script has run first. Without it, the limited user is refused
+permission to create pgvector.
+
+**Corrected 2027-01-01:** this note used to say that line would start to fail for a limited user. I
+ran the "create if it isn't there" statements as a non-admin user on the `pg17` image: they are
+skipped when the add-on exists, and pgvector is refused when it doesn't. The full set of change
+scripts has not been run as a limited user.
 
 ## D-4 — A symbol on every price
 
