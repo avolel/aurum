@@ -9,11 +9,11 @@ handler. Every new endpoint should follow this pattern.
 
 Examples in this guide use a made-up `PriceSources` feature, so they can show a command as well as a
 query. None of these files exist, and the names are illustrative. The real features are
-`src/Aurum.App.Application/Prices/` (four queries) and `Macro/` (one query), and since D-31
-`Sessions/` (sign-in and sign-out) and `Users/` (six commands and two queries). `Users/` is the real
-example to read for commands: `SetUserStatusCommand`, its validator, its handler with a repository,
-and `UsersController`. Terms used here (controller, DTO, entity, repository) are
-explained at the top of `docs/best-practices-api.md`.
+`src/Aurum.App.Application/Prices/` (four queries), `Macro/` (one query) and `Explanations/`
+(two queries), and since D-31 `Sessions/` (sign-in and sign-out) and `Users/` (six commands and two
+queries). `Users/` is the real example to read for commands: `SetUserStatusCommand`, its validator,
+its handler with a repository, and `UsersController`. Terms used here (controller, DTO, entity,
+repository) are explained at the top of `docs/best-practices-api.md`.
 
 ### What happens to a request
 
@@ -501,8 +501,9 @@ tick.SourceCode = GoldApiIoSource.SourceCode;
 tick.Symbol = SupportedSymbol.Gold;
 ```
 
-Constants live in `Aurum.App.SharedKernel/Constants/`, one class per topic (`SupportedSymbol`,
-`ErrorMessages`, `PriceEventDirection`, `FredConstants`, `BlsConstants`, `AppLogColumnLengths`).
+Constants live in `Aurum.App.SharedKernel/Constants/`, one class per topic (for example
+`SupportedSymbol`, `ErrorMessages`, `PriceEventDirection`, `FredConstants`, `BlsConstants`,
+`AppLogColumnLengths`).
 SharedKernel is referenced by every layer, so a constant there is visible from a handler, a
 controller and the pricing code without crossing a layer boundary. If no class fits, add one there.
 
