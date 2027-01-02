@@ -631,7 +631,7 @@ first refusal.
 *Since D-11:* the "once per episode" claims above hold only when every service is out of allowance.
 The timer then catches `AllSourcesFailedException`, logs one error, and waits for the earliest reset.
 If a later service can still answer, the timer keeps going. Each poll that reaches the used-up
-service does the extra read and writes one more row: `BudgetExhausted`, or `ProviderRejected` if the
+service does the extra read and writes one more row: `BudgetExhausted`, or `DeniedAfterRejection` if the
 service turned the app away. That's about 96 rows a day at the 15-minute interval. I accept that,
 because the read is small and the rows are at the Information level.
 

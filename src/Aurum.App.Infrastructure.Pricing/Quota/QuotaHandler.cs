@@ -1,5 +1,6 @@
 using System.Net;
 using Aurum.App.Logging;
+using Aurum.App.SharedKernel.Constants;
 
 namespace Aurum.App.Infrastructure.Pricing.Quota;
 
@@ -52,7 +53,7 @@ public class QuotaHandler(
             throw new Sources.QuotaExhaustedException(sourceCode, status.ResetsAt);
         }
 
-        if (lease.Remaining <= 5)
+        if (lease.Remaining <= QuotaConstants.NearlyExhaustedAt)
         {
             await logger.LogAsync(LogType.SystemLog,
                 "BudgetNearlyExhausted",

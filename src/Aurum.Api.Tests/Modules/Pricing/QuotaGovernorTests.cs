@@ -191,6 +191,7 @@ public class QuotaGovernorTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.False((await governor.AcquireAsync(SourceCode, Ct)).Granted);
 
         var denial = Assert.Single(logger.Entries, e => e.Details!.Contains("denied"));
+        Assert.Equal("DeniedAfterRejection", denial.Action);
         Assert.Contains("rejected", denial.Details, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("no budget left", denial.Details, StringComparison.OrdinalIgnoreCase);
     }

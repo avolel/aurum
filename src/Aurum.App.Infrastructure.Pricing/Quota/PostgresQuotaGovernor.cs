@@ -37,7 +37,7 @@ public class PostgresQuotaGovernor(
         if (status.ProviderRejected)
         {
             await logger.LogAsync(LogType.SystemLog,
-                "ProviderRejected",
+                "DeniedAfterRejection",
                 $"{sourceCode} denied: provider rejected us earlier in period {period.PeriodKey}; budget clamped until {period.EndsAt:O}.",
                 level: LogLevel.Information,
                 ct: ct
