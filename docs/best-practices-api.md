@@ -609,7 +609,8 @@ The examples are made up to show the pattern; none of these endpoints exist yet.
       endpoint for success, not found and error
 - [ ] One test file per handler, named after it (`Handlers/{HandlerName}Tests.cs`, e.g.
       `GetPriceHistoryQueryHandlerTests.cs`)
-- [ ] Command handler tests: success, not found, and check that saving was called
+- [ ] Command handler tests: success and not found. Check saving only if the handler calls
+      `SaveChangesAsync` itself
 - [ ] Query handler tests: data returned, nothing returned, and missing ID
 - [ ] One test file per validator, named after it (`Validators/{ValidatorName}Tests.cs`, e.g.
       `GetPriceHistoryQueryValidatorTests.cs`): good input passes, each required field fails when

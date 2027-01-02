@@ -723,8 +723,11 @@ ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
 
 ### Handler tests (required)
 
-**Command handlers:** fake `IUnitOfWork` and the repository. Test success (the change is made), not
-found (returns false or empty), and check whether saving was called.
+**Command handlers:** fake the repository. Test success (the change is made) and not found (returns
+false or empty). Saving is `TransactionBehavior`'s job, so a handler test checks that the change was
+made, not that it was saved. The exception is a handler that calls `SaveChangesAsync` itself because
+its reply needs a value the database creates, such as a new ID. Fake `IUnitOfWork` there too, and check
+that it saved, as `RegisterCommandHandlerTests` does.
 
 **Query handlers:** a handler that only reads memory fakes what it reads (`GetLivePriceQueryHandlerTests`).
 A handler that reads the database runs against the real Postgres test collection
