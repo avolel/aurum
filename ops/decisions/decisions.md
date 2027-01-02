@@ -1719,9 +1719,11 @@ small trap: when `Volatility` is null, Postgres can't tell what type the empty v
 and treats it as text, which a number column refuses. The SQL casts it to a number.
 
 **Saved after the price, not before.** `PricePollingService` saves the tick first, then classifies and
-saves the events. An event must never point at prices the database failed to keep. If an event insert
-fails, the poll's existing "Price poll failed" error handling catches it, and the next poll measures
-again. The latest-price cache and the move engine are still updated before either save (D-16).
+saves the events. A poll whose price fails to save never saves an event. A later event can still start
+or end on that unsaved price, because the latest-price cache and the move engine are updated before
+either save (D-16). The event row holds its own copy of both prices, so its numbers are still right.
+If an event insert fails, the poll's existing "Price poll failed" error handling catches it, and the
+next poll measures again.
 
 **One threshold per window, and only one of them comes from the requirements.** A 0.25% move in 5
 minutes and a 0.25% move in a day are not the same kind of news, so each window has its own

@@ -198,7 +198,8 @@ public class PricePollingService(
         // After the save, so an app is never told a price the database does not hold (D-19).
         await TryPublishAsync(result.Quote.Symbol, ct);
 
-        // After the save: an event must never point at prices the database failed to keep (D-18).
+        // After the save, so a poll whose tick fails to save writes no event. A later poll's event can
+        // still start or end on that price, because the buffer keeps it (D-18).
         await SaveEventsAsync(
             services.GetRequiredService<IPriceEventRepository>(),
             services.GetRequiredService<IPriceMoveRepository>(),

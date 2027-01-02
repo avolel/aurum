@@ -763,9 +763,10 @@ worst case for exactly this reason.
 - **Apps are told after the price is saved** (D-19), so an app never hears of a price the database
   failed to keep. The send has its own error handling: a failed send is logged and the events are
   still saved.
-- **Events are saved after the send** (D-18, D-19), so an event never points at a price the database
-  failed to keep, and a failed event can't stop apps hearing the price. If saving an event fails, the
-  poll's normal error handling logs it, and the next poll measures again.
+- **Events are saved after the send** (D-18, D-19), so a poll whose price fails to save never saves an
+  event, and a failed event can't stop apps hearing the price. A later event can still start or end on
+  that unsaved price, because it stays in memory. The event row holds its own copy of both prices. If
+  saving an event fails, the poll's normal error handling logs it, and the next poll measures again.
 - **One poll's events and their moves are saved together, or not at all** (D-32). They share one
   database transaction. If grouping fails, the events are undone too, because an event with no move
   would never be explained. The price saved before them stays. The "Price event" log lines are written

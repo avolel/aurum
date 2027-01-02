@@ -666,7 +666,7 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     /// <summary>
-    /// An event must never point at a price the database failed to keep (D-18).
+    /// A poll whose own tick fails to save writes no event (D-18).
     /// </summary>
     /// <remarks>
     /// Mutation-checked by moving SaveEventsAsync above SaveChangesAsync.
@@ -711,6 +711,50 @@ public class PricePollingServiceTests(PostgresFixture fixture) : IAsyncLifetime
 
         Assert.False(await HasTickAtAsync(Start + PollInterval));
         Assert.False(await HasEventAsync());
+    }
+
+    /// <summary>
+    /// A price whose save failed stays in the buffer, so a later event can start on it (D-16, D-18).
+    /// </summary>
+    [Fact]
+    public async Task An_event_can_start_on_a_price_whose_save_failed()
+    {
+        // 4,000 then 4,020 five minutes later: +0.5%, over the 0.25% 5m threshold
+        var feed = new ScriptedPriceFeed(call =>
+        {
+            var observedAt = Start + PollInterval * call;
+            return new PriceFeedResult(
+                PriceQuote.Normalize(SupportedSymbol.Gold, observedAt, observedAt, null, null,
+                    4_000m + 20m * call, Primary),
+                Primary,
+                [new SourceAttempt(Primary, SourceAttemptOutcome.Success)]);
+        });
+
+        // Only the first poll's tick fails: that is the price the second poll's window starts on
+        var failingSave = new FailingTickSaveInterceptor(failAt: Start);
+
+        var (poller, clock, _, _) = Build(feed, failingSave);
+        await poller.StartAsync(Ct);
+
+        try
+        {
+            await failingSave.Tripped.WaitAsync(CallTimeout, Ct);
+
+            clock.Advance(PollInterval);
+            await feed.WaitForCallAsync(2).WaitAsync(CallTimeout, Ct);
+            await WaitUntilAsync(HasEventAsync, "the event to be saved");
+        }
+        finally
+        {
+            await poller.StopAsync(Ct);
+        }
+
+        var startedAt = Assert.Single(await fixture.QueryAsync<DateTimeOffset>(
+            $"""SELECT "WindowStartedAt" AS "Value" FROM price_events"""));
+
+        Assert.Equal(Start, startedAt);
+        Assert.False(await HasTickAtAsync(Start));
+        Assert.True(await HasTickAtAsync(Start + PollInterval));
     }
 
     /// <summary>
