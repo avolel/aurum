@@ -1,7 +1,8 @@
 # Aurum — TypeScript and React Native: mistakes to avoid and habits to keep
 
-> **Most of this isn't built yet.** This guide was written for a larger, finished app. Aurum's `app/`
-> folder has the router, the Redux store, typed hooks, models and sign-in, and little else.
+> **Not everything here is built.** This guide was written for a larger, finished app. Aurum's `app/`
+> folder has the Phase 4 web app: sign-in, the dashboard with its live price and chart, explanations,
+> economic figures, and the account and user screens. `app/README.md` shows where each part lives.
 > Treat this as the target for the Phase 4 web app (`ops/phase-4-todo.md`), not as a description of
 > code you can import today. Parts about alerts and phones describe the later phone phase. Check a
 > path exists before relying on it. Examples marked "found in the original app" came from that other

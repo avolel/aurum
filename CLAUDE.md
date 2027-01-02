@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Aurum tracks the price of gold, saves the big moves, and explains them with a local AI model.
-.NET API in `src/`, Expo app in `app/` (an empty shell for now).
+.NET API in `src/`, Expo app in `app/` (web only for now).
 
 **Keep this file short, and don't add others in subfolders.** How the code works goes in
 `docs/code-overview.md`, and why goes in `ops/decisions/decisions.md`.
